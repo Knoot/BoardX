@@ -16,7 +16,7 @@ public sealed class MapMetadataTests
     {
         var map = Map();
         var json = $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"{mode}\",\"stars\":{stars}}}}}";
-        Assert.That(BeatLeaderProvider.ParseStars(map, json), Is.EqualTo(expected));
+        Assert.That(BeatLeaderProvider.ParseMetadata(map, json).Stars, Is.EqualTo(expected));
     }
 
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
@@ -30,7 +30,7 @@ public sealed class MapMetadataTests
             if (request.RequestUri!.AbsolutePath.StartsWith("/leaderboard/"))
             {
                 ++metadataCalls;
-                return $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"stars\":{metadataCalls}}}}}";
+                return $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"stars\":{metadataCalls},\"status\":{metadataCalls}}}}}";
             }
             var page = JObject.Parse(Fixture("bl-page.json"));
             if (request.RequestUri.Query.Contains("page=2")) page["metadata"]!["page"] = 2;
@@ -46,10 +46,12 @@ public sealed class MapMetadataTests
             await session.ShowAsync(first);
             await session.ShowAsync(second);
             Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(1));
+            Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(1));
             Assert.That(metadataCalls, Is.EqualTo(1));
             await session.ShowAsync(first, refresh: true);
             await session.ShowAsync(second);
             Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(2));
+            Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(2));
             Assert.That(metadataCalls, Is.EqualTo(2));
         });
 

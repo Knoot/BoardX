@@ -27,7 +27,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
 {
     private readonly LeaderboardHttpTransport _transport;
     private readonly bool _loadStars;
-    private readonly Dictionary<MapContext, (double Stars, DateTimeOffset RetrievedAt)> _stars = new();
+    private readonly Dictionary<MapContext, (double? Stars, int? Status, DateTimeOffset RetrievedAt)> _stars = new();
     private int _metadataGeneration;
 
     internal void ClearMetadata()
@@ -55,7 +55,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         lock (_stars)
         {
             if (_stars.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.RetrievedAt < TimeSpan.FromMinutes(2))
-                return WithStars(page, cached.Stars);
+                return WithMetadata(page, cached.Stars, cached.Status);
             generation = _metadataGeneration;
         }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -64,8 +64,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         {
             var metadataJson = await _transport.GetAsync(query.Provider, "https://api.beatleader.com/leaderboard/"
                 + map.Hash + "/" + Uri.EscapeDataString(map.Difficulty) + "/" + Uri.EscapeDataString(map.Mode), budget.Token).ConfigureAwait(false);
-            var stars = ParseStars(map, metadataJson);
-            if (!stars.HasValue) return page;
+            var (stars, status) = ParseMetadata(map, metadataJson);
+            if (!stars.HasValue && !status.HasValue) return page;
             lock (_stars)
             {
                 budget.Token.ThrowIfCancellationRequested();
@@ -78,10 +78,10 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
                             if (oldest == null || entry.Value.RetrievedAt < _stars[oldest].RetrievedAt) oldest = entry.Key;
                         if (oldest != null) _stars.Remove(oldest);
                     }
-                    _stars[map] = (stars.Value, DateTimeOffset.UtcNow);
+                    _stars[map] = (stars, status, DateTimeOffset.UtcNow);
                 }
             }
-            return WithStars(page, stars.Value);
+            return WithMetadata(page, stars, status);
         }
         catch (Exception error) when (error is ProviderException || error is System.Net.Http.HttpRequestException
             || error is JsonException || error is OperationCanceledException)
@@ -91,22 +91,27 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         }
     }
 
-    private static LeaderboardPage WithStars(LeaderboardPage page, double stars) =>
-        new LeaderboardPage(page.Query, new List<ScoreRow>(page.Rows), page.Total, page.RetrievedAt, beatLeaderStars: stars);
+    private static LeaderboardPage WithMetadata(LeaderboardPage page, double? stars, int? status) =>
+        new LeaderboardPage(page.Query, new List<ScoreRow>(page.Rows), page.Total, page.RetrievedAt, beatLeaderStars: stars, beatLeaderStatus: status);
 
-    public static double? ParseStars(MapContext map, string json)
+    public static (double? Stars, int? Status) ParseMetadata(MapContext map, string json)
     {
         var root = ScoreJson.Read(json);
         var difficulty = root["difficulty"] as JObject;
         var song = root["song"] as JObject;
         if (!StringComparer.OrdinalIgnoreCase.Equals(song?.Value<string>("hash"), map.Hash)
             || difficulty?.Value<string>("difficultyName") != map.Difficulty
-            || difficulty?.Value<string>("modeName") != map.Mode) return null;
+            || difficulty?.Value<string>("modeName") != map.Mode) return default;
+
+        var statusToken = difficulty["status"];
+        int? status = statusToken?.Type == JTokenType.Integer
+            && int.TryParse(statusToken.ToString(Formatting.None), NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out var code) ? code : null;
 
         var token = difficulty["stars"];
-        if (token?.Type != JTokenType.Integer && token?.Type != JTokenType.Float) return null;
+        if (token?.Type != JTokenType.Integer && token?.Type != JTokenType.Float) return (null, status);
         var stars = token.Value<double>();
-        return stars > 0 && !double.IsInfinity(stars) ? stars : null;
+        return (stars > 0 && !double.IsInfinity(stars) ? stars : null, status);
     }
     public static LeaderboardPage Parse(LeaderboardQuery query, string json)
     {

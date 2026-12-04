@@ -207,6 +207,8 @@ internal sealed class BoardTable : MonoBehaviour
             + (metadata.Stars.HasValue ? " " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " stars" : "");
         if (_page.BeatLeaderStars is double blStars)
             rating = " · " + blStars.ToString("F2", CultureInfo.InvariantCulture) + " BL stars";
+        if (_page.BeatLeaderStatus is int blStatus)
+            rating = " · BL " + BeatLeaderStatusLabel(blStatus) + rating;
         if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores" + rating; return; }
         var pending = 0; var errors = 0;
         if (_secondary != null)
@@ -223,6 +225,13 @@ internal sealed class BoardTable : MonoBehaviour
             + (_page.Ranking == RankingStatus.Unknown ? " · PP unknown" : "")
             + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "");
     }
+
+    private static string BeatLeaderStatusLabel(int status) => status switch
+    {
+        0 => "unranked", 1 => "nominated", 2 => "qualified", 3 => "ranked",
+        4 => "unrankable", 5 => "outdated", 6 => "event", 7 => "OST",
+        _ => "status unknown"
+    };
 
     internal void ShowHint(int row, int column)
     {
