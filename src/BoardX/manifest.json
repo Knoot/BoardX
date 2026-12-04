@@ -3,7 +3,7 @@
   "id": "BoardX",
   "name": "BoardX",
   "author": "BoardX contributors",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "gameVersion": "1.40.8",
   "description": "Independent BL/SS leaderboard with actual secondary PP and AccSaber Reloaded AP.",
   "dependsOn": {

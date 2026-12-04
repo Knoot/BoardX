@@ -117,13 +117,17 @@ public sealed class LeaderboardPage
     public DateTimeOffset RetrievedAt { get; }
     public RankingStatus? Ranking { get; }
     public ScoreSaberMapMetadata? Metadata { get; }
+    public double? BeatLeaderStars { get; }
     public LeaderboardPage(LeaderboardQuery query, IList<ScoreRow> rows, int total, DateTimeOffset retrievedAt,
-        RankingStatus? ranking = null, ScoreSaberMapMetadata? metadata = null)
+        RankingStatus? ranking = null, ScoreSaberMapMetadata? metadata = null, double? beatLeaderStars = null)
     {
         if (metadata != null && (query.Provider != metadata.Provider || !query.Map.Equals(metadata.Map)))
             throw new ArgumentException("Metadata belongs to a different map/provider.", nameof(metadata));
         Query = query; Rows = new List<ScoreRow>(rows).AsReadOnly(); Total = total; RetrievedAt = retrievedAt;
         Metadata = metadata; Ranking = metadata?.Ranking ?? ranking;
+        if (beatLeaderStars.HasValue && query.Provider != RatingProvider.BeatLeader)
+            throw new ArgumentException("Expected BeatLeader page.", nameof(beatLeaderStars));
+        BeatLeaderStars = beatLeaderStars;
     }
 }
 

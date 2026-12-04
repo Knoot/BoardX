@@ -90,7 +90,7 @@ public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
     private readonly BeatLeaderProvider _beatLeader;
     private readonly ScoreSaberProvider _scoreSaber;
     public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
-    { _beatLeader = new BeatLeaderProvider(transport); _scoreSaber = new ScoreSaberProvider(transport, status); }
+    { _beatLeader = new BeatLeaderProvider(transport, loadStars: true); _scoreSaber = new ScoreSaberProvider(transport, status); }
     public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>
         query.Provider == RatingProvider.BeatLeader ? _beatLeader.LoadAsync(query, cancellationToken) : _scoreSaber.LoadAsync(query, cancellationToken);
 }

@@ -8,6 +8,17 @@ namespace BoardX.Tests;
 [SetCulture("ru-RU")]
 public sealed class MapMetadataTests
 {
+    [TestCase("Standard", "11.506705", 11.506705)]
+    [TestCase("Lawless", "11.506705", null)]
+    [TestCase("Standard", "0", null)]
+    [TestCase("Standard", "\"11.5\"", null)]
+    public void BeatLeaderStarsRequireMatchingContextAndPositiveNumber(string mode, string stars, double? expected)
+    {
+        var map = Map();
+        var json = $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"{mode}\",\"stars\":{stars}}}}}";
+        Assert.That(BeatLeaderProvider.ParseStars(map, json), Is.EqualTo(expected));
+    }
+
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", name));
     private static string Info(string status = "RANKED", JToken? stars = null)

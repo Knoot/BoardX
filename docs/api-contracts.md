@@ -146,6 +146,12 @@ AS endpoint принимает Java Long. Формат ID валидируетс
 
 Смена карты/страницы/источника и Hide отменяют операцию. Перед кешированием/публикацией проверяется cancellation; session generation отбрасывает даже ответы транспорта, игнорирующего отмену. Secondary ошибки не заменяют primary State/Page. Обновляются EnrichmentSnapshot и две вторичные колонки; первичные объекты/ранги/порядок/accuracy не перестраиваются. Debug-лог содержит provider/context/map/status/cache без player ID и содержимого профилей.
 
+## Звёзды BL (0.7.0)
+
+При загрузке первичной страницы BL после scores GET выполняется публичный GET `/leaderboard/{hash}/{difficulty}/{mode}`. Ответ проверен на ExpertPlus/Standard карты `9102a2152ed870745006858ea037818f6a1eae81`. Перед показом проверяются `song.hash`, `difficulty.difficultyName` и `difficulty.modeName`. Строка состояния показывает конечное положительное `difficulty.stars` с подписью BL. Числовой статус BL требует отдельной проверки и пока не отображается.
+
+Запрос использует общий HTTP gate и лимит ожидания 2 секунды, включая очередь. Ошибка метаданных оставляет страницу доступной. Результат хранится вместе со страницей в её кеше. Холодная загрузка другой страницы требует отдельного GET метаданных, поэтому максимальный бюджет BL primary увеличивается на один запрос. Внешняя отмена прерывает загрузку.
+
 ## Метаданные SS в UI (0.6.0)
 
 Используется тот же существующий metadata GET `/api/v2/leaderboards/hash/{hash}/SoloStandard/{difficultyCode}`. Новых сетевых обращений нет. Immutable ScoreSaberMapMetadata хранит provider=ScoreSaber, выбранную MapContext, context=active-realm, исходный `realm.leaderboardStatus`, числовой `realm.stars` и RetrievedAt. Metadata cache остаётся 32 contexts/2 минуты, с прежним gate/поколением ClearCache. Global page хранит ссылку на snapshot; attach к другой карте или BL query запрещён. Pager не делает повторный metadata GET при действующем кеше.

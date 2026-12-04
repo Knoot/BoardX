@@ -205,6 +205,8 @@ internal sealed class BoardTable : MonoBehaviour
         var metadata = _page.Metadata;
         var rating = metadata == null ? "" : " · " + metadata.DisplayStatus
             + (metadata.Stars.HasValue ? " " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " stars" : "");
+        if (_page.BeatLeaderStars is double blStars)
+            rating = " · " + blStars.ToString("F2", CultureInfo.InvariantCulture) + " BL stars";
         if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores" + rating; return; }
         var pending = 0; var errors = 0;
         if (_secondary != null)

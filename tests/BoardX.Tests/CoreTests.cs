@@ -412,15 +412,19 @@ public sealed class CoreTests
         {
             ++calls;
             return Task.FromResult(request.RequestUri!.Host == "scoresaber.com" ? new HttpResponseMessage((HttpStatusCode)429)
+                : request.RequestUri.AbsolutePath.StartsWith("/leaderboard/") ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
                 : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fixture()) });
         }));
         using var transport = new LeaderboardHttpTransport(client);
         var router = new PrimaryLeaderboardProvider(transport);
         var ss = new LeaderboardQuery(RatingProvider.ScoreSaber, Map());
         Assert.ThrowsAsync<ProviderException>(async () => await router.LoadAsync(ss, CancellationToken.None));
-        Assert.That((await router.LoadAsync(Query(Map()), CancellationToken.None)).Provider, Is.EqualTo("BeatLeader"));
+        var page = await router.LoadAsync(Query(Map()), CancellationToken.None);
+        Assert.That(page.Provider, Is.EqualTo("BeatLeader"));
+        Assert.That(page.Rows, Is.Not.Empty);
+        Assert.That(page.BeatLeaderStars, Is.Null);
         Assert.ThrowsAsync<ProviderException>(async () => await router.LoadAsync(ss, CancellationToken.None));
-        Assert.That(calls, Is.EqualTo(2));
+        Assert.That(calls, Is.EqualTo(3)); // SS scores, BL scores, optional BL metadata.
     }
 
     [Test]
