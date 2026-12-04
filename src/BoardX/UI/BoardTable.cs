@@ -267,21 +267,24 @@ internal sealed class BoardTable : MonoBehaviour
         if (row == -2)
         {
             if (_page == null) return "";
+            var pageInfo = _page.TotalPages == 0 ? "No pages" : $"Page {_page.PageNumber}/{_page.TotalPages}";
+            if (_state?.FromCache == true) pageInfo += " · cached scores";
+            var heading = _page.Provider + " · " + pageInfo + "\n"
+                + _page.Map.Difficulty + " / " + _page.Map.Mode + "\n";
             if (_page.Query.Provider == RatingProvider.BeatLeader)
             {
                 var status = _page.BeatLeaderStatus is int code ? BeatLeaderStatusLabel(code) : "status unavailable";
                 var stars = _page.BeatLeaderStars is double value
                     ? value.ToString("F2", CultureInfo.InvariantCulture) + " BL stars" : "stars unavailable";
-                return "BeatLeader · " + _page.Map.Difficulty + " / " + _page.Map.Mode + "\n"
+                return heading
                     + (_state?.MapMetadataPending == true ? "Loading map information…" : status + " · " + stars);
             }
             else
             {
                 var metadata = _page.Metadata;
-                if (metadata == null) return "";
-                return "ScoreSaber · active realm\n" + metadata.DisplayStatus
-                    + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable")
-                    + "\nSS stars use a separate scale from BL and AS.";
+                if (metadata == null) return heading + "Map information unavailable";
+                return heading + "Active realm · " + metadata.DisplayStatus
+                    + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable");
             }
         }
         if (row == -1)
