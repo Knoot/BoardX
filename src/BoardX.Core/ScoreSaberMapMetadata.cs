@@ -1,0 +1,23 @@
+using System;
+
+namespace BoardX.Core;
+
+// Provider-specific scale and active realm. Never reuse these stars as BL or AS ratings.
+public sealed class ScoreSaberMapMetadata
+{
+    public RatingProvider Provider => RatingProvider.ScoreSaber;
+    public string Context => "active-realm";
+    public MapContext Map { get; }
+    public string RawStatus { get; }
+    public double? ReportedStars { get; }
+    public DateTimeOffset RetrievedAt { get; }
+    public RankingStatus Ranking => RawStatus == "RANKED" ? RankingStatus.Ranked
+        : RawStatus == "UNRANKED" || RawStatus == "QUALIFIED" || RawStatus == "LOVED" ? RankingStatus.Unranked : RankingStatus.Unknown;
+    public string DisplayStatus => RawStatus switch
+    {
+        "RANKED" => "ranked", "UNRANKED" => "unranked", "QUALIFIED" => "qualified", "LOVED" => "loved", _ => "status unknown"
+    };
+    public double? Stars => Ranking == RankingStatus.Ranked && ReportedStars > 0 ? ReportedStars : null;
+    internal ScoreSaberMapMetadata(MapContext map, string rawStatus, double? stars)
+    { Map = map; RawStatus = rawStatus; ReportedStars = stars; RetrievedAt = DateTimeOffset.UtcNow; }
+}

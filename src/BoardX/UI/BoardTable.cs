@@ -61,6 +61,9 @@ internal sealed class BoardTable : MonoBehaviour
         }
         _ownStatus = CreateText(root, "");
         _status = CreateText(root, "Select a custom map.");
+        _status.raycastTarget = true;
+        var statusHover = _status.gameObject.AddComponent<BoardCellHover>();
+        statusHover.Table = this; statusHover.Row = -2;
         var popupObject = new GameObject("BoardX details", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         popupObject.layer = root.gameObject.layer;
         _popup = (RectTransform)popupObject.transform;
@@ -199,7 +202,10 @@ internal sealed class BoardTable : MonoBehaviour
     private void UpdateStatus()
     {
         if (_page == null) { _status.text = _state?.Message ?? ""; return; }
-        if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores"; return; }
+        var metadata = _page.Metadata;
+        var rating = metadata == null ? "" : " · " + metadata.DisplayStatus
+            + (metadata.Stars.HasValue ? " " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " stars" : "");
+        if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores" + rating; return; }
         var pending = 0; var errors = 0;
         if (_secondary != null)
             foreach (var row in _secondary.Rows)
@@ -210,13 +216,24 @@ internal sealed class BoardTable : MonoBehaviour
                     if (cell.Status == SecondaryStatus.Error) ++errors;
                 }
         _status.text = (_page.Provider == "BeatLeader" ? "BL" : "SS") + " · " + _page.PageNumber + "/" + _page.TotalPages
-            + (_page.Ranking == RankingStatus.Unranked ? " · unranked" : "")
+            + rating
+            + (metadata == null && _page.Ranking == RankingStatus.Unranked ? " · unranked" : "")
             + (_page.Ranking == RankingStatus.Unknown ? " · PP unknown" : "")
             + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "");
     }
 
     internal void ShowHint(int row, int column)
     {
+        if (row == -2)
+        {
+            var metadata = _page?.Metadata;
+            if (metadata == null) return;
+            _popupText.text = "ScoreSaber · active realm\n" + metadata.DisplayStatus
+                + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable")
+                + "\nSS stars use a separate scale from BL and AS.";
+            _popup.gameObject.SetActive(true); _popup.SetAsLastSibling();
+            return;
+        }
         if (row == -1)
         {
             if (_personal == null) return;

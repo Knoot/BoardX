@@ -27,15 +27,16 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         {
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
             var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
-            RankingStatus status;
-            try { status = await _status.LoadAsync(query.Map, cancellationToken).ConfigureAwait(false); }
+            ScoreSaberMapMetadata? metadata;
+            try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is ProviderException || ex is System.Net.Http.HttpRequestException || ex is JsonException)
-            { status = RankingStatus.Unknown; }
+            { metadata = null; }
+            var status = metadata?.Ranking ?? RankingStatus.Unknown;
             var rows = new List<ScoreRow>(page.Rows.Count);
             foreach (var row in page.Rows)
                 rows.Add(new ScoreRow(row.Player, row.ScoreId, row.Name, row.Rank, row.ModifiedScore, row.Accuracy,
                     status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers));
-            return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status);
+            return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata);
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
         { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }

@@ -1,0 +1,121 @@
+using System.Net;
+using BoardX.Core;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+
+namespace BoardX.Tests;
+
+[SetCulture("ru-RU")]
+public sealed class MapMetadataTests
+{
+    private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
+    private static string Fixture(string name) => File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", name));
+    private static string Info(string status = "RANKED", JToken? stars = null)
+    {
+        var root = JObject.Parse(Fixture("ss-info.json"));
+        root["realm"]!["leaderboardStatus"] = status;
+        if (stars != null) root["realm"]!["stars"] = stars;
+        return root.ToString();
+    }
+
+    [Test]
+    public void RankedStarsKeepProviderContextPrecisionAndMapUnderRussianCulture()
+    {
+        var info = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(stars: new JValue(7.123456)));
+        Assert.That(info.Provider, Is.EqualTo(RatingProvider.ScoreSaber));
+        Assert.That(info.Context, Is.EqualTo("active-realm"));
+        Assert.That(info.Map, Is.EqualTo(Map()));
+        Assert.That(info.RawStatus, Is.EqualTo("RANKED"));
+        Assert.That(info.Stars, Is.EqualTo(7.123456));
+    }
+
+    [TestCase("UNRANKED", "unranked")]
+    [TestCase("QUALIFIED", "qualified")]
+    [TestCase("LOVED", "loved")]
+    [TestCase("FUTURE_STATUS", "status unknown")]
+    public void NonRankedStatusesRemainDistinctAndNeverExposeApplicableStars(string status, string display)
+    {
+        var info = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(status, new JValue(7.5)));
+        Assert.That(info.RawStatus, Is.EqualTo(status));
+        Assert.That(info.DisplayStatus, Is.EqualTo(display));
+        Assert.That(info.ReportedStars, Is.EqualTo(7.5));
+        Assert.That(info.Stars, Is.Null);
+    }
+
+    [TestCase("null")]
+    [TestCase("-1")]
+    [TestCase("\"NaN\"")]
+    [TestCase("\"Infinity\"")]
+    [TestCase("\"7.5\"")]
+    [TestCase("{}")]
+    public void InvalidOptionalStarsDoNotDiscardRankingOrPrimaryScores(string stars)
+    {
+        var info = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(stars: JToken.Parse(stars)));
+        Assert.That(info.Ranking, Is.EqualTo(RankingStatus.Ranked));
+        Assert.That(info.Stars, Is.Null);
+    }
+
+    [Test]
+    public void MissingAndZeroStarsAreNotInvented()
+    {
+        Assert.That(ScoreSaberRankingStatus.ParseMetadata(Map(), Info()).Stars, Is.Null);
+        var zero = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(stars: new JValue(0)));
+        Assert.That(zero.ReportedStars, Is.Zero);
+        Assert.That(zero.Stars, Is.Null);
+        Assert.That(zero.Ranking, Is.EqualTo(RankingStatus.Ranked));
+    }
+
+    [Test]
+    public void MetadataCannotBeAttachedToAnotherProviderOrMap()
+    {
+        var info = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(stars: new JValue(7.5)));
+        Assert.Throws<ArgumentException>(() => new LeaderboardPage(new LeaderboardQuery(RatingProvider.BeatLeader, Map()),
+            Array.Empty<ScoreRow>(), 0, DateTimeOffset.UtcNow, metadata: info));
+        Assert.Throws<ArgumentException>(() => new LeaderboardPage(new LeaderboardQuery(RatingProvider.ScoreSaber,
+            new MapContext(new string('a', 40), "ExpertPlus", "Standard")), Array.Empty<ScoreRow>(), 0, DateTimeOffset.UtcNow, metadata: info));
+    }
+
+    [Test]
+    public async Task PaginationReusesMetadataWithoutExtraGetAndRefreshInvalidatesIt()
+    {
+        var calls = 0;
+        using var client = new HttpClient(new Handler(request =>
+        {
+            ++calls;
+            if (request.RequestUri!.Query.Length == 0) return Info(stars: new JValue(7.123456));
+            var page = JObject.Parse(Fixture("ss-page.json"));
+            if (request.RequestUri.Query.Contains("page=2")) page["metadata"]!["page"] = 2;
+            return page.ToString();
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var metadata = new ScoreSaberRankingStatus(transport);
+        var provider = new ScoreSaberProvider(transport, metadata);
+        var first = await provider.LoadAsync(new LeaderboardQuery(RatingProvider.ScoreSaber, Map()), CancellationToken.None);
+        var second = await provider.LoadAsync(new LeaderboardQuery(RatingProvider.ScoreSaber, Map(), 2), CancellationToken.None);
+        Assert.That(calls, Is.EqualTo(3)); // Two scores pages and the existing metadata request.
+        Assert.That(second.Metadata, Is.SameAs(first.Metadata));
+        Assert.That(second.Metadata!.Stars, Is.EqualTo(7.123456));
+        Assert.That(second.Rows[0].Pp, Is.EqualTo(597.374));
+        metadata.ClearCache();
+        await provider.LoadAsync(new LeaderboardQuery(RatingProvider.ScoreSaber, Map()), CancellationToken.None);
+        Assert.That(calls, Is.EqualTo(5));
+    }
+
+    [Test, Explicit("One anonymous SS metadata GET to verify status and stars contract.")]
+    public async Task LiveMapMetadata()
+    {
+        using var client = new HttpClient();
+        using var transport = new LeaderboardHttpTransport(client);
+        var map = new MapContext("9102a2152ed870745006858ea037818f6a1eae81", "ExpertPlus", "Standard");
+        var info = await new ScoreSaberRankingStatus(transport).LoadMetadataAsync(map, CancellationToken.None);
+        Assert.That(info.Map, Is.EqualTo(map));
+        Assert.That(info.Ranking, Is.EqualTo(RankingStatus.Ranked));
+        Assert.That(info.Stars, Is.GreaterThan(0));
+    }
+
+    private sealed class Handler(Func<HttpRequestMessage, string> response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(response(request)) });
+    }
+}

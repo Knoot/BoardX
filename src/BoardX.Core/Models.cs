@@ -116,8 +116,15 @@ public sealed class LeaderboardPage
     public string Scope => Query.Scope;
     public DateTimeOffset RetrievedAt { get; }
     public RankingStatus? Ranking { get; }
-    public LeaderboardPage(LeaderboardQuery query, IList<ScoreRow> rows, int total, DateTimeOffset retrievedAt, RankingStatus? ranking = null)
-    { Query = query; Rows = new List<ScoreRow>(rows).AsReadOnly(); Total = total; RetrievedAt = retrievedAt; Ranking = ranking; }
+    public ScoreSaberMapMetadata? Metadata { get; }
+    public LeaderboardPage(LeaderboardQuery query, IList<ScoreRow> rows, int total, DateTimeOffset retrievedAt,
+        RankingStatus? ranking = null, ScoreSaberMapMetadata? metadata = null)
+    {
+        if (metadata != null && (query.Provider != metadata.Provider || !query.Map.Equals(metadata.Map)))
+            throw new ArgumentException("Metadata belongs to a different map/provider.", nameof(metadata));
+        Query = query; Rows = new List<ScoreRow>(rows).AsReadOnly(); Total = total; RetrievedAt = retrievedAt;
+        Metadata = metadata; Ranking = metadata?.Ranking ?? ranking;
+    }
 }
 
 public enum LoadStatus { Idle, Loading, Ready, Empty, Unsupported, Error }

@@ -20,11 +20,14 @@ public sealed class ScoreSaberRankingStatus
     public ScoreSaberRankingStatus(LeaderboardHttpTransport transport) => _transport = transport;
     public void ClearCache() { lock (_sync) { ++_generation; _cache.Clear(); } }
 
-    public async Task<RankingStatus> LoadAsync(MapContext map, CancellationToken token)
+    public async Task<RankingStatus> LoadAsync(MapContext map, CancellationToken token) =>
+        (await LoadMetadataAsync(map, token).ConfigureAwait(false)).Ranking;
+
+    public async Task<ScoreSaberMapMetadata> LoadMetadataAsync(MapContext map, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         lock (_sync)
-            if (_cache.TryGetValue(map, out var entry) && DateTimeOffset.UtcNow - entry.Time < TimeSpan.FromMinutes(2)) return entry.Status;
+            if (_cache.TryGetValue(map, out var entry) && DateTimeOffset.UtcNow - entry.Time < TimeSpan.FromMinutes(2)) return entry.Metadata;
         // Page and off-page personal enrichment may need the same cold metadata concurrently.
         // Serialize misses, then recheck: a queued caller must not repeat a successful metadata GET.
         await _loadGate.WaitAsync(token).ConfigureAwait(false);
@@ -33,15 +36,15 @@ public sealed class ScoreSaberRankingStatus
             int generation;
             lock (_sync)
             {
-                if (_cache.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.Time < TimeSpan.FromMinutes(2)) return cached.Status;
+                if (_cache.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.Time < TimeSpan.FromMinutes(2)) return cached.Metadata;
                 generation = _generation;
             }
             var diff = ScoreSaberProvider.DifficultyValue(map);
             var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash + "/SoloStandard/" + diff.ToString(CultureInfo.InvariantCulture);
             var json = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token).ConfigureAwait(false);
-            var status = Parse(map, json);
+            var status = ParseMetadata(map, json);
             token.ThrowIfCancellationRequested();
-            if (status != RankingStatus.Unknown)
+            if (status.Ranking != RankingStatus.Unknown)
                 lock (_sync)
                 {
                     if (generation != _generation) return status;
@@ -58,24 +61,27 @@ public sealed class ScoreSaberRankingStatus
         finally { _loadGate.Release(); }
     }
 
-    public static RankingStatus Parse(MapContext map, string json)
+    public static RankingStatus Parse(MapContext map, string json) => ParseMetadata(map, json).Ranking;
+
+    public static ScoreSaberMapMetadata ParseMetadata(MapContext map, string json)
     {
         var root = ScoreJson.Read(json);
         if (!StringComparer.OrdinalIgnoreCase.Equals(root["map"]?.Value<string>("hash"), map.Hash)
             || root["difficulty"]?.Value<int?>("difficulty") != ScoreSaberProvider.DifficultyValue(map)
             || root["difficulty"]?.Value<string>("gameMode") != "SoloStandard") throw new JsonException("ScoreSaber metadata belongs to another map.");
-        return root["realm"]?.Value<string>("leaderboardStatus") switch
-        {
-            "RANKED" => RankingStatus.Ranked,
-            "UNRANKED" or "QUALIFIED" or "LOVED" => RankingStatus.Unranked,
-            _ => RankingStatus.Unknown
-        };
+        var starsToken = root["realm"]?["stars"];
+        double? stars = null;
+        // Optional display metadata must not invalidate a usable ranking status or primary scores.
+        if (starsToken != null && (starsToken.Type == JTokenType.Integer || starsToken.Type == JTokenType.Float)
+            && double.TryParse(starsToken.ToString(Formatting.None), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            && !double.IsNaN(value) && !double.IsInfinity(value) && value >= 0) stars = value;
+        return new ScoreSaberMapMetadata(map, root["realm"]?.Value<string>("leaderboardStatus") ?? "", stars);
     }
 
     private sealed class Entry
     {
-        internal RankingStatus Status { get; }
-        internal DateTimeOffset Time { get; } = DateTimeOffset.UtcNow;
-        internal Entry(RankingStatus status) => Status = status;
+        internal ScoreSaberMapMetadata Metadata { get; }
+        internal DateTimeOffset Time => Metadata.RetrievedAt;
+        internal Entry(ScoreSaberMapMetadata metadata) => Metadata = metadata;
     }
 }

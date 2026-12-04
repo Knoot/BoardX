@@ -146,6 +146,16 @@ AS endpoint принимает Java Long. Формат ID валидируетс
 
 Смена карты/страницы/источника и Hide отменяют операцию. Перед кешированием/публикацией проверяется cancellation; session generation отбрасывает даже ответы транспорта, игнорирующего отмену. Secondary ошибки не заменяют primary State/Page. Обновляются EnrichmentSnapshot и две вторичные колонки; первичные объекты/ранги/порядок/accuracy не перестраиваются. Debug-лог содержит provider/context/map/status/cache без player ID и содержимого профилей.
 
+## Метаданные SS в UI (0.6.0)
+
+Используется тот же существующий metadata GET `/api/v2/leaderboards/hash/{hash}/SoloStandard/{difficultyCode}`. Новых сетевых обращений нет. Immutable ScoreSaberMapMetadata хранит provider=ScoreSaber, выбранную MapContext, context=active-realm, исходный `realm.leaderboardStatus`, числовой `realm.stars` и RetrievedAt. Metadata cache остаётся 32 contexts/2 минуты, с прежним gate/поколением ClearCache. Global page хранит ссылку на snapshot; attach к другой карте или BL query запрещён. Pager не делает повторный metadata GET при действующем кеше.
+
+RANKED/UNRANKED/QUALIFIED/LOVED различаются при отображении. PP applicability остаётся прежней: только RANKED, остальные известные статусы не разрешают PP. В UI stars показываются только для RANKED и конечного положительного числового значения. Отсутствующее/нулевое/отрицательное/NaN/Infinity/строковое stars не превращается в `0.0 stars` и не уничтожает ranking status или primary scores. Исходный корректный ReportedStars сохраняется, даже когда неприменим для показа. Значения не пересчитываются и не используются как BL/AS рейтинг; F2 — только формат UI.
+
+Строка состояния SS содержит статус и звёзды, включая пустую таблицу; приватная подсказка указывает ScoreSaber/active realm и отдельную шкалу. Unknown metadata/сбой не трактуется как unranked; сохранён PP unknown. Realm остаётся серверным active realm, не закреплённым пользователем ID. BL/AS map metadata не добавлялись, из PP строки ranked status не выводится.
+
+Один explicit LiveMapMetadata GET подтвердил реальный RANKED и положительный realm.stars на проверочной карте `9102a2152ed870745006858ea037818f6a1eae81/ExpertPlus/Standard`. Это проверка REST, а не игрового UI. Тесты покрывают разбор под ru-RU culture, статусы, optional stars, изоляцию provider/map и повторное использование metadata на странице 2/Refresh.
+
 ## Вторичные показатели личной строки (0.5.0)
 
 Новых API endpoints или auth нет. Подтверждённый personal primary score вне текущей страницы передаётся существующему SecondaryEnricher как одна приватная строка: до двух lookup, другой BL/SS + AS. Исходная Global page не изменяется. Если игрок уже на странице, дополнительных primary/secondary запросов нет. Тот же SecondaryQuery/cache (256 entries, TTL 2 минуты), exact-ID/platform checks, Unranked suppression и Retry-After; Refresh инвалидирует personal secondary queries, Hide/смена контекста запрещают позднюю публикацию и кеширование.
