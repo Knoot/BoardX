@@ -287,21 +287,34 @@ internal sealed class BoardTable : MonoBehaviour
         if (row == -1)
         {
             if (_personal?.Status != PersonalStatus.Available) return "";
-            if (column == 4) return "Your primary result\n" + _personal.Reason;
+            if (column == 4) return _page == null ? "" : PrimaryPointsHint(_page, _personal.Score?.Points, personal: true);
             var secondary = _ownPageRow >= 0 ? _secondary?.Rows[_ownPageRow] : _personal.Secondary;
             var cell = column == 5 ? secondary?.OtherRating : secondary?.AccSaber;
             return cell == null ? "" : SecondaryHint(cell);
         }
         if (_page == null || row >= _page.Rows.Count) return "";
         if (column == 4)
-            return _page.Provider + ": primary score PP.\n" + (_page.Ranking == RankingStatus.Unranked
-                ? "Map is unranked; PP is not applicable." : _page.Rows[row].Pp.HasValue ? "Actual points supplied by the service." : "Points are unavailable for this context.");
+            return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
         else
         {
             if (_secondary == null) return "";
             var cell = column == 5 ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber;
             return SecondaryHint(cell);
         }
+    }
+
+    private static string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
+    {
+        var title = page.Provider + (personal ? " · your PP\n" : " · primary PP\n");
+        if (points.HasValue) return title + points.Value.ToString("F2", CultureInfo.InvariantCulture) + " PP";
+        if (page.Query.Provider == RatingProvider.ScoreSaber)
+        {
+            if (page.Ranking == RankingStatus.Unranked)
+                return title + "Map status: " + (page.Metadata?.DisplayStatus ?? "unranked") + ". PP unavailable.";
+            if (page.Ranking == RankingStatus.Unknown)
+                return title + "Ranking status unavailable. Refresh to retry.";
+        }
+        return title + "PP unavailable for this result.";
     }
 
     private static string SecondaryHint(SecondaryCell cell) =>
