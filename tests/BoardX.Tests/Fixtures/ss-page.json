@@ -1,0 +1,11 @@
+{
+  "metadata": { "page": 1, "itemsPerPage": 10, "totalItems": 12, "totalPages": 2 },
+  "data": [
+    { "id": 86000001, "rank": 1, "modifiedScore": 2215218, "unmodifiedScore": 2215218,
+      "accuracy": 0.9732109946643411, "pp": 597.374, "mods": [], "createdAt": "2025-01-28T16:58:41Z",
+      "player": { "id": "76561198000000011", "name": "Fixture SS" } },
+    { "id": 86000002, "rank": 2, "modifiedScore": 2100000, "unmodifiedScore": 2100000,
+      "accuracy": 0.922, "pp": 0, "mods": ["NF"], "createdAt": "2025-01-29T16:58:41Z",
+      "player": { "id": 76561198000000001, "name": "Fixture SS" } }
+  ]
+}

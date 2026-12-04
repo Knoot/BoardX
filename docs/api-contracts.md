@@ -1,0 +1,161 @@
+# REST-контракты и исследовательские ограничения
+
+Дата: **2026-12-04**. Здесь разделены реально полученный ответ, статическое чтение текущих контрактов и непроверенные возможности. Серверные API меняются независимо от Beat Saber 1.40.8. Версия PC-клиента/main не считается версией игрового API. Массовые запросы и нагрузочные тесты против сервисов не проводились.
+
+## BeatLeader — реализованный provider (0.2.0)
+
+Источники: [Swagger UI](https://api.beatleader.com/swagger/index.html), [полная OpenAPI-схема](https://api.beatleader.com/swagger/blapifull/swagger.json), [ScoreController commit 1474312](https://github.com/BeatLeader/beatleader-server/blob/1474312940511b2810f403649cae80a15684baac/Controllers/ScoreController.cs). Адрес `/swagger/v1/swagger.json` вернул 404; действующий адрес найден в официальном `swagger/index.js`, не угадан.
+
+```text
+GET https://api.beatleader.com/v3/scores/{hash}/{diff}/{mode}/general/global/page?player=&page={page}&count=10
+```
+
+Реальный ответ 200 без cookies, bearer token и оригинальных модов проверен как ручным запросом, так и реализованным HttpClient provider. Smoke-map: `9102a2152ed870745006858ea037818f6a1eae81`, `ExpertPlus`, `Standard`. Это воспроизводимый пример карты, не fixture с персональными данными. Результаты/rank могут измениться.
+
+| Поле/параметр | Подтверждённая семантика и использование |
+|---|---|
+| hash | Custom map SHA1 в lowercase; UI принимает только `custom_level_` + ровно 40 hex. WIP suffix не отрезается. OST и не-SHA1 identifiers не поддерживаются срезом |
+| diff | Easy/Normal/Hard/Expert/ExpertPlus из BeatmapDifficulty |
+| mode | `BeatmapCharacteristicSO.serializedName`, URI-escaped без подмены Lawless на Standard; поддержка каждого режима сервером отдельно в игре не проверена |
+| context/scope/method | Фиксированы `general/global/page`; general — обычный General context. `standard` на сервере означает NoMods, его нельзя считать синонимом general |
+| player | Пустой ID допустим для Global page без персональной selection, подтверждено реальным запросом |
+| page/count | 1-based page; count=10. metadata.page/itemsPerPage валидируются. В 0.2.0 реализован Prev/Next; реальная page=2 вернула rank 11 первым |
+| metadata.total | Число результатов, int; не используется для изобретения rank или локальной пересортировки |
+| data | Массив до 10 score; порядок сохраняется из API |
+| data[].id | Score ID, string/integer → точная строка |
+| playerId, player.id | Profile ID, string/integer → точная строка; согласованность двух значений проверяется |
+| player.platform | Необязательная строка платформы; не выводится из числового ID |
+| rank, modifiedScore | Исходные rank и modified score; не переиндексируются и не пересчитываются |
+| accuracy | Доля 0–1; UI умножает на 100 только при форматировании процентов |
+| withPp, pp | При withPp=true отображается фактический pp; иначе nullable unknown, не автоматически 0 |
+| timeset, modifiers | Сохраняются как исходные значения; ties/соответствие прохождения по ним не определяются |
+| selection | Может присутствовать в ответе; не используется. С 0.4.0 личная строка получает результат отдельно либо переиспользует exact ID текущей страницы |
+
+Реальная страница имела metadata `{itemsPerPage:10,page:1,total:283}` в момент проверки. Это не фиксированное ожидаемое значение теста. В репозитории хранятся только небольшие синтетические обезличенные fixtures наблюдённой формы, не скопированные профили/аватары/replays.
+
+Сервер GetByHash3 для неизвестной карты/режима может вернуть 200 с пустым data/total=0; UI сообщает «No scores returned for this map/context», не утверждает наличие/отсутствие аккаунта или однозначный ranked status.
+
+### Ошибки и ограничения ресурсов
+
+| Ситуация | Реализация |
+|---|---|
+| 404 | Ошибка текущего запроса, не пустая страница и не нулевой PP; без автоматического повтора |
+| 429 | Retry-After delta/date; при отсутствии заголовка локальный cooldown 30 секунд. Ранний ручной retry блокируется локально. Повтора по таймеру нет |
+| 5xx, прочий non-2xx | Ошибка; пользователь может явно повторить Refresh |
+| timeout | 15 секунд после получения сетевого слота; отмена распространяется на чтение тела |
+| malformed/несогласованные данные | Ошибка контракта, не кешируются как корректный/пустой результат |
+| response size/depth | До 2 MiB, JSON depth до 64, до 10 строк; идентификаторы float отклоняются |
+
+Это защитные **локальные** бюджеты BoardX, а не объявленные лимиты BL. Численные публичные rate limits не подтверждены. 404/429/5xx проверялись mock transport, не искусственным провоцированием ошибок на сервере. Данные ошибки не отключают provider на всю сессию.
+
+Первичная Global страница = **1 HTTP GET**, cache hit = 0. В 0.3.0 после её показа добавлено обогащение (бюджет ниже); аватары не загружаются. В 0.4.0 добавлена личная строка (бюджет ниже). Один HttpClient на menu scope, общий параллелизм 1, debounce 150 ms. До 32 успешных primary pages, TTL 2 минуты. Immutable LeaderboardQuery включает provider/map hash/difficulty/mode/context/scope/page/page size/player selection. Scope=global, count=10, PlayerId=null; BL context=general, SS context=active-realm. Refresh инвалидирует текущий primary query, personal query и secondary queries видимых игроков. Cooldown раздельный по трём провайдерам; ошибка AS/SS не блокирует остальные сервисы.
+
+Кеш принадлежит menu scope; UI дополнительно очищает его при скрытии/деактивации, чтобы возврат из gameplay не показывал старую страницу после отправки оригинальными модами. Запросы отменяются; generation guard запрещает позднюю публикацию и помещение устаревшего ответа в кеш. Ошибки не кешируются. Фоновый polling и автоматическое обновление после появления AS отсутствуют.
+
+### Персональные и пакетные запросы
+
+В закреплённом ScoreController найдены `GET /score/{playerID}/{hash}/{diff}/{mode}?leaderboardContext=...` и `GET /score/{leaderboardContext}/{playerID}/{hash}/{diff}/{mode}`, а также v3 `around`. Первый маршрут с General реализован и проверен в 0.3.0 ниже. Остальные варианты не используются. Пакет произвольных player IDs для map в просмотренных score endpoints не подтверждён.
+
+## ScoreSaber — реализованный primary provider (0.2.0)
+
+Источник: актуальная [официальная API documentation](https://scoresaber.com/api/docs/) со встроенной OpenAPI 3.0.0 (Scalar). `/api/swagger.json` вернул 404. [PC-mod commit 875564d](https://github.com/ScoreSaber/pc-mod/tree/875564d27c0989030c5202267ccf0ea9addcd87a) закреплён как исследовательский источник, не версия установленной DLL 3.4.2.
+
+Опубликованная схема содержит GET endpoints:
+
+- `/api/v2/leaderboards/hash/{hash}/{mode}/{difficulty}/scores`: hash maxLength 40, mode строка, difficulty integer; page default 1, limit default 12, max 100; sort=score/timeSet, sortDirection=asc/desc; realmId optional, default active realm; includePlayerScore относится к authenticated player.
+- `/api/v2/leaderboards/{id}/scores`: аналогичная пагинация и сортировка; scope может зависеть от authenticated country/region, pivot=player/friends зависит от viewer. Для Global не включать эти фильтры без проверки.
+- `/api/v2/players/{id}/scores/hash/{hash}/{mode}/{difficulty}`: endpoint результата конкретного игрока, optional realmId. Наличие маршрута не доказывает bulk-доступ.
+- Legacy `/api/v1/leaderboard/by-hash/{hash}/info` и `/scores`: difficulty required integer, gameMode default SoloStandard, page default 1; friends — CSV ID (ограничение длины 6000), search по имени. **friends не является доказанным batch score lookup** и не используется для сопоставления по имени.
+
+### Подтверждённый реальный read-only контракт
+
+```text
+GET https://scoresaber.com/api/v2/leaderboards/hash/{hash}/SoloStandard/{difficulty}/scores?page={page}&limit=10&sort=score&sortDirection=desc
+```
+
+Проверено без cookies, авторизации и вызовов оригинального SS. Тот же SHA1, ExpertPlus (difficulty=9): page=1 вернула `metadata {page:1,itemsPerPage:10,totalItems:912,totalPages:92}`, первая строка rank=1; реализованный provider успешно загрузил page=2 через explicit smoke test. Ранги/число результатов не закрепляются в fixtures как постоянные реальные значения.
+
+| Поле | Семантика в реализованном provider |
+|---|---|
+| difficulty | Easy/Normal/Hard/Expert/ExpertPlus → 1/3/5/7/9, соответствует `BeatmapDifficultyMethods.DefaultRating` в фактической DataModels.dll 1.40.8, которую вызывает установленный SS. ExpertPlus=9 дополнительно подтверждено реальным info/scores. Route tests покрывают все значения; отдельные живые запросы для каждой сложности не выполнялись |
+| mode | Только Standard → SoloStandard; остальные characteristic явно Unsupported до проверки mapping, без подмены на Standard |
+| data[].id, player.id | Score/profile ID как точная строка из JSON string/integer; float отклоняется |
+| player.name | Отображаемое имя, не ключ identity; playerNameInGame с разметкой игнорируется |
+| modifiedScore, rank | Исходный score/rank, порядок data сохраняется; не рассчитываются из номера страницы |
+| accuracy | Реальное значение 0.9732109946643411 в ответе — доля 0–1; никакого дополнительного запроса maxScore для вычисления процентов |
+| pp | Реальный PP из SS; 0 остаётся фактическим 0, отсутствующее поле → unknown, без оценки |
+| mods | Массив строк; сохраняется в собственную строку modifiers, исходный объект не удерживается |
+| createdAt | ISO timestamp, сохраняется строкой без неявного преобразования в BL timeset |
+| metadata | page/itemsPerPage сверяются с query, totalItems/totalPages проверяются на согласованность; не используется metadata.total из BL |
+
+Ответ 404 переводится в Unsupported для map/difficulty, а не в нулевой PP или молчаливый BL fallback. 429/5xx/ошибки сети — Error; семантика timeout/Retry-After/response size общая с BL. Численные SS rate limits не подтверждены; искусственные 404/429/5xx тестируются mock transport.
+
+**Ограничение realm, подтверждённый дефект API:** `GET /api/v2/realms` вернул Default realm id=1. Однако добавление `realmId=1` к scores URL дало HTTP 400 `REQUEST_VALIDATION_ERROR`, path=`realmId`, «expected number, received string». Query-параметр заявлен в схеме, но сервер в этой проверке его не привёл к number. BoardX его не отправляет и использует документированный серверный active realm. Context маркируется `active-realm` в query/cache/status, не выдаётся за General BL или гарантированный realm=1. Устойчивый выбор произвольного realm не реализован; изменение active realm сервером в пределах TTL не обнаруживается отдельным запросом. Refresh/скрытие инвалидируют кеш; автоматического polling realms нет.
+
+Анонимный персональный score для Standard проверен и реализован в 0.3.0 ниже. Поддержка иных characteristic, произвольные realms и arbitrary-player batch остаются непроверенными. Адреса из старых исследований могут отличаться от текущих `/api/v1`/`v2`.
+
+## AccSaber Reloaded — secondary provider (0.3.0)
+
+Источник: [MapController commit b098761](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/controller/map/MapController.java), [README того же commit](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/README.md). Это текущий Reloaded backend; никаких предположений о совместимости старого AccSaber API/DLL.
+
+Подтверждены статически GET endpoints:
+
+- `/v1/maps/hash/{songHash}` с optional difficulty EASY/NORMAL/HARD/EXPERT/EXPERT_PLUS.
+- `/v1/maps/difficulties/all` и `/v1/maps/difficulties/{difficultyId}`; difficultyId — UUID.
+- `/v1/maps/difficulties/{difficultyId}/scores`, возвращает Spring `Page<ScoreResponse>`, Pageable default size=20, sort score DESC; optional country/search/relation/warId. Relation требует player token по описанию контроллера. В BoardX authorization не добавляется.
+- `/v1/maps/difficulties/leaderboard/{leaderboardId}/scores`: принимает ровно один BL либо SS leaderboard ID, через сервис находит difficultyId.
+- `/v1/maps/difficulties/leaderboard/{leaderboardId}/scores-around/{userId}`, default above=4/below=5; userId — Long на сервере, в BoardX должен остаться точной строкой.
+
+Production base URL **https://api.accsaber.com/v1** подтверждён JS bundle официального [accsaber.com](https://accsaber.com). [OpenAPI](https://accsaber.com/v1/api-docs/public), `maps/difficulties?size=1`, одна score page и персональный score вернули 200 без авторизации. В BoardX выбран API host из frontend, а не автоматически server URL OpenAPI. Старый AccSaber API и установленная AccSaber.dll не используются. Лицензия backend не определена, код/ассеты не копируются.
+
+Дополнительные закреплённые источники: [UserController](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/controller/user/UserController.java), [ScoreQueryService](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/service/score/ScoreQueryService.java), [ScoreResponse](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/model/dto/response/score/ScoreResponse.java). GET users/maps разрешены анонимно в SecurityConfig; реальный personal GET дополнительно это подтвердил.
+
+## Персональные результаты и provenance (0.3.0)
+
+Три маршрута проверены реальным anonymous GET и реализованы без cookies, auth tokens и рейтинговых DLL:
+
+```text
+BL GET https://api.beatleader.com/score/{playerId}/{hash}/{diff}/{mode}?leaderboardContext=General
+SS GET https://scoresaber.com/api/v2/players/{playerId}/scores/hash/{hash}/SoloStandard/{difficultyCode}
+AS GET https://api.accsaber.com/v1/users/{userId}/scores/by-hash/{hash}?difficulty={AS_DIFFICULTY}&characteristic={mode}
+```
+
+Smoke-map: `8f0291484cd2dc2673253cb0f0689166e89fa79d`, ExpertPlus, Standard. Explicit LiveSecondaryProviders получает BL page и по одному personal GET трёх сервисов для одного возвращённого ID: четыре запроса. Fixtures искусственные и обезличенные; массовое обогащение публичного рейтинга в тестах не выполняется.
+
+| Сервис | Контракт результата |
+|---|---|
+| BL | Одиночный объект: id/playerId — точные string/integer ID; modifiedScore, accuracy 0–1, pp, timeset, modifiers. В raw score нет withPp: берётся фактический pp, включая 0. validForGeneral=false либо banned=true → Unsupported. При наличии player.id проверяется согласованность с playerId. Платформа только из player.platform |
+| SS | Одиночный объект той же формы score, что на странице; общий ParseScore без сериализации искусственной page. accuracy 0–1, фактический pp, player.id, createdAt, mods. Active-realm и Standard-only mapping сохранены |
+| AS | id — UUID, userId — точная строка из string/integer JSON; songHash/difficulty/characteristic сверяются с query. AS_DIFFICULTY: EASY/NORMAL/HARD/EXPERT/EXPERT_PLUS. Берётся **ap**, не weightedAp; accuracy 0–1, score, timeSet, modifierIds (не интерпретируются как коды BL/SS). active!=true или partial!=false → Unsupported |
+
+AS blScoreId/ssScoreId сохраняются без потери точности, но соответствие прохождения остаётся Unknown. Правила обновления связей при синхронизации/замене score не исследованы достаточно для доказательства тождества прохождения. Одинаковые accuracy/score/время не считаются доказательством.
+
+AS endpoint принимает Java Long. Формат ID валидируется, но строка не переписывается: нет удаления ведущих нулей и определения платформы по диапазону. ScoreQueryService канонизирует userId через resolvePrimaryUserId. Если возвращённый ID отличается от первичного, выводится IdentityMismatch; AP не приписывается другому аккаунту молча. BL тоже может вернуть канонический профиль. См. [player-identity.md](player-identity.md).
+
+404 personal lookup — «для этого ID/карты результат не возвращён», не доказанное отсутствие аккаунта. Это NotFound, отдельно от Error, Unsupported, IdentityMismatch и UnknownMetric. Ошибки не превращаются в 0 PP/AP и не сбрасывают primary page.
+
+В закреплённом [RateLimitFilter](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/config/RateLimitFilter.java) AS default capacity=400, reset=60 секунд, заголовок X-Rate-Limit-Remaining. Это конфигурируемый default, не гарантия production-квоты. 404/429/5xx проверяются mock tests, не провоцируются на публичном API; общий transport учитывает Retry-After.
+
+## Ограниченная стратегия обогащения (0.3.0)
+
+В просмотренных контрактах BL/SS/AS публичный batch lookup для произвольных игроков карты не подтверждён. AS users/{id}/scores/all — все карты одного игрока, не подходящий batch; BoardX его не вызывает. Вторичные top-N не сканируются.
+
+После primary отображаются до 10 строк: при BL — SS PP + AS AP, при SS — BL PP + AS AP. До **20 personal GET**. В 0.3.1 добавлен один cold SS metadata GET: максимум **22 GET вместе с primary**, а на unranked SS secondary — до 12 (primary + metadata + 10 AS). Это ограниченный N+1, не его устранение. Dedup по SecondaryQuery(provider/map/context/scope=player-best/raw player ID) внутри страницы включает ошибки/404. Положительные результаты кешируются до 256 entries, TTL 2 минуты; 404/ошибки не кешируются между загрузками. Refresh инвалидирует secondary queries текущих игроков и SS status cache, Hide/ClearCache очищает таблицы/secondary cache.
+
+Общий параллелизм 1; secondary loading начинается после немедленной публикации primary. Бюджет enrichment — 30 секунд **после** primary, timeout запроса — 15 секунд. При исчерпании бюджета завершённые ячейки сохраняются, остальные Error. При 429/5xx/network outage provider больше не запрашивается до конца текущей загрузки страницы; действующие кешированные результаты остальных игроков всё равно используются. Нет автоматического retry/polling.
+
+Смена карты/страницы/источника и Hide отменяют операцию. Перед кешированием/публикацией проверяется cancellation; session generation отбрасывает даже ответы транспорта, игнорирующего отмену. Secondary ошибки не заменяют primary State/Page. Обновляются EnrichmentSnapshot и две вторичные колонки; первичные объекты/ранги/порядок/accuracy не перестраиваются. Debug-лог содержит provider/context/map/status/cache без player ID и содержимого профилей.
+
+## Личный первичный результат (0.4.0)
+
+Используются уже проверенные personal endpoints BL/SS, без auth или изменения Global player selection. Exact ID на текущей странице: 0 дополнительных GET. Вне страницы: не более одного personal GET первичного сервиса; кеш до 32 query/2 минуты. На ranked-странице максимальный холодный бюджет становится 23 GET (primary + SS metadata + 20 secondary + personal), при BL primary с SS unranked — до 13. Для SS primary metadata уже загружена перед показом страницы; при неизвестном/ошибочном статусе personal может дополнительно повторно проверить metadata, не превращая Unknown в Unranked. Публичная квота этим бюджетом не гарантируется.
+
+Личный SS lookup разрешён также на unranked/unknown: сохраняет score/rank/accuracy, возвращает PP=null. Secondary SS lookup по-прежнему требует RANKED и пропускается на unranked. Обе операции используют один экземпляр metadata cache и общий transport/cooldown. Запросы personal и enrichment запускаются после показа primary, но HTTP gate остаётся 1. Secondary budget остаётся 30 секунд; отдельный personal GET имеет transport timeout 15 секунд, чтение локального UserInfo — предел 10 секунд. Все операции отменяются при Hide/смене контекста.
+
+Explicit LivePersonalScore выполнил четыре анонимных GET: BL page, BL personal, SS metadata, SS personal на unranked карте. Подтверждены исходный rank, точный возвращённый ID, score/accuracy и отсутствие SS PP. Это не тест локального Steam аккаунта или UI.
+
+## Исправление применимости SS PP (0.3.1)
+
+Проверен anonymous `GET /api/v2/leaderboards/hash/{hash}/SoloStandard/{difficultyCode}` **без** realmId query. Рейтинговый статус находится в `realm.leaderboardStatus`, а не `ranked` или `status` на верхнем уровне. Map hash, difficulty и gameMode проверяются перед использованием metadata. RANKED разрешает PP; UNRANKED/QUALIFIED/LOVED → PP неприменим; неизвестное значение → Unknown, без угадывания по pp/stars. Source map `1cc0ccb40969d5bdf1631930cb3119f4f89c3722`, Easy/Standard, реально вернула UNRANKED.
+
+Один bounded status cache (32 карты, TTL 2 минуты) используется primary и secondary клиентами SS. Для unranked secondary personal lookup не выполняется, а primary score/accuracy/rank сохраняются с PP=null. При ошибке metadata primary таблица остаётся доступна с PP unknown. Нулевой PP на подтверждённо RANKED остаётся числом; тесты проверяют оба случая. Active-realm ограничение/невозможность pin realmId не изменились. Metadata запрос первичного SS входит в его загрузку и при сбое может добавить время до request timeout; он не блокирует Unity main thread и отменяется со всей сессией.

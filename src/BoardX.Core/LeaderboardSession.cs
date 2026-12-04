@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BoardX.Core;
+
+// Owner-thread API: call from Unity's main thread. Await continuations retain that context.
+// Provider/HTTP work uses no Unity API. Hide invalidates even transports that ignore cancellation.
+public sealed class LeaderboardSession
+{
+    private readonly ILeaderboardProvider _provider;
+    private readonly SecondaryEnricher? _enricher;
+    private readonly PersonalScoreLoader? _personal;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly Dictionary<LeaderboardQuery, LeaderboardPage> _cache = new Dictionary<LeaderboardQuery, LeaderboardPage>();
+    private readonly HashSet<Task> _pending = new HashSet<Task>();
+    private CancellationTokenSource? _cancellation;
+    private LeaderboardQuery? _current;
+    private Task _load = Task.CompletedTask;
+    private int _generation;
+    private bool _visible;
+    public int CacheCount => _cache.Count;
+    public int PendingCount => _pending.Count;
+    public LeaderboardState State { get; private set; } = new LeaderboardState(LoadStatus.Idle, "Select a custom map.");
+    public event Action<LeaderboardState>? Changed;
+    public event Action<LeaderboardQuery, Exception>? RequestFailed;
+    public EnrichmentSnapshot? Enrichment { get; private set; }
+    public event Action<EnrichmentSnapshot>? EnrichmentChanged;
+    public PersonalScoreSnapshot? Personal { get; private set; }
+    public event Action<PersonalScoreSnapshot>? PersonalChanged;
+
+    public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
+        PersonalScoreLoader? personal = null)
+    { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal; }
+
+    public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
+    {
+        if (_visible && Equals(_current, query) && !refresh) return _load;
+        Hide();
+        _visible = true;
+        _current = query;
+        Enrichment = null;
+        Personal = null;
+        if (query == null)
+        {
+            Publish(new LeaderboardState(LoadStatus.Unsupported, "Select a published custom map (WIP and official maps are not supported in this slice)."));
+            return Task.CompletedTask;
+        }
+        var generation = _generation;
+        var cts = _cancellation = new CancellationTokenSource();
+        _load = LoadAsync(query, generation, cts, refresh);
+        _pending.Add(_load);
+        _ = ForgetAsync(_load);
+        return _load;
+    }
+
+    private async Task ForgetAsync(Task task)
+    {
+        try { await task; }
+        catch { /* The caller observes failures; this continuation only tracks/drains lifetime. */ }
+        finally { _pending.Remove(task); }
+    }
+
+    private async Task LoadAsync(LeaderboardQuery query, int generation, CancellationTokenSource cts, bool refresh)
+    {
+        var primaryPublished = false;
+        try
+        {
+            if (refresh) _cache.Remove(query);
+            var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
+            if (!fromCache)
+            {
+                Publish(new LeaderboardState(LoadStatus.Loading, "Loading " + query.ProviderName + "…"));
+                await Task.Delay(150, cts.Token);
+                page = await _provider.LoadAsync(query, cts.Token);
+            }
+            if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+            if (page == null || !query.Equals(page.Query)) throw new InvalidOperationException("Provider returned a different query.");
+            if (_cache.Count >= 32 && !_cache.ContainsKey(query))
+            {
+                LeaderboardQuery? oldest = null;
+                foreach (var item in _cache)
+                    if (oldest == null || item.Value.RetrievedAt < _cache[oldest].RetrievedAt) oldest = item.Key;
+                if (oldest != null) _cache.Remove(oldest);
+            }
+            _cache[query] = page;
+            primaryPublished = true;
+            Publish(PageState(page, fromCache));
+            var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts);
+            var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
+                {
+                    if (_visible && generation == _generation && !cts.IsCancellationRequested)
+                    { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
+                }, refresh, cts.Token);
+            await Task.WhenAll(personalTask, enrichmentTask);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            if (_visible && generation == _generation && !cts.IsCancellationRequested)
+            {
+                RequestFailed?.Invoke(query, ex);
+                if (!primaryPublished)
+                    Publish(new LeaderboardState(ex is ProviderException error && error.Unsupported ? LoadStatus.Unsupported : LoadStatus.Error, ex is ProviderException ? ex.Message : query.ProviderName + " data unavailable. Use Refresh to retry."));
+                else if (Enrichment != null)
+                {
+                    Enrichment = SecondaryEnricher.FailPending(Enrichment, "Secondary enrichment failed. Refresh to retry.");
+                    EnrichmentChanged?.Invoke(Enrichment);
+                }
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_cancellation, cts)) _cancellation = null;
+            cts.Dispose();
+        }
+    }
+
+    private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationTokenSource cts)
+    {
+        if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+        Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
+        PersonalChanged?.Invoke(Personal);
+        var result = await _personal!.LoadAsync(page, refresh, cts.Token);
+        if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+        Personal = result;
+        PersonalChanged?.Invoke(result);
+    }
+
+    private static LeaderboardState PageState(LeaderboardPage page, bool cached) =>
+        new LeaderboardState(page.Rows.Count == 0 ? LoadStatus.Empty : LoadStatus.Ready,
+            page.Rows.Count == 0 ? "No scores returned for this map/context." : page.Provider + " · Global · " + page.Context + " · Page " + page.PageNumber + "/" + page.TotalPages + (cached ? " · cached" : ""), page, cached);
+
+    private void Publish(LeaderboardState state) { State = state; Changed?.Invoke(state); }
+
+    public void Hide()
+    {
+        _visible = false;
+        ++_generation;
+        _cancellation?.Cancel();
+        _cancellation = null;
+        _current = null;
+    }
+
+    public Task DrainAsync() => Task.WhenAll(new List<Task>(_pending));
+    public void ClearCache() { _cache.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
+    public void NotifyIdentityChanged()
+    {
+        _personal?.ClearCache();
+        Personal = null;
+        if (!_visible || _current == null) return;
+        var query = _current;
+        Hide();
+        _ = ShowAsync(query);
+    }
+}
+
+

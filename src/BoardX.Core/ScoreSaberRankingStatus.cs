@@ -1,0 +1,64 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace BoardX.Core;
+
+public enum RankingStatus { Ranked, Unranked, Unknown }
+
+public sealed class ScoreSaberRankingStatus
+{
+    private readonly LeaderboardHttpTransport _transport;
+    private readonly object _sync = new object();
+    private readonly Dictionary<MapContext, Entry> _cache = new Dictionary<MapContext, Entry>();
+    public ScoreSaberRankingStatus(LeaderboardHttpTransport transport) => _transport = transport;
+    public void ClearCache() { lock (_sync) _cache.Clear(); }
+
+    public async Task<RankingStatus> LoadAsync(MapContext map, CancellationToken token)
+    {
+        lock (_sync)
+            if (_cache.TryGetValue(map, out var entry) && DateTimeOffset.UtcNow - entry.Time < TimeSpan.FromMinutes(2)) return entry.Status;
+        var diff = ScoreSaberProvider.DifficultyValue(map);
+        var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash + "/SoloStandard/" + diff.ToString(CultureInfo.InvariantCulture);
+        var json = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token).ConfigureAwait(false);
+        var status = Parse(map, json);
+        token.ThrowIfCancellationRequested();
+        if (status != RankingStatus.Unknown)
+            lock (_sync)
+            {
+                if (_cache.Count >= 32 && !_cache.ContainsKey(map))
+                {
+                    MapContext? oldest = null;
+                    foreach (var pair in _cache) if (oldest == null || pair.Value.Time < _cache[oldest].Time) oldest = pair.Key;
+                    if (oldest != null) _cache.Remove(oldest);
+                }
+                _cache[map] = new Entry(status);
+            }
+        return status;
+    }
+
+    public static RankingStatus Parse(MapContext map, string json)
+    {
+        var root = ScoreJson.Read(json);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(root["map"]?.Value<string>("hash"), map.Hash)
+            || root["difficulty"]?.Value<int?>("difficulty") != ScoreSaberProvider.DifficultyValue(map)
+            || root["difficulty"]?.Value<string>("gameMode") != "SoloStandard") throw new JsonException("ScoreSaber metadata belongs to another map.");
+        return root["realm"]?.Value<string>("leaderboardStatus") switch
+        {
+            "RANKED" => RankingStatus.Ranked,
+            "UNRANKED" or "QUALIFIED" or "LOVED" => RankingStatus.Unranked,
+            _ => RankingStatus.Unknown
+        };
+    }
+
+    private sealed class Entry
+    {
+        internal RankingStatus Status { get; }
+        internal DateTimeOffset Time { get; } = DateTimeOffset.UtcNow;
+        internal Entry(RankingStatus status) => Status = status;
+    }
+}

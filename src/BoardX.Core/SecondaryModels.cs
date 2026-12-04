@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+
+namespace BoardX.Core;
+
+public sealed class SecondaryQuery : IEquatable<SecondaryQuery>
+{
+    public RatingProvider Provider { get; }
+    public MapContext Map { get; }
+    public string PlayerId { get; }
+    public string Scope => "player-best";
+    public string Context => Provider == RatingProvider.BeatLeader ? "general" : Provider == RatingProvider.ScoreSaber ? "active-realm" : "active-score";
+    public SecondaryQuery(RatingProvider provider, MapContext map, string playerId)
+    {
+        if (provider < RatingProvider.BeatLeader || provider > RatingProvider.AccSaberReloaded) throw new ArgumentOutOfRangeException(nameof(provider));
+        if (string.IsNullOrEmpty(playerId)) throw new ArgumentException("Missing player ID.", nameof(playerId));
+        Provider = provider; Map = map ?? throw new ArgumentNullException(nameof(map)); PlayerId = playerId;
+    }
+    public bool Equals(SecondaryQuery? other) => other != null && Provider == other.Provider && Map.Equals(other.Map)
+        && Context == other.Context && Scope == other.Scope && StringComparer.Ordinal.Equals(PlayerId, other.PlayerId);
+    public override bool Equals(object? obj) => Equals(obj as SecondaryQuery);
+    public override int GetHashCode() => (Provider, Map, Context, Scope, PlayerId).GetHashCode();
+}
+
+public sealed class SecondaryScore
+{
+    public SecondaryQuery Query { get; }
+    public PlayerIdentity Player { get; }
+    public string ScoreId { get; }
+    public long Score { get; }
+    public double Accuracy { get; }
+    public double? Points { get; }
+    public string? Timeset { get; }
+    public string? Modifiers { get; }
+    public string? BeatLeaderScoreId { get; }
+    public string? ScoreSaberScoreId { get; }
+    public int? Rank { get; }
+    public DateTimeOffset RetrievedAt { get; }
+    public SecondaryScore(SecondaryQuery query, PlayerIdentity player, string scoreId, long score, double accuracy,
+        double? points, string? timeset, string? modifiers, string? beatLeaderScoreId = null, string? scoreSaberScoreId = null,
+        int? rank = null, DateTimeOffset? retrievedAt = null)
+    {
+        Query = query; Player = player; ScoreId = scoreId; Score = score; Accuracy = accuracy; Points = points;
+        Timeset = timeset; Modifiers = modifiers; BeatLeaderScoreId = beatLeaderScoreId; ScoreSaberScoreId = scoreSaberScoreId;
+        Rank = rank; RetrievedAt = retrievedAt ?? DateTimeOffset.UtcNow;
+    }
+
+    internal SecondaryScore WithPoints(double? points) => new SecondaryScore(Query, Player, ScoreId, Score, Accuracy,
+        points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt);
+}
+
+public enum SecondaryStatus { Loading, Available, NotFound, IdentityMismatch, Unsupported, Error, UnknownMetric, Unranked }
+public enum PlayMatchStatus { Unknown }
+
+public sealed class SecondaryCell
+{
+    public RatingProvider Provider { get; }
+    public SecondaryStatus Status { get; }
+    public SecondaryScore? Score { get; }
+    public IdentityMatchResult? IdentityMatch { get; }
+    // Source IDs alone have not yet been audited for cross-service play equivalence. See docs/player-identity.md.
+    public PlayMatchStatus PlayMatch => PlayMatchStatus.Unknown;
+    public string Reason { get; }
+    public bool FromCache { get; }
+    public SecondaryCell(RatingProvider provider, SecondaryStatus status, string reason, SecondaryScore? score = null,
+        IdentityMatchResult? identityMatch = null, bool fromCache = false)
+    { Provider = provider; Status = status; Reason = reason; Score = score; IdentityMatch = identityMatch; FromCache = fromCache; }
+}
+
+public sealed class SecondaryRow
+{
+    public SecondaryCell OtherRating { get; }
+    public SecondaryCell AccSaber { get; }
+    public SecondaryRow(SecondaryCell otherRating, SecondaryCell accSaber) { OtherRating = otherRating; AccSaber = accSaber; }
+}
+
+public sealed class EnrichmentSnapshot
+{
+    public LeaderboardPage Page { get; }
+    public IReadOnlyList<SecondaryRow> Rows { get; }
+    public EnrichmentSnapshot(LeaderboardPage page, IList<SecondaryRow> rows)
+    { Page = page; Rows = new List<SecondaryRow>(rows).AsReadOnly(); }
+}

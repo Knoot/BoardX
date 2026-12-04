@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace BoardX.Core;
+
+public sealed class ScoreSaberProvider : ILeaderboardProvider
+{
+    private readonly LeaderboardHttpTransport _transport;
+    private readonly ScoreSaberRankingStatus _status;
+    public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
+    { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); }
+
+    public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
+    {
+        if (query.Provider != RatingProvider.ScoreSaber) throw new ArgumentException("Expected a ScoreSaber query.", nameof(query));
+        var difficulty = DifficultyValue(query.Map);
+        var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + query.Map.Hash + "/SoloStandard/"
+            + difficulty.ToString(CultureInfo.InvariantCulture) + "/scores?page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
+            + "&limit=10&sort=score&sortDirection=desc";
+        try
+        {
+            var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
+            var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
+            RankingStatus status;
+            try { status = await _status.LoadAsync(query.Map, cancellationToken).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is ProviderException || ex is System.Net.Http.HttpRequestException || ex is JsonException)
+            { status = RankingStatus.Unknown; }
+            var rows = new List<ScoreRow>(page.Rows.Count);
+            foreach (var row in page.Rows)
+                rows.Add(new ScoreRow(row.Player, row.ScoreId, row.Name, row.Rank, row.ModifiedScore, row.Accuracy,
+                    status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers));
+            return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status);
+        }
+        catch (ProviderException ex) when (ex.StatusCode == 404)
+        { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }
+    }
+
+    internal static int DifficultyValue(MapContext map)
+    {
+        // SoloStandard is verified against the live API. Never alias Lawless/custom modes to it.
+        if (map.Mode != "Standard") throw new ProviderException("ScoreSaber: this characteristic is not supported by BoardX yet.", unsupported: true);
+        return map.Difficulty switch { "Easy" => 1, "Normal" => 3, "Hard" => 5, "Expert" => 7, "ExpertPlus" => 9,
+            _ => throw new ProviderException("ScoreSaber: unsupported difficulty.", unsupported: true) };
+    }
+
+    public static LeaderboardPage Parse(LeaderboardQuery query, string json)
+    {
+        if (query.Provider != RatingProvider.ScoreSaber) throw new ArgumentException("Expected a ScoreSaber query.", nameof(query));
+        var root = ScoreJson.Read(json);
+        var data = root["data"] as JArray ?? throw new JsonException("Missing data array.");
+        var metadata = root["metadata"] as JObject ?? throw new JsonException("Missing metadata.");
+        if (metadata.Value<int?>("page") != query.PageNumber || metadata.Value<int?>("itemsPerPage") != query.PageSize || data.Count > query.PageSize)
+            throw new JsonException("Unexpected pagination.");
+        var total = metadata.Value<int?>("totalItems") ?? throw new JsonException("Missing totalItems.");
+        var totalPages = total == 0 ? 0 : (total - 1) / query.PageSize + 1;
+        if (total < data.Count || metadata.Value<int?>("totalPages") != totalPages) throw new JsonException("Invalid pagination totals.");
+        var rows = new List<ScoreRow>(data.Count);
+        foreach (var token in data)
+        {
+            rows.Add(ParseScore(token));
+        }
+        return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
+    }
+    internal static ScoreRow ParseScore(JToken token)
+    {
+        var player = token["player"] as JObject ?? throw new JsonException("Missing player.");
+        var accuracy = token.Value<double?>("accuracy") ?? throw new JsonException("Missing accuracy.");
+        var rank = token.Value<int?>("rank") ?? throw new JsonException("Missing rank.");
+        var score = token.Value<long?>("modifiedScore") ?? throw new JsonException("Missing score.");
+        var pp = token.Value<double?>("pp");
+        ScoreJson.Validate(rank, score, accuracy, pp);
+        var mods = token["mods"] as JArray;
+        if (mods != null && mods.Any(mod => mod.Type != JTokenType.String)) throw new JsonException("Invalid mods.");
+        return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
+            player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("createdAt"),
+            mods == null ? null : string.Join(",", mods.Values<string>()));
+    }
+
+}
+
+public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
+{
+    private readonly BeatLeaderProvider _beatLeader;
+    private readonly ScoreSaberProvider _scoreSaber;
+    public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
+    { _beatLeader = new BeatLeaderProvider(transport); _scoreSaber = new ScoreSaberProvider(transport, status); }
+    public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>
+        query.Provider == RatingProvider.BeatLeader ? _beatLeader.LoadAsync(query, cancellationToken) : _scoreSaber.LoadAsync(query, cancellationToken);
+}
+
+
+

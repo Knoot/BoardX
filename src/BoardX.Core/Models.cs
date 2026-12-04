@@ -1,0 +1,134 @@
+using System;
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+
+namespace BoardX.Core;
+
+public static class PrimarySelection
+{
+    public static string Resolve(string? configured, bool beatLeaderActive, bool scoreSaberActive) =>
+        configured == "BL" || configured == "SS" ? configured : !beatLeaderActive && scoreSaberActive ? "SS" : "BL";
+}
+
+public sealed class MapContext : IEquatable<MapContext>
+{
+    public string Hash { get; }
+    public string Difficulty { get; }
+    public string Mode { get; }
+    public MapContext(string hash, string difficulty, string mode)
+    {
+        if (hash == null || !Regex.IsMatch(hash, "\\A[0-9a-fA-F]{40}\\z")) throw new ArgumentException("Expected a custom map SHA1.", nameof(hash));
+        if (difficulty != "Easy" && difficulty != "Normal" && difficulty != "Hard" && difficulty != "Expert" && difficulty != "ExpertPlus")
+            throw new ArgumentException("Unsupported difficulty.", nameof(difficulty));
+        if (string.IsNullOrWhiteSpace(mode)) throw new ArgumentException("Missing characteristic.", nameof(mode));
+        Hash = hash.ToLowerInvariant();
+        Difficulty = difficulty;
+        Mode = mode;
+    }
+    public bool Equals(MapContext? other) => other != null && Hash == other.Hash && Difficulty == other.Difficulty && Mode == other.Mode;
+    public override bool Equals(object? obj) => Equals(obj as MapContext);
+    public override int GetHashCode() => (Hash, Difficulty, Mode).GetHashCode();
+}
+
+public enum RatingProvider { BeatLeader, ScoreSaber, AccSaberReloaded }
+
+public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
+{
+    public RatingProvider Provider { get; }
+    public MapContext Map { get; }
+    public int PageNumber { get; }
+    public int PageSize => 10;
+    public string Context => Provider == RatingProvider.BeatLeader ? "general" : "active-realm";
+    public string Scope => "global";
+    public string? PlayerId => null;
+    public string ProviderName => Provider.ToString();
+    public LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber = 1)
+    {
+        if (provider != RatingProvider.BeatLeader && provider != RatingProvider.ScoreSaber) throw new ArgumentOutOfRangeException(nameof(provider));
+        if (pageNumber < 1) throw new ArgumentOutOfRangeException(nameof(pageNumber));
+        Provider = provider; Map = map ?? throw new ArgumentNullException(nameof(map)); PageNumber = pageNumber;
+    }
+    public bool Equals(LeaderboardQuery? other) => other != null && Provider == other.Provider && Map.Equals(other.Map)
+        && PageNumber == other.PageNumber && PageSize == other.PageSize && Context == other.Context && Scope == other.Scope && PlayerId == other.PlayerId;
+    public override bool Equals(object? obj) => Equals(obj as LeaderboardQuery);
+    public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Scope, PlayerId).GetHashCode();
+}
+
+public sealed class PlayerIdentity
+{
+    public string Provider { get; }
+    public string ProfileId { get; }
+    public string? Platform { get; }
+    public string? PlatformId { get; }
+    public PlayerIdentity(string provider, string profileId, string? platform = null, string? platformId = null)
+    { Provider = provider; ProfileId = profileId; Platform = platform; PlatformId = platformId; }
+}
+
+public enum IdentityMatch { ExactMatch, NotMatched, Unknown, Ambiguous }
+public sealed class IdentityMatchResult
+{
+    public IdentityMatch Status { get; }
+    public string Reason { get; }
+    public IdentityMatchResult(IdentityMatch status, string reason) { Status = status; Reason = reason; }
+}
+
+// Exact identity is not evidence of the same play. See docs/player-identity.md before extending this resolver.
+public sealed class PlayerIdentityResolver
+{
+    public IdentityMatchResult Match(PlayerIdentity? first, PlayerIdentity? second)
+    {
+        if (first == null || second == null || string.IsNullOrEmpty(first.ProfileId) || string.IsNullOrEmpty(second.ProfileId))
+            return new IdentityMatchResult(IdentityMatch.Unknown, "Missing profile ID.");
+        if (first.Platform != null && second.Platform != null && first.Platform != second.Platform)
+            return new IdentityMatchResult(IdentityMatch.Ambiguous, "Conflicting platform namespaces.");
+        return new IdentityMatchResult(StringComparer.Ordinal.Equals(first.ProfileId, second.ProfileId)
+            ? IdentityMatch.ExactMatch : IdentityMatch.NotMatched, "Ordinal profile ID comparison; account links are not resolved.");
+    }
+}
+
+public sealed class ScoreRow
+{
+    public PlayerIdentity Player { get; }
+    public string ScoreId { get; }
+    public string Name { get; }
+    public int Rank { get; }
+    public long ModifiedScore { get; }
+    public double Accuracy { get; }
+    public double? Pp { get; }
+    public string? Timeset { get; }
+    public string? Modifiers { get; }
+    public ScoreRow(PlayerIdentity player, string scoreId, string name, int rank, long modifiedScore,
+        double accuracy, double? pp, string? timeset, string? modifiers)
+    { Player = player; ScoreId = scoreId; Name = name; Rank = rank; ModifiedScore = modifiedScore;
+      Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; }
+}
+
+public sealed class LeaderboardPage
+{
+    public LeaderboardQuery Query { get; }
+    public MapContext Map => Query.Map;
+    public IReadOnlyList<ScoreRow> Rows { get; }
+    public int Total { get; }
+    public int PageNumber => Query.PageNumber;
+    public int TotalPages => Total == 0 ? 0 : (Total - 1) / Query.PageSize + 1;
+    public string Provider => Query.ProviderName;
+    public string Context => Query.Context;
+    public string Scope => Query.Scope;
+    public DateTimeOffset RetrievedAt { get; }
+    public RankingStatus? Ranking { get; }
+    public LeaderboardPage(LeaderboardQuery query, IList<ScoreRow> rows, int total, DateTimeOffset retrievedAt, RankingStatus? ranking = null)
+    { Query = query; Rows = new List<ScoreRow>(rows).AsReadOnly(); Total = total; RetrievedAt = retrievedAt; Ranking = ranking; }
+}
+
+public enum LoadStatus { Idle, Loading, Ready, Empty, Unsupported, Error }
+public sealed class LeaderboardState
+{
+    public LoadStatus Status { get; }
+    public string Message { get; }
+    public LeaderboardPage? Page { get; }
+    public bool FromCache { get; }
+    public LeaderboardState(LoadStatus status, string message, LeaderboardPage? page = null, bool fromCache = false)
+    { Status = status; Message = message; Page = page; FromCache = fromCache; }
+}
+
+

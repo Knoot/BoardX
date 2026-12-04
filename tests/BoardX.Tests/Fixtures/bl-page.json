@@ -1,0 +1,11 @@
+{
+  "metadata": { "itemsPerPage": 10, "page": 1, "total": 12 },
+  "data": [
+    { "id": 20900001, "playerId": "76561198000000011", "player": { "id": "76561198000000011", "name": "Fixture A", "platform": "steam" },
+      "rank": 1, "modifiedScore": 2215218, "accuracy": 0.973211, "pp": 698.00934, "withPp": true, "timeset": "1738083037", "modifiers": "" },
+    { "id": 20900002, "playerId": 76561198000000001, "player": { "id": 76561198000000001, "name": "Fixture A", "platform": "steam" },
+      "rank": 2, "modifiedScore": 2100000, "accuracy": 0.922, "pp": 0, "withPp": false, "timeset": "1738083038", "modifiers": "NF" }
+  ],
+  "selection": null
+}
+

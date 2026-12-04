@@ -1,0 +1,9 @@
+{
+  "id":"00000000-0000-0000-0000-000000000003",
+  "userId":76561198000000001,
+  "songHash":"0000000000000000000000000000000000000001",
+  "difficulty":"EXPERT_PLUS","characteristic":"Standard",
+  "score":95000,"accuracy":0.95,"ap":123.456,
+  "blScoreId":20900001,"ssScoreId":86000001,
+  "active":true,"partial":false,"modifierIds":[],"timeSet":"2026-01-01T10:00:00Z"
+}

@@ -1,0 +1,143 @@
+using System;
+using BoardX.Core;
+using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.ViewControllers;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BoardX.UI;
+
+public sealed class BoardView : BSMLResourceViewController
+{
+    public override string ResourceName => "BoardX.UI.BoardView.bsml";
+    [UIComponent("board-root")] private RectTransform _root = null!;
+    private BoardTable? _table;
+    private LeaderboardTableView? _nativeTable;
+    private LeaderboardSession? _session;
+    private IPA.Logging.Logger? _logger;
+    private LeaderboardQuery? _query;
+    private RatingProvider _provider;
+    private bool _visible;
+    private bool _parsed;
+
+    internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
+    { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; }
+
+    private void LogFailure(LeaderboardQuery query, Exception error) =>
+        _logger?.Debug($"BoardX {query.ProviderName}/{query.Context} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode} page={query.PageNumber}: {error.GetType().Name}: {error.Message}");
+
+    internal void SetQuery(LeaderboardQuery? query, RatingProvider provider)
+    { _query = query; _provider = provider; if (_visible) StartLoad(false); }
+
+    protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
+    {
+        base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+        if (!_parsed)
+        {
+            _table = _root.gameObject.AddComponent<BoardTable>();
+            _table.Initialize(_root);
+            _parsed = true;
+        }
+        UpdateBounds();
+        _visible = true;
+        StartLoad(false);
+    }
+
+    private void OnEnable()
+    {
+        // Parent screen toggles need not invoke HMUI.DidActivate again.
+        if (!_parsed || !isActivated) return;
+        UpdateBounds();
+        _visible = true;
+        StartLoad(false);
+    }
+
+    private void OnTransformParentChanged() => UpdateBounds();
+    private void UpdateBounds()
+    {
+        if (_table == null) return;
+        if (_nativeTable == null)
+        {
+            var platform = GetComponentInParent<PlatformLeaderboardViewController>();
+            if (platform != null) _nativeTable = platform.GetComponentInChildren<LeaderboardTableView>(true);
+            if (_nativeTable != null)
+                _logger?.Debug("BoardX native table bounds: " + ((RectTransform)_nativeTable.transform).rect.size);
+        }
+        if (_nativeTable != null) _table.SetBounds(((RectTransform)_nativeTable.transform).rect.size);
+    }
+
+    protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+    { Hide(); base.DidDeactivate(removedFromHierarchy, screenSystemDisabling); }
+    private void OnDisable() => Hide();
+    private void Hide() { _visible = false; _session?.Hide(); _session?.ClearCache(); _table?.HideHint(); }
+    internal void Reload() { if (_visible) StartLoad(true); }
+    private void StartLoad(bool refresh)
+    {
+        if (_session == null || !_parsed) return;
+        _ = ObserveAsync(_session.ShowAsync(_query, refresh));
+        // Re-enabling after a parent toggle may preserve the same query/state.
+        _table?.Render(_session.State, _provider);
+        if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
+        if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
+    }
+    private async System.Threading.Tasks.Task ObserveAsync(System.Threading.Tasks.Task task)
+    { try { await task; } catch (Exception error) { _logger?.Warn("BoardX UI: " + error.GetType().Name); } }
+    private void Render(LeaderboardState state) { if (_visible) _table?.Render(state, _provider); }
+    private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
+    private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
+    internal void Detach()
+    {
+        Hide();
+        if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; }
+        _session = null; _query = null; _logger = null; _nativeTable = null;
+    }
+    protected override void OnDestroy() { Detach(); base.OnDestroy(); }
+}
+
+public sealed class BoardPanel : BSMLResourceViewController
+{
+    public override string ResourceName => "BoardX.UI.BoardPanel.bsml";
+    internal Action? Refresh;
+    internal Action<string>? SelectPrimary;
+    internal Action<int>? MovePage;
+    [UIComponent("selection")] private TMP_Text _selection = null!;
+    [UIComponent("pagination")] private TMP_Text _pagination = null!;
+    [UIComponent("previous")] private Button _previous = null!;
+    [UIComponent("next")] private Button _next = null!;
+    private string _selectionText = "";
+    private string _paginationText = "";
+    private bool _canPrevious;
+    private bool _canNext;
+
+    internal void SetState(string configured, string provider, int page, int? totalPages, bool canPrevious, bool canNext)
+    {
+        _selectionText = "BoardX · " + (configured == "BL" || configured == "SS" ? configured : "Auto")
+            + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "");
+        _paginationText = totalPages == 0 ? "No pages" : "Page " + page + (totalPages.HasValue ? " / " + totalPages.Value : "");
+        _canPrevious = canPrevious; _canNext = canNext;
+        ApplyState();
+    }
+
+    protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
+    { base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling); ApplyState(); }
+
+    private void ApplyState()
+    {
+        if (_selection == null) return;
+        _selection.text = _selectionText;
+        _pagination.text = _paginationText;
+        _previous.interactable = _canPrevious;
+        _next.interactable = _canNext;
+    }
+
+    [UIAction("refresh")] private void RefreshPage() => Refresh?.Invoke();
+    [UIAction("auto")] private void SelectAuto() => SelectPrimary?.Invoke("Auto");
+    [UIAction("bl")] private void SelectBeatLeader() => SelectPrimary?.Invoke("BL");
+    [UIAction("ss")] private void SelectScoreSaber() => SelectPrimary?.Invoke("SS");
+    [UIAction("previous")] private void PreviousPage() => MovePage?.Invoke(-1);
+    [UIAction("next")] private void NextPage() => MovePage?.Invoke(1);
+    protected override void OnDestroy() { Refresh = null; SelectPrimary = null; MovePage = null; base.OnDestroy(); }
+}
+
+
