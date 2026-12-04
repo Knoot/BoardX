@@ -21,6 +21,57 @@ public sealed class MapMetadataTests
 
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
 
+    [Test]
+    public void SwitchingMapsRejectsLateMetadataAndDoesNotCacheAbandonedPage() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var first = new LeaderboardQuery(RatingProvider.BeatLeader, Map());
+        var second = new LeaderboardQuery(RatingProvider.BeatLeader,
+            new MapContext(new string('a', 40), "ExpertPlus", "Standard"));
+        var handler = new SwitchingMetadataHandler(first.Map, second.Map, Fixture("bl-page.json"));
+        using var client = new HttpClient(handler);
+        using var transport = new LeaderboardHttpTransport(client);
+        var session = new LeaderboardSession(new PrimaryLeaderboardProvider(transport));
+        var abandoned = session.ShowAsync(first);
+        await handler.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var stalePages = 0;
+        session.Changed += state => { if (first.Equals(state.Page?.Query)) ++stalePages; };
+        var selected = session.ShowAsync(second);
+        handler.Release.SetResult(true);
+        await Task.WhenAll(abandoned, selected);
+        Assert.That(stalePages, Is.Zero);
+        Assert.That(session.State.Page!.Query, Is.EqualTo(second));
+        Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(2));
+        Assert.That(session.State.MapMetadataPending, Is.False);
+        Assert.That(session.CacheCount, Is.EqualTo(1));
+        await session.ShowAsync(first);
+        Assert.That(handler.FirstMetadataCalls, Is.EqualTo(2));
+        Assert.That(session.State.Page!.BeatLeaderStatus, Is.EqualTo(3));
+    });
+
+    private sealed class SwitchingMetadataHandler(MapContext first, MapContext second, string scores) : HttpMessageHandler
+    {
+        public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int FirstMetadataCalls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (!path.StartsWith("/leaderboard/"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(scores) };
+            var map = path.Contains(first.Hash) ? first : second;
+            if (map == first && ++FirstMetadataCalls == 1)
+            {
+                Started.SetResult(true);
+                // Model a response that arrives after the caller has requested cancellation.
+                await Release.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            var status = map == first ? 3 : 2;
+            var json = $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"status\":{status}}}}}";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        }
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public void BeatLeaderScoresPublishWhileMetadataIsPending(bool metadataFails) => CoreTests.OwnerThread.Run(async () =>
