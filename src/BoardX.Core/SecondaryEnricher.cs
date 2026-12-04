@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,6 +21,11 @@ public sealed class SecondaryEnricher
         Action<SecondaryQuery, SecondaryCell>? diagnostic = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _budget = budget ?? TimeSpan.FromSeconds(30); _diagnostic = diagnostic; }
     public void ClearCache() => _cache.Clear();
+    internal void ClearScoreSaberCache(MapContext map)
+    {
+        foreach (var key in _cache.Keys.Where(key => key.Provider == RatingProvider.ScoreSaber && key.Map.Equals(map)).ToArray())
+            _cache.Remove(key);
+    }
 
     public async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh, CancellationToken cancellationToken)
     {

@@ -21,7 +21,6 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private readonly HttpClient _client = new HttpClient();
     private readonly LeaderboardHttpTransport _transport;
     private readonly LeaderboardSession _session;
-    private readonly ScoreSaberRankingStatus _ssStatus;
     private readonly LocalPlayerSource _localPlayer;
     private BoardView? _view;
     private BoardPanel? _panel;
@@ -39,7 +38,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         _manager = manager; _settings = settings; _logger = logger;
         _transport = new LeaderboardHttpTransport(_client);
-        var ssStatus = _ssStatus = new ScoreSaberRankingStatus(_transport);
+        var ssStatus = new ScoreSaberRankingStatus(_transport);
         _localPlayer = new LocalPlayerSource(platformUser);
         var secondary = new RestSecondaryProvider(_transport, ssStatus);
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, ssStatus),
@@ -54,7 +53,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _view = BeatSaberUI.CreateViewController<BoardView>();
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
-        _panel.Refresh = () => { _ssStatus.ClearCache(); _view?.Reload(); };
+        _panel.Refresh = () => _view?.Reload();
         _panel.SelectPrimary = SelectPrimary;
         _panel.MovePage = MovePage;
         _session.Changed += OnStateChanged;

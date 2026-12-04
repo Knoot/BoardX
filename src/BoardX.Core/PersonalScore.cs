@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -53,6 +54,11 @@ public sealed class PersonalScoreLoader
     public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null)
     { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); }
     public void ClearCache() => _cache.Clear();
+    internal void ClearScoreSaberCache(MapContext map)
+    {
+        foreach (var key in _cache.Keys.Where(key => key.Provider == RatingProvider.ScoreSaber && key.Map.Equals(map)).ToArray())
+            _cache.Remove(key);
+    }
 
     public async Task<PersonalScoreSnapshot> LoadAsync(LeaderboardPage page, bool refresh, CancellationToken token)
     {

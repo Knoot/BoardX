@@ -15,6 +15,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     private readonly ScoreSaberRankingStatus _status;
     public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
     { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); }
+    internal void ClearMetadata(MapContext map) => _status.ClearCache(map);
 
     public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
     {
@@ -92,6 +93,7 @@ public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
     public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
     { _beatLeader = new BeatLeaderProvider(transport, loadStars: true); _scoreSaber = new ScoreSaberProvider(transport, status); }
     internal void ClearBeatLeaderMetadata(MapContext map) => _beatLeader.ClearMetadata(map);
+    internal void ClearScoreSaberMetadata(MapContext map) => _scoreSaber.ClearMetadata(map);
     internal Task<LeaderboardPage> LoadBeatLeaderAsync(LeaderboardQuery query, CancellationToken token,
         IProgress<LeaderboardPage> scoresReady) => _beatLeader.LoadAsync(query, token, scoresReady);
     public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>

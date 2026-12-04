@@ -19,6 +19,7 @@ public sealed class ScoreSaberRankingStatus
     private readonly Dictionary<MapContext, Entry> _cache = new Dictionary<MapContext, Entry>();
     public ScoreSaberRankingStatus(LeaderboardHttpTransport transport) => _transport = transport;
     public void ClearCache() { lock (_sync) { ++_generation; _cache.Clear(); } }
+    internal void ClearCache(MapContext map) { lock (_sync) { ++_generation; _cache.Remove(map); } }
 
     public async Task<RankingStatus> LoadAsync(MapContext map, CancellationToken token) =>
         (await LoadMetadataAsync(map, token).ConfigureAwait(false)).Ranking;

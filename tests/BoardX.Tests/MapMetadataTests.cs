@@ -22,6 +22,37 @@ public sealed class MapMetadataTests
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
 
     [Test]
+    public void ScoreSaberRefreshDropsCachedPagesWithOldPpApplicability() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var map = Map();
+        var ranked = true;
+        var metadataCalls = 0;
+        using var client = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.Query.Length == 0)
+            {
+                ++metadataCalls;
+                return Info(ranked ? "RANKED" : "UNRANKED");
+            }
+            var scores = JObject.Parse(Fixture("ss-page.json"));
+            if (request.RequestUri.Query.Contains("page=2")) scores["metadata"]!["page"] = 2;
+            return scores.ToString();
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var session = new LeaderboardSession(new PrimaryLeaderboardProvider(transport));
+        var first = new LeaderboardQuery(RatingProvider.ScoreSaber, map);
+        var second = new LeaderboardQuery(RatingProvider.ScoreSaber, map, 2);
+        await session.ShowAsync(second);
+        Assert.That(session.State.Page!.Rows[0].Pp, Is.Not.Null);
+        ranked = false;
+        await session.ShowAsync(first, refresh: true);
+        await session.ShowAsync(second);
+        Assert.That(session.State.Page!.Ranking, Is.EqualTo(RankingStatus.Unranked));
+        Assert.That(session.State.Page.Rows[0].Pp, Is.Null);
+        Assert.That(metadataCalls, Is.EqualTo(2));
+    });
+
+    [Test]
     public void SwitchingMapsRejectsLateMetadataAndDoesNotCacheAbandonedPage() => CoreTests.OwnerThread.Run(async () =>
     {
         var first = new LeaderboardQuery(RatingProvider.BeatLeader, Map());

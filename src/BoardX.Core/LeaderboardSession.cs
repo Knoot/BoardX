@@ -70,13 +70,17 @@ public sealed class LeaderboardSession
             if (refresh)
             {
                 _cache.Remove(query);
-                if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider primary)
+                if (_provider is PrimaryLeaderboardProvider primary)
                 {
-                    primary.ClearBeatLeaderMetadata(query.Map);
-                    // Cached BL pages also carry the previous stars.
+                    if (query.Provider == RatingProvider.BeatLeader) primary.ClearBeatLeaderMetadata(query.Map);
+                    primary.ClearScoreSaberMetadata(query.Map);
+                    _personal?.ClearScoreSaberCache(query.Map);
+                    _enricher?.ClearScoreSaberCache(query.Map);
+                    // Cached pages also carry the previous map metadata and SS PP applicability.
                     var related = new List<LeaderboardQuery>();
                     foreach (var key in _cache.Keys)
-                        if (key.Provider == query.Provider && key.Map.Equals(query.Map)) related.Add(key);
+                        if ((key.Provider == query.Provider || key.Provider == RatingProvider.ScoreSaber)
+                            && key.Map.Equals(query.Map)) related.Add(key);
                     foreach (var key in related) _cache.Remove(key);
                 }
             }

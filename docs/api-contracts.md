@@ -166,6 +166,8 @@ AS endpoint принимает Java Long. Формат ID валидируетс
 
 ## Метаданные SS в UI (0.6.0)
 
+С 0.8.10 Refresh выбранной карты удаляет метаданные SS и зависимые записи SS из кешей страниц, личных результатов и вторичных показателей только для текущего хеша, сложности и режима. Это применяется и при первичном BL, где SS используется для вторичного PP. После изменения статуса карты ранее загруженные страницы SS заново определяют применимость PP.
+
 Используется тот же существующий metadata GET `/api/v2/leaderboards/hash/{hash}/SoloStandard/{difficultyCode}`. Новых сетевых обращений нет. Immutable ScoreSaberMapMetadata хранит provider=ScoreSaber, выбранную MapContext, context=active-realm, исходный `realm.leaderboardStatus`, числовой `realm.stars` и RetrievedAt. Metadata cache остаётся 32 contexts/2 минуты, с прежним gate/поколением ClearCache. Global page хранит ссылку на snapshot; attach к другой карте или BL query запрещён. Pager не делает повторный metadata GET при действующем кеше.
 
 RANKED/UNRANKED/QUALIFIED/LOVED различаются при отображении. PP applicability остаётся прежней: только RANKED, остальные известные статусы не разрешают PP. В UI stars показываются только для RANKED и конечного положительного числового значения. Отсутствующее/нулевое/отрицательное/NaN/Infinity/строковое stars не превращается в `0.0 stars` и не уничтожает ranking status или primary scores. Исходный корректный ReportedStars сохраняется, даже когда неприменим для показа. Значения не пересчитываются и не используются как BL/AS рейтинг; F2 — только формат UI.
