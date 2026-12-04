@@ -141,8 +141,10 @@ public sealed class LeaderboardState
     public string Message { get; }
     public LeaderboardPage? Page { get; }
     public bool FromCache { get; }
-    public LeaderboardState(LoadStatus status, string message, LeaderboardPage? page = null, bool fromCache = false)
-    { Status = status; Message = message; Page = page; FromCache = fromCache; }
+    public bool MapMetadataPending { get; }
+    public LeaderboardState(LoadStatus status, string message, LeaderboardPage? page = null, bool fromCache = false,
+        bool mapMetadataPending = false)
+    { Status = status; Message = message; Page = page; FromCache = fromCache; MapMetadataPending = mapMetadataPending; }
 }
 
 

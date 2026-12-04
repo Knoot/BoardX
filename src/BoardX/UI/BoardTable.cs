@@ -117,6 +117,12 @@ internal sealed class BoardTable : MonoBehaviour
     internal void Render(LeaderboardState state, RatingProvider provider)
     {
         if (ReferenceEquals(state, _state) && provider == _provider) return;
+        if (state.Page != null && ReferenceEquals(state.Page, _page) && provider == _provider)
+        {
+            _state = state;
+            UpdateStatus();
+            return;
+        }
         _provider = provider;
         _state = state; _page = state.Page; _secondary = null; _personal = null;
         HideHint();
@@ -209,6 +215,10 @@ internal sealed class BoardTable : MonoBehaviour
             rating = " · " + blStars.ToString("F2", CultureInfo.InvariantCulture) + " BL stars";
         if (_page.BeatLeaderStatus is int blStatus)
             rating = " · BL " + BeatLeaderStatusLabel(blStatus) + rating;
+        if (_state?.MapMetadataPending == true)
+            rating = " · map info loading…";
+        else if (_page.Query.Provider == RatingProvider.BeatLeader && rating.Length == 0)
+            rating = " · map info unavailable";
         if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores" + rating; return; }
         var pending = 0; var errors = 0;
         if (_secondary != null)

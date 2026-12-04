@@ -90,7 +90,7 @@ public sealed class LeaderboardSession
                     var progress = new Progress<LeaderboardPage>(scores =>
                     {
                         if (primaryPublished || !_visible || generation != _generation || cts.IsCancellationRequested) return;
-                        Publish(PageState(scores, false));
+                        Publish(PageState(scores, false, mapMetadataPending: true));
                     });
                     page = await router.LoadBeatLeaderAsync(query, cts.Token, progress);
                 }
@@ -107,7 +107,7 @@ public sealed class LeaderboardSession
             }
             _cache[query] = page;
             primaryPublished = true;
-            if (fromCache || !ReferenceEquals(State.Page, page)) Publish(PageState(page, fromCache));
+            Publish(PageState(page, fromCache));
             var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts);
             var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
                 {
@@ -178,9 +178,9 @@ public sealed class LeaderboardSession
         }
     }
 
-    private static LeaderboardState PageState(LeaderboardPage page, bool cached) =>
+    private static LeaderboardState PageState(LeaderboardPage page, bool cached, bool mapMetadataPending = false) =>
         new LeaderboardState(page.Rows.Count == 0 ? LoadStatus.Empty : LoadStatus.Ready,
-            page.Rows.Count == 0 ? "No scores returned for this map/context." : page.Provider + " · Global · " + page.Context + " · Page " + page.PageNumber + "/" + page.TotalPages + (cached ? " · cached" : ""), page, cached);
+            page.Rows.Count == 0 ? "No scores returned for this map/context." : page.Provider + " · Global · " + page.Context + " · Page " + page.PageNumber + "/" + page.TotalPages + (cached ? " · cached" : ""), page, cached, mapMetadataPending);
 
     private void Publish(LeaderboardState state) { State = state; Changed?.Invoke(state); }
 
