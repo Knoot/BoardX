@@ -17,6 +17,7 @@ internal sealed class BoardTable : MonoBehaviour
     private readonly TMP_Text[] _ownCells = new TMP_Text[7];
     private TMP_Text _ownStatus = null!;
     private PersonalScoreSnapshot? _personal;
+    private int _ownPageRow = -1;
     private readonly float[] _fractions = { .075f, .25f, .17f, .14f, .12f, .12f, .125f };
     private RectTransform _root = null!;
     private TMP_Text _status = null!;
@@ -152,7 +153,21 @@ internal sealed class BoardTable : MonoBehaviour
                 SetHint(_cellHints[i, 6], HintText(i, 6));
             }
         }
-        if (_personal?.FromPage == true) UpdateOwnRow();
+        if (_ownPageRow >= 0)
+        {
+            var row = snapshot.Rows[_ownPageRow];
+            var old = previous?.Rows[_ownPageRow];
+            if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
+            {
+                _ownCells[5].text = Format(row.OtherRating);
+                SetHint(_ownHints[5], SecondaryHint(row.OtherRating));
+            }
+            if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
+            {
+                _ownCells[6].text = Format(row.AccSaber);
+                SetHint(_ownHints[6], SecondaryHint(row.AccSaber));
+            }
+        }
         UpdateStatus();
     }
 
@@ -167,6 +182,7 @@ internal sealed class BoardTable : MonoBehaviour
 
     private void UpdateOwnRow()
     {
+        _ownPageRow = -1;
         foreach (var cell in _ownCells) cell.text = "";
         if (_page == null) { _ownStatus.text = ""; return; }
         if (_personal?.Status != PersonalStatus.Available || _personal.Score == null)
@@ -197,6 +213,7 @@ internal sealed class BoardTable : MonoBehaviour
         for (var i = 0; i < _page.Rows.Count; ++i)
         {
             if (_page.Rows[i].Player.ProfileId != score.Player.ProfileId || _page.Rows[i].ScoreId != score.ScoreId) continue;
+            _ownPageRow = i;
             _cells[i, 1].color = new Color(.55f, .9f, 1);
             if (_secondary != null)
             {
@@ -269,11 +286,11 @@ internal sealed class BoardTable : MonoBehaviour
         }
         if (row == -1)
         {
-            if (_personal == null) return "";
-            var cell = column == 5 ? _personal.Secondary?.OtherRating : _personal.Secondary?.AccSaber;
-            return column == 4 ? "Your primary result\n" + _personal.Reason
-                : cell == null ? "Secondary points for your row\nReused from the displayed page when available."
-                : cell.Provider + ": " + cell.Status + "\n" + cell.Reason;
+            if (_personal?.Status != PersonalStatus.Available) return "";
+            if (column == 4) return "Your primary result\n" + _personal.Reason;
+            var secondary = _ownPageRow >= 0 ? _secondary?.Rows[_ownPageRow] : _personal.Secondary;
+            var cell = column == 5 ? secondary?.OtherRating : secondary?.AccSaber;
+            return cell == null ? "" : SecondaryHint(cell);
         }
         if (_page == null || row >= _page.Rows.Count) return "";
         if (column == 4)
@@ -283,7 +300,12 @@ internal sealed class BoardTable : MonoBehaviour
         {
             if (_secondary == null) return "";
             var cell = column == 5 ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber;
-            return cell.Provider + ": " + (cell.FromCache ? "cached " : "") + cell.Status + "\n" + (cell.Status == SecondaryStatus.Available
+            return SecondaryHint(cell);
+        }
+    }
+
+    private static string SecondaryHint(SecondaryCell cell) =>
+        cell.Provider + ": " + (cell.FromCache ? "cached " : "") + cell.Status + "\n" + (cell.Status == SecondaryStatus.Available
                 ? "Actual points. ? means the same play is NOT confirmed."
                 : cell.Status == SecondaryStatus.IdentityMismatch ? "Returned account ID differs; points are not attributed."
                 : cell.Status == SecondaryStatus.Unranked ? "Map is unranked; PP is not applicable."
@@ -291,8 +313,6 @@ internal sealed class BoardTable : MonoBehaviour
                 : cell.Status == SecondaryStatus.UnknownMetric ? "Score exists, but points were not supplied."
                 : cell.Status == SecondaryStatus.Loading ? "Waiting for the service."
                 : cell.Status == SecondaryStatus.Unsupported ? "This score or map context is not supported." : "Service unavailable. Refresh to retry.");
-        }
-    }
 
     private static HMUI.HoverHint CreateHint(TMP_Text text)
     {
