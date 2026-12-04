@@ -4,7 +4,7 @@ using BoardX.Core;
 using BeatSaberMarkupLanguage;
 using TMPro;
 using UnityEngine;
-using UnityEngine.EventSystems;
+
 using UnityEngine.UI;
 
 namespace BoardX.UI;
@@ -20,8 +20,9 @@ internal sealed class BoardTable : MonoBehaviour
     private readonly float[] _fractions = { .075f, .25f, .17f, .14f, .12f, .12f, .125f };
     private RectTransform _root = null!;
     private TMP_Text _status = null!;
-    private RectTransform _popup = null!;
-    private TMP_Text _popupText = null!;
+    private readonly HMUI.HoverHint?[,] _cellHints = new HMUI.HoverHint?[10, 7];
+    private readonly HMUI.HoverHint?[] _ownHints = new HMUI.HoverHint?[7];
+    private HMUI.HoverHint? _statusHint;
     private LeaderboardPage? _page;
     private EnrichmentSnapshot? _secondary;
     private LeaderboardState? _state;
@@ -43,8 +44,7 @@ internal sealed class BoardTable : MonoBehaviour
                 if (column >= 4)
                 {
                     cell.raycastTarget = true;
-                    var hover = cell.gameObject.AddComponent<BoardCellHover>();
-                    hover.Table = this; hover.Row = row; hover.Column = column;
+                    _cellHints[row, column] = CreateHint(cell);
                 }
             }
         }
@@ -55,25 +55,13 @@ internal sealed class BoardTable : MonoBehaviour
             if (column >= 4)
             {
                 cell.raycastTarget = true;
-                var hover = cell.gameObject.AddComponent<BoardCellHover>();
-                hover.Table = this; hover.Row = -1; hover.Column = column;
+                _ownHints[column] = CreateHint(cell);
             }
         }
         _ownStatus = CreateText(root, "");
         _status = CreateText(root, "Select a custom map.");
         _status.raycastTarget = true;
-        var statusHover = _status.gameObject.AddComponent<BoardCellHover>();
-        statusHover.Table = this; statusHover.Row = -2;
-        var popupObject = new GameObject("BoardX details", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-        popupObject.layer = root.gameObject.layer;
-        _popup = (RectTransform)popupObject.transform;
-        _popup.SetParent(root, false);
-        var background = popupObject.GetComponent<Image>();
-        background.color = new Color(.04f, .05f, .09f, .97f);
-        background.raycastTarget = false;
-        _popupText = CreateText(_popup, "");
-        _popupText.enableWordWrapping = true;
-        _popup.gameObject.SetActive(false);
+        _statusHint = CreateHint(_status);
         SetBounds(new Vector2(80, 46));
     }
 
@@ -109,9 +97,7 @@ internal sealed class BoardTable : MonoBehaviour
         FitText(_ownStatus, 2.2f);
         Place(_status.rectTransform, padding, height - padding - footer, width - padding * 2, footer);
         FitText(_status, 2.1f);
-        Place(_popup, padding + 1, header + 5, width - padding * 2 - 2, 13);
-        Place(_popupText.rectTransform, 1, 1, _popup.sizeDelta.x - 2, 11);
-        FitText(_popupText, 2.4f);
+        HideHint();
     }
 
     internal void Render(LeaderboardState state, RatingProvider provider)
@@ -121,6 +107,8 @@ internal sealed class BoardTable : MonoBehaviour
         {
             _state = state;
             UpdateStatus();
+            UpdateHints();
+            HideHint();
             return;
         }
         _provider = provider;
@@ -141,6 +129,7 @@ internal sealed class BoardTable : MonoBehaviour
         }
         UpdateOwnRow();
         UpdateStatus();
+        UpdateHints();
     }
 
     internal void RenderSecondary(EnrichmentSnapshot snapshot)
@@ -154,6 +143,7 @@ internal sealed class BoardTable : MonoBehaviour
         }
         UpdateOwnRow();
         UpdateStatus();
+        UpdateHints();
     }
 
     internal void RenderPersonal(PersonalScoreSnapshot snapshot)
@@ -161,6 +151,8 @@ internal sealed class BoardTable : MonoBehaviour
         if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(_personal, snapshot)) return;
         _personal = snapshot;
         UpdateOwnRow();
+        for (var column = 4; column < 7; ++column)
+            SetHint(_ownHints[column], HintText(-1, column));
     }
 
     private void UpdateOwnRow()
@@ -243,37 +235,45 @@ internal sealed class BoardTable : MonoBehaviour
         _ => "status unknown"
     };
 
-    internal void ShowHint(int row, int column)
+    private string HintText(int row, int column)
     {
         if (row == -2)
         {
-            var metadata = _page?.Metadata;
-            if (metadata == null) return;
-            _popupText.text = "ScoreSaber · active realm\n" + metadata.DisplayStatus
-                + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable")
-                + "\nSS stars use a separate scale from BL and AS.";
-            _popup.gameObject.SetActive(true); _popup.SetAsLastSibling();
-            return;
+            if (_page == null) return "";
+            if (_page.Query.Provider == RatingProvider.BeatLeader)
+            {
+                var status = _page.BeatLeaderStatus is int code ? BeatLeaderStatusLabel(code) : "status unavailable";
+                var stars = _page.BeatLeaderStars is double value
+                    ? value.ToString("F2", CultureInfo.InvariantCulture) + " BL stars" : "stars unavailable";
+                return "BeatLeader · " + _page.Map.Difficulty + " / " + _page.Map.Mode + "\n"
+                    + (_state?.MapMetadataPending == true ? "Loading map information…" : status + " · " + stars);
+            }
+            else
+            {
+                var metadata = _page.Metadata;
+                if (metadata == null) return "";
+                return "ScoreSaber · active realm\n" + metadata.DisplayStatus
+                    + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable")
+                    + "\nSS stars use a separate scale from BL and AS.";
+            }
         }
         if (row == -1)
         {
-            if (_personal == null) return;
+            if (_personal == null) return "";
             var cell = column == 5 ? _personal.Secondary?.OtherRating : _personal.Secondary?.AccSaber;
-            _popupText.text = column == 4 ? "Your primary result\n" + _personal.Reason
+            return column == 4 ? "Your primary result\n" + _personal.Reason
                 : cell == null ? "Secondary points for your row\nReused from the displayed page when available."
                 : cell.Provider + ": " + cell.Status + "\n" + cell.Reason;
-            _popup.gameObject.SetActive(true); _popup.SetAsLastSibling();
-            return;
         }
-        if (_page == null || row >= _page.Rows.Count) return;
+        if (_page == null || row >= _page.Rows.Count) return "";
         if (column == 4)
-            _popupText.text = _page.Provider + ": primary score PP.\n" + (_page.Ranking == RankingStatus.Unranked
+            return _page.Provider + ": primary score PP.\n" + (_page.Ranking == RankingStatus.Unranked
                 ? "Map is unranked; PP is not applicable." : _page.Rows[row].Pp.HasValue ? "Actual points supplied by the service." : "Points are unavailable for this context.");
         else
         {
-            if (_secondary == null) return;
+            if (_secondary == null) return "";
             var cell = column == 5 ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber;
-            _popupText.text = cell.Provider + ": " + (cell.FromCache ? "cached " : "") + cell.Status + "\n" + (cell.Status == SecondaryStatus.Available
+            return cell.Provider + ": " + (cell.FromCache ? "cached " : "") + cell.Status + "\n" + (cell.Status == SecondaryStatus.Available
                 ? "Actual points. ? means the same play is NOT confirmed."
                 : cell.Status == SecondaryStatus.IdentityMismatch ? "Returned account ID differs; points are not attributed."
                 : cell.Status == SecondaryStatus.Unranked ? "Map is unranked; PP is not applicable."
@@ -282,12 +282,41 @@ internal sealed class BoardTable : MonoBehaviour
                 : cell.Status == SecondaryStatus.Loading ? "Waiting for the service."
                 : cell.Status == SecondaryStatus.Unsupported ? "This score or map context is not supported." : "Service unavailable. Refresh to retry.");
         }
-        _popup.gameObject.SetActive(true);
-        _popup.SetAsLastSibling();
     }
 
-    internal void HideHint() { if (_popup != null) _popup.gameObject.SetActive(false); }
-    private void OnDisable() => HideHint();
+    private static HMUI.HoverHint CreateHint(TMP_Text text)
+    {
+        var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(text.gameObject);
+        hint.enabled = false;
+        return hint;
+    }
+
+    private static void SetHint(HMUI.HoverHint? hint, string text)
+    {
+        if (hint == null) return;
+        hint.text = text;
+        hint.enabled = text.Length > 0;
+    }
+
+    private void UpdateHints()
+    {
+        SetHint(_statusHint, HintText(-2, 0));
+        for (var column = 4; column < 7; ++column)
+        {
+            SetHint(_ownHints[column], HintText(-1, column));
+            for (var row = 0; row < 10; ++row)
+                SetHint(_cellHints[row, column], HintText(row, column));
+        }
+    }
+
+    internal void HideHint()
+    {
+        if (_statusHint != null) BeatSaberUI.HoverHintController.HideHintInstant(_statusHint);
+        foreach (var hint in _ownHints)
+            if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
+        foreach (var hint in _cellHints)
+            if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
+    }
     private static string Format(SecondaryCell cell) => cell.Status switch
     {
         SecondaryStatus.Loading => "…",
@@ -317,13 +346,4 @@ internal sealed class BoardTable : MonoBehaviour
         rect.anchorMin = rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
         rect.anchoredPosition = new Vector2(x, -y); rect.sizeDelta = new Vector2(width, height);
     }
-}
-
-internal sealed class BoardCellHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
-{
-    internal BoardTable Table = null!;
-    internal int Row;
-    internal int Column;
-    public void OnPointerEnter(PointerEventData eventData) => Table.ShowHint(Row, Column);
-    public void OnPointerExit(PointerEventData eventData) => Table.HideHint();
 }
