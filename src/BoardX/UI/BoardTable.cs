@@ -107,7 +107,7 @@ internal sealed class BoardTable : MonoBehaviour
         {
             _state = state;
             UpdateStatus();
-            UpdateHints();
+            SetHint(_statusHint, HintText(-2, 0));
             HideHint();
             return;
         }
@@ -135,15 +135,25 @@ internal sealed class BoardTable : MonoBehaviour
     internal void RenderSecondary(EnrichmentSnapshot snapshot)
     {
         if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(snapshot, _secondary)) return;
+        var previous = _secondary;
         _secondary = snapshot;
         for (var i = 0; i < snapshot.Rows.Count; ++i)
         {
-            _cells[i, 5].text = Format(snapshot.Rows[i].OtherRating);
-            _cells[i, 6].text = Format(snapshot.Rows[i].AccSaber);
+            var row = snapshot.Rows[i];
+            var old = previous?.Rows[i];
+            if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
+            {
+                _cells[i, 5].text = Format(row.OtherRating);
+                SetHint(_cellHints[i, 5], HintText(i, 5));
+            }
+            if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
+            {
+                _cells[i, 6].text = Format(row.AccSaber);
+                SetHint(_cellHints[i, 6], HintText(i, 6));
+            }
         }
-        UpdateOwnRow();
+        if (_personal?.FromPage == true) UpdateOwnRow();
         UpdateStatus();
-        UpdateHints();
     }
 
     internal void RenderPersonal(PersonalScoreSnapshot snapshot)
@@ -294,8 +304,9 @@ internal sealed class BoardTable : MonoBehaviour
     private static void SetHint(HMUI.HoverHint? hint, string text)
     {
         if (hint == null) return;
-        hint.text = text;
-        hint.enabled = text.Length > 0;
+        if (hint.text != text) hint.text = text;
+        var enabled = text.Length > 0;
+        if (hint.enabled != enabled) hint.enabled = enabled;
     }
 
     private void UpdateHints()
