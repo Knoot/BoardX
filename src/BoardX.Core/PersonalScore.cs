@@ -32,9 +32,13 @@ public sealed class PersonalScoreSnapshot
     public string Reason { get; }
     public bool FromPage { get; }
     public bool FromCache { get; }
+    public SecondaryRow? Secondary { get; }
     public PersonalScoreSnapshot(LeaderboardPage page, PersonalStatus status, string reason, PlayerIdentity? localPlayer = null,
-        SecondaryScore? score = null, bool fromPage = false, bool fromCache = false)
-    { Page = page; Status = status; Reason = reason; LocalPlayer = localPlayer; Score = score; FromPage = fromPage; FromCache = fromCache; }
+        SecondaryScore? score = null, bool fromPage = false, bool fromCache = false, SecondaryRow? secondary = null)
+    { Page = page; Status = status; Reason = reason; LocalPlayer = localPlayer; Score = score; FromPage = fromPage; FromCache = fromCache; Secondary = secondary; }
+
+    internal PersonalScoreSnapshot WithSecondary(SecondaryRow secondary) => new PersonalScoreSnapshot(
+        Page, Status, Reason, LocalPlayer, Score, FromPage, FromCache, secondary);
 }
 
 // Same owner-thread contract as LeaderboardSession. No polling, and no account-link heuristics.

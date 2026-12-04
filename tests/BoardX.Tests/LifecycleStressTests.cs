@@ -49,7 +49,7 @@ public sealed class LifecycleStressTests
             pages.Add(query, session.State.Page!);
         }
         Assert.That(primary.Calls, Is.EqualTo(8));
-        Assert.That(secondary.Calls, Is.EqualTo(120));
+        Assert.That(secondary.Calls, Is.EqualTo(132));
         Assert.That(personal.Calls, Is.EqualTo(8));
         for (var i = 0; i < 500; ++i)
         {
@@ -61,13 +61,15 @@ public sealed class LifecycleStressTests
             Assert.That(session.Enrichment.Rows.All(row => row.OtherRating.FromCache && row.AccSaber.FromCache), Is.True);
             Assert.That(session.Personal!.Page, Is.SameAs(session.State.Page));
             Assert.That(session.Personal.FromCache, Is.True);
+            Assert.That(session.Personal.Secondary!.OtherRating.FromCache, Is.True);
+            Assert.That(session.Personal.Secondary.AccSaber.FromCache, Is.True);
             Assert.That(session.PendingCount, Is.Zero);
         }
         Assert.That(primary.Calls, Is.EqualTo(8));
-        Assert.That(secondary.Calls, Is.EqualTo(120));
+        Assert.That(secondary.Calls, Is.EqualTo(132));
         Assert.That(personal.Calls, Is.EqualTo(8));
         Assert.That(session.CacheCount, Is.EqualTo(8));
-        Assert.That(enricher.CacheCount, Is.EqualTo(120));
+        Assert.That(enricher.CacheCount, Is.EqualTo(132));
         Assert.That(own.CacheCount, Is.EqualTo(8));
         session.Hide(); session.ClearCache(); await session.DrainAsync();
         Assert.That(session.CacheCount + enricher.CacheCount + own.CacheCount, Is.Zero);

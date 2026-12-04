@@ -126,6 +126,35 @@ public sealed class LeaderboardSession
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
         Personal = result;
         PersonalChanged?.Invoke(result);
+        if (_enricher == null || result.Status != PersonalStatus.Available || result.FromPage || result.Score == null) return;
+        // Reuse the existing bounded enrichment/cache and exact-ID checks for one additional visible row.
+        // This page is private to enrichment; the primary page/order is never replaced.
+        var score = result.Score;
+        var row = new ScoreRow(score.Player, score.ScoreId, "You", score.Rank ?? 0, score.Score,
+            score.Accuracy, score.Points, score.Timeset, score.Modifiers);
+        var personalPage = new LeaderboardPage(page.Query, new[] { row }, page.Total, page.RetrievedAt);
+        EnrichmentSnapshot? latest = null;
+        try
+        {
+            await _enricher.EnrichAsync(personalPage, snapshot =>
+            {
+                latest = snapshot;
+                if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+                Personal = result.WithSecondary(snapshot.Rows[0]);
+                PersonalChanged?.Invoke(Personal);
+            }, refresh, cts.Token);
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
+        catch (Exception error)
+        {
+            if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+            if (latest != null)
+            {
+                Personal = result.WithSecondary(SecondaryEnricher.FailPending(latest, "Personal secondary data unavailable. Refresh to retry.").Rows[0]);
+                PersonalChanged?.Invoke(Personal);
+            }
+            RequestFailed?.Invoke(page.Query, error);
+        }
     }
 
     private static LeaderboardState PageState(LeaderboardPage page, bool cached) =>

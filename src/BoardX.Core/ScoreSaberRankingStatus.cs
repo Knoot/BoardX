@@ -14,31 +14,48 @@ public sealed class ScoreSaberRankingStatus
 {
     private readonly LeaderboardHttpTransport _transport;
     private readonly object _sync = new object();
+    private readonly SemaphoreSlim _loadGate = new SemaphoreSlim(1, 1);
+    private int _generation;
     private readonly Dictionary<MapContext, Entry> _cache = new Dictionary<MapContext, Entry>();
     public ScoreSaberRankingStatus(LeaderboardHttpTransport transport) => _transport = transport;
-    public void ClearCache() { lock (_sync) _cache.Clear(); }
+    public void ClearCache() { lock (_sync) { ++_generation; _cache.Clear(); } }
 
     public async Task<RankingStatus> LoadAsync(MapContext map, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         lock (_sync)
             if (_cache.TryGetValue(map, out var entry) && DateTimeOffset.UtcNow - entry.Time < TimeSpan.FromMinutes(2)) return entry.Status;
-        var diff = ScoreSaberProvider.DifficultyValue(map);
-        var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash + "/SoloStandard/" + diff.ToString(CultureInfo.InvariantCulture);
-        var json = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token).ConfigureAwait(false);
-        var status = Parse(map, json);
-        token.ThrowIfCancellationRequested();
-        if (status != RankingStatus.Unknown)
+        // Page and off-page personal enrichment may need the same cold metadata concurrently.
+        // Serialize misses, then recheck: a queued caller must not repeat a successful metadata GET.
+        await _loadGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            int generation;
             lock (_sync)
             {
-                if (_cache.Count >= 32 && !_cache.ContainsKey(map))
-                {
-                    MapContext? oldest = null;
-                    foreach (var pair in _cache) if (oldest == null || pair.Value.Time < _cache[oldest].Time) oldest = pair.Key;
-                    if (oldest != null) _cache.Remove(oldest);
-                }
-                _cache[map] = new Entry(status);
+                if (_cache.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.Time < TimeSpan.FromMinutes(2)) return cached.Status;
+                generation = _generation;
             }
-        return status;
+            var diff = ScoreSaberProvider.DifficultyValue(map);
+            var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash + "/SoloStandard/" + diff.ToString(CultureInfo.InvariantCulture);
+            var json = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token).ConfigureAwait(false);
+            var status = Parse(map, json);
+            token.ThrowIfCancellationRequested();
+            if (status != RankingStatus.Unknown)
+                lock (_sync)
+                {
+                    if (generation != _generation) return status;
+                    if (_cache.Count >= 32 && !_cache.ContainsKey(map))
+                    {
+                        MapContext? oldest = null;
+                        foreach (var pair in _cache) if (oldest == null || pair.Value.Time < _cache[oldest].Time) oldest = pair.Key;
+                        if (oldest != null) _cache.Remove(oldest);
+                    }
+                    _cache[map] = new Entry(status);
+                }
+            return status;
+        }
+        finally { _loadGate.Release(); }
     }
 
     public static RankingStatus Parse(MapContext map, string json)

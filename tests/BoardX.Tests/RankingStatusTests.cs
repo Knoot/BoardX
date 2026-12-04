@@ -11,6 +11,55 @@ public sealed class RankingStatusTests
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", name));
     private static string Info(string status) => Fixture("ss-info.json").Replace("RANKED", status);
 
+    [Test]
+    public async Task ConcurrentColdMetadataSharesCacheAndCancellingAWaiterDoesNotCancelOwner()
+    {
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var client = new HttpClient(new Handler(async (_, token) =>
+        {
+            Interlocked.Increment(ref calls); started.TrySetResult(true);
+            await release.Task.WaitAsync(token);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Info("RANKED")) };
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var metadata = new ScoreSaberRankingStatus(transport);
+        var first = metadata.LoadAsync(Map(), CancellationToken.None);
+        await started.Task;
+        using var cancellation = new CancellationTokenSource();
+        var cancelled = metadata.LoadAsync(Map(), cancellation.Token);
+        var second = metadata.LoadAsync(Map(), CancellationToken.None);
+        cancellation.Cancel();
+        Assert.ThrowsAsync<OperationCanceledException>(async () => await cancelled);
+        release.SetResult(true);
+        Assert.That(await first, Is.EqualTo(RankingStatus.Ranked));
+        Assert.That(await second, Is.EqualTo(RankingStatus.Ranked));
+        Assert.That(calls, Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task ClearCacheDoesNotAllowAnAlreadyRunningMetadataResponseToRepopulateIt()
+    {
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var client = new HttpClient(new Handler(async (_, token) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1) { started.TrySetResult(true); await release.Task.WaitAsync(token); }
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Info("RANKED")) };
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var metadata = new ScoreSaberRankingStatus(transport);
+        var first = metadata.LoadAsync(Map(), CancellationToken.None);
+        await started.Task;
+        metadata.ClearCache();
+        release.SetResult(true);
+        await first;
+        await metadata.LoadAsync(Map(), CancellationToken.None);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
     [TestCase("RANKED", RankingStatus.Ranked)]
     [TestCase("UNRANKED", RankingStatus.Unranked)]
     [TestCase("QUALIFIED", RankingStatus.Unranked)]

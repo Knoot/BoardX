@@ -178,6 +178,11 @@ internal sealed class BoardTable : MonoBehaviour
         _ownCells[2].text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
         _ownCells[3].text = (score.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
         _ownCells[4].text = score.Points?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+        if (_personal.Secondary != null)
+        {
+            _ownCells[5].text = Format(_personal.Secondary.OtherRating);
+            _ownCells[6].text = Format(_personal.Secondary.AccSaber);
+        }
         for (var i = 0; i < _page.Rows.Count; ++i)
         {
             if (_page.Rows[i].Player.ProfileId != score.Player.ProfileId || _page.Rows[i].ScoreId != score.ScoreId) continue;
@@ -215,8 +220,10 @@ internal sealed class BoardTable : MonoBehaviour
         if (row == -1)
         {
             if (_personal == null) return;
+            var cell = column == 5 ? _personal.Secondary?.OtherRating : _personal.Secondary?.AccSaber;
             _popupText.text = column == 4 ? "Your primary result\n" + _personal.Reason
-                : "Secondary points for your row\nReused only when you are on the displayed page.";
+                : cell == null ? "Secondary points for your row\nReused from the displayed page when available."
+                : cell.Provider + ": " + cell.Status + "\n" + cell.Reason;
             _popup.gameObject.SetActive(true); _popup.SetAsLastSibling();
             return;
         }

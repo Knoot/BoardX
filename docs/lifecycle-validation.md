@@ -1,5 +1,7 @@
 # Проверка жизненного цикла и кешей после приёмки 0.4.1
 
+Дополнение 0.5.0: тот же stress test теперь проверяет secondary личной строки вне страницы. После прогрева — 132 secondary calls/cache entries вместо исторических 120 (ещё 12 для личных результатов, с reuse AS); следующие 500 переключений по-прежнему без новых provider calls. Остальные сценарии сохранены. В отличие от описанной ниже итерации 0.4.1, в 0.5.0 есть production-изменения personal enrichment и metadata concurrency; результаты 0.4.1 ниже сохранены как история проверки.
+
 Пользователь подтвердил исправленное отображение 0.4.1 в игре. Проверенный срез зафиксирован локальным коммитом `04eb718`. Следующая итерация ограничена совместной проверкой primary, personal и secondary, без изменения UI, API-контрактов или игровых DLL.
 
 `tests/BoardX.Tests/LifecycleStressTests.cs` использует локальные подставные провайдеры и owner-thread SynchronizationContext, как core lifecycle tests. HTTP gate проверяется настоящим LeaderboardHttpTransport с подставным HttpMessageHandler; сеть не используется.

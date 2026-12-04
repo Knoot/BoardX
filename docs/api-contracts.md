@@ -146,6 +146,16 @@ AS endpoint принимает Java Long. Формат ID валидируетс
 
 Смена карты/страницы/источника и Hide отменяют операцию. Перед кешированием/публикацией проверяется cancellation; session generation отбрасывает даже ответы транспорта, игнорирующего отмену. Secondary ошибки не заменяют primary State/Page. Обновляются EnrichmentSnapshot и две вторичные колонки; первичные объекты/ранги/порядок/accuracy не перестраиваются. Debug-лог содержит provider/context/map/status/cache без player ID и содержимого профилей.
 
+## Вторичные показатели личной строки (0.5.0)
+
+Новых API endpoints или auth нет. Подтверждённый personal primary score вне текущей страницы передаётся существующему SecondaryEnricher как одна приватная строка: до двух lookup, другой BL/SS + AS. Исходная Global page не изменяется. Если игрок уже на странице, дополнительных primary/secondary запросов нет. Тот же SecondaryQuery/cache (256 entries, TTL 2 минуты), exact-ID/platform checks, Unranked suppression и Retry-After; Refresh инвалидирует personal secondary queries, Hide/смена контекста запрещают позднюю публикацию и кеширование.
+
+Максимум на cold ranked загрузку с внестраничным игроком: 25 HTTP GET (primary + SS metadata + 20 page secondary + personal primary + 2 personal secondary). При BL primary и SS unranked — до 14 (SS personal PP запросы пропускаются; остаются 10 page AS и один personal AS). Неизвестный SS metadata status может потребовать дополнительной проверки для personal primary, как описано ниже. Это пределы кода при успешных ответах, не гарантия квоты сервиса. Таймауты/ошибки могут уменьшить число обращений.
+
+Внестраничное personal enrichment запускается сразу после получения проверенного personal score, одновременно с page enrichment; HTTP transport по-прежнему исполняет только один запрос. Отдельный budget до 30 секунд для двух personal secondary, независимо от 30 секунд page enrichment; персональный budget отсчитывается после получения primary personal score. Следовательно, завершение всей загрузки не гарантируется за 30 секунд. Нет polling/авторетраев; 429 cooldown общий для обращений к одному провайдеру. UI публикует исходную страницу и personal primary до secondary, ошибки вторичных сервисов их не скрывают.
+
+Конкурентные cold SS metadata обращения сериализуются с повторной проверкой кеша: успешный известный статус требует одного GET для page/personal ветвей, а не двух. Отмена ожидающего не отменяет владельца запроса; Refresh/ClearCache увеличивает поколение, поэтому уже выполнявшийся ответ не заполняет очищенный кеш. Unknown не кешируется и может проверяться повторно; это не обещание единственного metadata GET при неизвестном статусе/сбоях.
+
 ## Личный первичный результат (0.4.0)
 
 Используются уже проверенные personal endpoints BL/SS, без auth или изменения Global player selection. Exact ID на текущей странице: 0 дополнительных GET. Вне страницы: не более одного personal GET первичного сервиса; кеш до 32 query/2 минуты. На ranked-странице максимальный холодный бюджет становится 23 GET (primary + SS metadata + 20 secondary + personal), при BL primary с SS unranked — до 13. Для SS primary metadata уже загружена перед показом страницы; при неизвестном/ошибочном статусе personal может дополнительно повторно проверить metadata, не превращая Unknown в Unranked. Публичная квота этим бюджетом не гарантируется.
