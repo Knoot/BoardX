@@ -91,7 +91,7 @@ public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
     private readonly ScoreSaberProvider _scoreSaber;
     public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
     { _beatLeader = new BeatLeaderProvider(transport, loadStars: true); _scoreSaber = new ScoreSaberProvider(transport, status); }
-    public void ClearBeatLeaderMetadata() => _beatLeader.ClearMetadata();
+    internal void ClearBeatLeaderMetadata(MapContext map) => _beatLeader.ClearMetadata(map);
     internal Task<LeaderboardPage> LoadBeatLeaderAsync(LeaderboardQuery query, CancellationToken token,
         IProgress<LeaderboardPage> scoresReady) => _beatLeader.LoadAsync(query, token, scoresReady);
     public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>

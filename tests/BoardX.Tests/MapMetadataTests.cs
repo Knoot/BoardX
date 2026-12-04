@@ -108,12 +108,14 @@ public sealed class MapMetadataTests
     {
         var metadataCalls = 0;
         var map = Map();
+        var otherMap = new MapContext(new string('a', 40), map.Difficulty, map.Mode);
         using var client = new HttpClient(new Handler(request =>
         {
             if (request.RequestUri!.AbsolutePath.StartsWith("/leaderboard/"))
             {
                 ++metadataCalls;
-                return $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"stars\":{metadataCalls},\"status\":{metadataCalls}}}}}";
+                var hash = request.RequestUri.AbsolutePath.Contains(otherMap.Hash) ? otherMap.Hash : map.Hash;
+                return $"{{\"song\":{{\"hash\":\"{hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"stars\":{metadataCalls},\"status\":{metadataCalls}}}}}";
             }
             var page = JObject.Parse(Fixture("bl-page.json"));
             if (request.RequestUri.Query.Contains("page=2")) page["metadata"]!["page"] = 2;
@@ -131,11 +133,15 @@ public sealed class MapMetadataTests
             Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(1));
             Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(1));
             Assert.That(metadataCalls, Is.EqualTo(1));
+            await session.ShowAsync(new LeaderboardQuery(RatingProvider.BeatLeader, otherMap));
+            Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(2));
             await session.ShowAsync(first, refresh: true);
             await session.ShowAsync(second);
+            Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(3));
+            Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(3));
+            await session.ShowAsync(new LeaderboardQuery(RatingProvider.BeatLeader, otherMap, 2));
             Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(2));
-            Assert.That(session.State.Page.BeatLeaderStatus, Is.EqualTo(2));
-            Assert.That(metadataCalls, Is.EqualTo(2));
+            Assert.That(metadataCalls, Is.EqualTo(3));
         });
 
     }

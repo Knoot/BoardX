@@ -30,12 +30,12 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
     private readonly Dictionary<MapContext, (double? Stars, int? Status, DateTimeOffset RetrievedAt)> _stars = new();
     private int _metadataGeneration;
 
-    internal void ClearMetadata()
+    internal void ClearMetadata(MapContext map)
     {
         lock (_stars)
         {
             ++_metadataGeneration;
-            _stars.Clear();
+            _stars.Remove(map);
         }
     }
     public BeatLeaderProvider(LeaderboardHttpTransport transport, bool loadStars = false)

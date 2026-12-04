@@ -72,7 +72,7 @@ public sealed class LeaderboardSession
                 _cache.Remove(query);
                 if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider primary)
                 {
-                    primary.ClearBeatLeaderMetadata();
+                    primary.ClearBeatLeaderMetadata(query.Map);
                     // Cached BL pages also carry the previous stars.
                     var related = new List<LeaderboardQuery>();
                     foreach (var key in _cache.Keys)
