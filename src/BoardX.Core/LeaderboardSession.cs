@@ -67,7 +67,19 @@ public sealed class LeaderboardSession
         var primaryPublished = false;
         try
         {
-            if (refresh) _cache.Remove(query);
+            if (refresh)
+            {
+                _cache.Remove(query);
+                if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider primary)
+                {
+                    primary.ClearBeatLeaderMetadata();
+                    // Cached BL pages also carry the previous stars.
+                    var related = new List<LeaderboardQuery>();
+                    foreach (var key in _cache.Keys)
+                        if (key.Provider == query.Provider && key.Map.Equals(query.Map)) related.Add(key);
+                    foreach (var key in related) _cache.Remove(key);
+                }
+            }
             var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
             if (!fromCache)
             {

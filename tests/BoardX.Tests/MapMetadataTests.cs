@@ -20,6 +20,40 @@ public sealed class MapMetadataTests
     }
 
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
+    [Test]
+    public void BeatLeaderPagesShareStarsUntilRefresh()
+    {
+        var metadataCalls = 0;
+        var map = Map();
+        using var client = new HttpClient(new Handler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.StartsWith("/leaderboard/"))
+            {
+                ++metadataCalls;
+                return $"{{\"song\":{{\"hash\":\"{map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"stars\":{metadataCalls}}}}}";
+            }
+            var page = JObject.Parse(Fixture("bl-page.json"));
+            if (request.RequestUri.Query.Contains("page=2")) page["metadata"]!["page"] = 2;
+            return page.ToString();
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var provider = new PrimaryLeaderboardProvider(transport);
+        var first = new LeaderboardQuery(RatingProvider.BeatLeader, map);
+        var second = new LeaderboardQuery(RatingProvider.BeatLeader, map, 2);
+        CoreTests.OwnerThread.Run(async () =>
+        {
+            var session = new LeaderboardSession(provider);
+            await session.ShowAsync(first);
+            await session.ShowAsync(second);
+            Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(1));
+            Assert.That(metadataCalls, Is.EqualTo(1));
+            await session.ShowAsync(first, refresh: true);
+            await session.ShowAsync(second);
+            Assert.That(session.State.Page!.BeatLeaderStars, Is.EqualTo(2));
+            Assert.That(metadataCalls, Is.EqualTo(2));
+        });
+
+    }
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", name));
     private static string Info(string status = "RANKED", JToken? stars = null)
     {

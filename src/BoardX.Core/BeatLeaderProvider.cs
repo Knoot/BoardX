@@ -27,6 +27,17 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
 {
     private readonly LeaderboardHttpTransport _transport;
     private readonly bool _loadStars;
+    private readonly Dictionary<MapContext, (double Stars, DateTimeOffset RetrievedAt)> _stars = new();
+    private int _metadataGeneration;
+
+    internal void ClearMetadata()
+    {
+        lock (_stars)
+        {
+            ++_metadataGeneration;
+            _stars.Clear();
+        }
+    }
     public BeatLeaderProvider(LeaderboardHttpTransport transport, bool loadStars = false)
     { _transport = transport; _loadStars = loadStars; }
     public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
@@ -38,16 +49,39 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
         var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;
+        cancellationToken.ThrowIfCancellationRequested();
+        var map = query.Map;
+        int generation;
+        lock (_stars)
+        {
+            if (_stars.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.RetrievedAt < TimeSpan.FromMinutes(2))
+                return WithStars(page, cached.Stars);
+            generation = _metadataGeneration;
+        }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(2));
         try
         {
-            var map = query.Map;
             var metadataJson = await _transport.GetAsync(query.Provider, "https://api.beatleader.com/leaderboard/"
                 + map.Hash + "/" + Uri.EscapeDataString(map.Difficulty) + "/" + Uri.EscapeDataString(map.Mode), budget.Token).ConfigureAwait(false);
             var stars = ParseStars(map, metadataJson);
-            return stars.HasValue ? new LeaderboardPage(query, new List<ScoreRow>(page.Rows), page.Total,
-                page.RetrievedAt, beatLeaderStars: stars) : page;
+            if (!stars.HasValue) return page;
+            lock (_stars)
+            {
+                budget.Token.ThrowIfCancellationRequested();
+                if (generation == _metadataGeneration)
+                {
+                    if (_stars.Count >= 32 && !_stars.ContainsKey(map))
+                    {
+                        MapContext? oldest = null;
+                        foreach (var entry in _stars)
+                            if (oldest == null || entry.Value.RetrievedAt < _stars[oldest].RetrievedAt) oldest = entry.Key;
+                        if (oldest != null) _stars.Remove(oldest);
+                    }
+                    _stars[map] = (stars.Value, DateTimeOffset.UtcNow);
+                }
+            }
+            return WithStars(page, stars.Value);
         }
         catch (Exception error) when (error is ProviderException || error is System.Net.Http.HttpRequestException
             || error is JsonException || error is OperationCanceledException)
@@ -56,6 +90,9 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             return page;
         }
     }
+
+    private static LeaderboardPage WithStars(LeaderboardPage page, double stars) =>
+        new LeaderboardPage(page.Query, new List<ScoreRow>(page.Rows), page.Total, page.RetrievedAt, beatLeaderStars: stars);
 
     public static double? ParseStars(MapContext map, string json)
     {
