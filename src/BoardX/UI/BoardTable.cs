@@ -238,7 +238,12 @@ internal sealed class BoardTable : MonoBehaviour
             rating = " · map info loading…";
         else if (_page.Query.Provider == RatingProvider.BeatLeader && rating.Length == 0)
             rating = " · map info unavailable";
-        if (_page.Rows.Count == 0) { _status.text = _page.Provider + " · no scores" + rating; return; }
+        if (_page.Rows.Count == 0)
+        {
+            _status.text = _page.Provider + (_page.TotalPages > 0 && _page.PageNumber > _page.TotalPages
+                ? " · page unavailable · use Last" : " · no scores" + rating);
+            return;
+        }
         var pending = 0; var errors = 0;
         if (_secondary != null)
             foreach (var row in _secondary.Rows)

@@ -115,7 +115,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (_disposed || _query == null) return;
         var page = _session.State.Page;
-        if (page == null || !page.Query.Equals(_query) || _pageNumber >= page.TotalPages) return;
+        if (page == null || !page.Query.Equals(_query) || page.TotalPages == 0 || _pageNumber == page.TotalPages) return;
         _pageNumber = page.TotalPages;
         UpdateContext();
     }

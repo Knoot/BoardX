@@ -113,6 +113,7 @@ public sealed class BoardPanel : BSMLResourceViewController
     private string _paginationText = "";
     private bool _canPrevious;
     private bool _canNext;
+    private bool _canLast;
 
     internal void SetState(string configured, string provider, int page, int? totalPages, bool canPrevious, bool canNext)
     {
@@ -120,6 +121,7 @@ public sealed class BoardPanel : BSMLResourceViewController
             + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "");
         _paginationText = totalPages == 0 ? "No pages" : "Page " + page + (totalPages.HasValue ? " / " + totalPages.Value : "");
         _canPrevious = canPrevious; _canNext = canNext;
+        _canLast = totalPages is int last && last > 0 && page != last;
         ApplyState();
     }
 
@@ -134,7 +136,7 @@ public sealed class BoardPanel : BSMLResourceViewController
         _previous.interactable = _canPrevious;
         _first.interactable = _canPrevious;
         _next.interactable = _canNext;
-        _last.interactable = _canNext;
+        _last.interactable = _canLast;
     }
 
     [UIAction("refresh")] private void RefreshPage() => Refresh?.Invoke();
