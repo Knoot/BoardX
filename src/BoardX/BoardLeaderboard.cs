@@ -94,29 +94,16 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         UpdateContext();
     }
 
-    private void MovePage(int delta)
-    {
-        if (_disposed || _query == null) return;
-        var page = _session.State.Page;
-        if (delta > 0 && (page == null || !page.Query.Equals(_query) || _pageNumber >= page.TotalPages)) return;
-        if (delta < 0 && _pageNumber == 1) return;
-        _pageNumber += delta > 0 ? 1 : -1;
-        UpdateContext();
-    }
+    private PageNavigation Navigation => new PageNavigation(_query, _session.State.Page);
 
-    private void GoToFirstPage()
-    {
-        if (_disposed || _query == null || _pageNumber <= 1) return;
-        _pageNumber = 1;
-        UpdateContext();
-    }
+    private void MovePage(int delta) => SelectPage(delta > 0 ? Navigation.Next : Navigation.Previous);
+    private void GoToFirstPage() => SelectPage(Navigation.First);
+    private void GoToLastPage() => SelectPage(Navigation.Last);
 
-    private void GoToLastPage()
+    private void SelectPage(int? target)
     {
-        if (_disposed || _query == null) return;
-        var page = _session.State.Page;
-        if (page == null || !page.Query.Equals(_query) || page.TotalPages == 0 || _pageNumber == page.TotalPages) return;
-        _pageNumber = page.TotalPages;
+        if (_disposed || !target.HasValue) return;
+        _pageNumber = target.Value;
         UpdateContext();
     }
 
@@ -124,11 +111,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
 
     private void UpdatePanel()
     {
-        var page = _session.State.Page;
-        var ready = _query != null && page != null && page.Query.Equals(_query);
-        _panel?.SetState(_settings.PrimaryLeaderboard, _query?.ProviderName ?? "", _pageNumber,
-            ready ? page!.TotalPages : (int?)null, _query != null && _pageNumber > 1,
-            ready && _pageNumber < page!.TotalPages);
+        _panel?.SetState(_settings.PrimaryLeaderboard, _query?.ProviderName ?? "", _pageNumber, Navigation);
     }
 
     private static MapContext? ToMap(BeatmapKey key)

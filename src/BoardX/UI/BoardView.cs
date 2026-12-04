@@ -111,17 +111,15 @@ public sealed class BoardPanel : BSMLResourceViewController
     [UIComponent("next")] private Button _next = null!;
     private string _selectionText = "";
     private string _paginationText = "";
-    private bool _canPrevious;
-    private bool _canNext;
-    private bool _canLast;
+    private PageNavigation _navigation;
 
-    internal void SetState(string configured, string provider, int page, int? totalPages, bool canPrevious, bool canNext)
+    internal void SetState(string configured, string provider, int page, PageNavigation navigation)
     {
         _selectionText = "BoardX · " + (configured == "BL" || configured == "SS" ? configured : "Auto")
             + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "");
+        var totalPages = navigation.TotalPages;
         _paginationText = totalPages == 0 ? "No pages" : "Page " + page + (totalPages.HasValue ? " / " + totalPages.Value : "");
-        _canPrevious = canPrevious; _canNext = canNext;
-        _canLast = totalPages is int last && last > 0 && page != last;
+        _navigation = navigation;
         ApplyState();
     }
 
@@ -133,10 +131,10 @@ public sealed class BoardPanel : BSMLResourceViewController
         if (_selection == null) return;
         _selection.text = _selectionText;
         _pagination.text = _paginationText;
-        _previous.interactable = _canPrevious;
-        _first.interactable = _canPrevious;
-        _next.interactable = _canNext;
-        _last.interactable = _canLast;
+        _previous.interactable = _navigation.Previous.HasValue;
+        _first.interactable = _navigation.First.HasValue;
+        _next.interactable = _navigation.Next.HasValue;
+        _last.interactable = _navigation.Last.HasValue;
     }
 
     [UIAction("refresh")] private void RefreshPage() => Refresh?.Invoke();
