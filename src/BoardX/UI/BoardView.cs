@@ -101,9 +101,11 @@ public sealed class BoardPanel : BSMLResourceViewController
     internal Action? Refresh;
     internal Action<string>? SelectPrimary;
     internal Action<int>? MovePage;
+    internal Action? GoToFirstPage;
     [UIComponent("selection")] private TMP_Text _selection = null!;
     [UIComponent("pagination")] private TMP_Text _pagination = null!;
     [UIComponent("previous")] private Button _previous = null!;
+    [UIComponent("first")] private Button _first = null!;
     [UIComponent("next")] private Button _next = null!;
     private string _selectionText = "";
     private string _paginationText = "";
@@ -128,6 +130,7 @@ public sealed class BoardPanel : BSMLResourceViewController
         _selection.text = _selectionText;
         _pagination.text = _paginationText;
         _previous.interactable = _canPrevious;
+        _first.interactable = _canPrevious;
         _next.interactable = _canNext;
     }
 
@@ -136,8 +139,9 @@ public sealed class BoardPanel : BSMLResourceViewController
     [UIAction("bl")] private void SelectBeatLeader() => SelectPrimary?.Invoke("BL");
     [UIAction("ss")] private void SelectScoreSaber() => SelectPrimary?.Invoke("SS");
     [UIAction("previous")] private void PreviousPage() => MovePage?.Invoke(-1);
+    [UIAction("first")] private void FirstPage() => GoToFirstPage?.Invoke();
     [UIAction("next")] private void NextPage() => MovePage?.Invoke(1);
-    protected override void OnDestroy() { Refresh = null; SelectPrimary = null; MovePage = null; base.OnDestroy(); }
+    protected override void OnDestroy() { Refresh = null; SelectPrimary = null; MovePage = null; GoToFirstPage = null; base.OnDestroy(); }
 }
 
 

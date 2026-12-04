@@ -56,6 +56,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _panel.Refresh = () => _view?.Reload();
         _panel.SelectPrimary = SelectPrimary;
         _panel.MovePage = MovePage;
+        _panel.GoToFirstPage = GoToFirstPage;
         _session.Changed += OnStateChanged;
         UpdateContext();
         _manager.Register(this);
@@ -99,6 +100,13 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         if (delta > 0 && (page == null || !page.Query.Equals(_query) || _pageNumber >= page.TotalPages)) return;
         if (delta < 0 && _pageNumber == 1) return;
         _pageNumber += delta > 0 ? 1 : -1;
+        UpdateContext();
+    }
+
+    private void GoToFirstPage()
+    {
+        if (_disposed || _query == null || _pageNumber <= 1) return;
+        _pageNumber = 1;
         UpdateContext();
     }
 
