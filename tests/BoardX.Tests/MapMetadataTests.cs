@@ -20,6 +20,35 @@ public sealed class MapMetadataTests
     }
 
     private static MapContext Map() => new(new string('0', 39) + "1", "ExpertPlus", "Standard");
+
+    [Test]
+    public void BeatLeaderScoresPublishWhileMetadataIsPending() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var scoresReady = new TaskCompletionSource<LeaderboardPage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = new HttpClient(new AwaitingMetadataHandler(scoresReady.Task, Fixture("bl-page.json")));
+        using var transport = new LeaderboardHttpTransport(client);
+        var session = new LeaderboardSession(new PrimaryLeaderboardProvider(transport));
+        session.Changed += state =>
+        {
+            if (state.Page is { BeatLeaderStatus: null } page) scoresReady.TrySetResult(page);
+        };
+        await session.ShowAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map()));
+        Assert.That(scoresReady.Task.IsCompletedSuccessfully, Is.True);
+        Assert.That(session.State.Page!.BeatLeaderStatus, Is.EqualTo(3));
+        Assert.That(session.State.Page.Rows[0], Is.SameAs(scoresReady.Task.Result.Rows[0]));
+    });
+
+    private sealed class AwaitingMetadataHandler(Task<LeaderboardPage> scoresReady, string scores) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            if (!request.RequestUri!.AbsolutePath.StartsWith("/leaderboard/"))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(scores) };
+            var page = await scoresReady.WaitAsync(token);
+            var json = $"{{\"song\":{{\"hash\":\"{page.Map.Hash}\"}},\"difficulty\":{{\"difficultyName\":\"ExpertPlus\",\"modeName\":\"Standard\",\"status\":3}}}}";
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) };
+        }
+    }
     [Test]
     public void BeatLeaderPagesShareStarsUntilRefresh()
     {

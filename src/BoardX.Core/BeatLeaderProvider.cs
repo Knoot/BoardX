@@ -40,7 +40,11 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
     }
     public BeatLeaderProvider(LeaderboardHttpTransport transport, bool loadStars = false)
     { _transport = transport; _loadStars = loadStars; }
-    public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
+    public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>
+        LoadAsync(query, cancellationToken, null);
+
+    internal async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken,
+        IProgress<LeaderboardPage>? scoresReady)
     {
         if (query.Provider != RatingProvider.BeatLeader) throw new ArgumentException("Expected a BeatLeader query.", nameof(query));
         var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
@@ -58,6 +62,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
                 return WithMetadata(page, cached.Stars, cached.Status);
             generation = _metadataGeneration;
         }
+        scoresReady?.Report(page);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(2));
         try

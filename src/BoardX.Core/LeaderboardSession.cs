@@ -85,7 +85,16 @@ public sealed class LeaderboardSession
             {
                 Publish(new LeaderboardState(LoadStatus.Loading, "Loading " + query.ProviderName + "…"));
                 await Task.Delay(150, cts.Token);
-                page = await _provider.LoadAsync(query, cts.Token);
+                if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider router)
+                {
+                    var progress = new Progress<LeaderboardPage>(scores =>
+                    {
+                        if (primaryPublished || !_visible || generation != _generation || cts.IsCancellationRequested) return;
+                        Publish(PageState(scores, false));
+                    });
+                    page = await router.LoadBeatLeaderAsync(query, cts.Token, progress);
+                }
+                else page = await _provider.LoadAsync(query, cts.Token);
             }
             if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
             if (page == null || !query.Equals(page.Query)) throw new InvalidOperationException("Provider returned a different query.");
@@ -98,7 +107,7 @@ public sealed class LeaderboardSession
             }
             _cache[query] = page;
             primaryPublished = true;
-            Publish(PageState(page, fromCache));
+            if (fromCache || !ReferenceEquals(State.Page, page)) Publish(PageState(page, fromCache));
             var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts);
             var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
                 {
