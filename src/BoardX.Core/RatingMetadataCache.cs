@@ -34,6 +34,7 @@ internal static class RatingMetadataPolicy
 public sealed class RatingMetadataCache
 {
     private readonly Dictionary<RatingMapKey, RatingMapMetadata> _entries = new();
+    private readonly HashSet<RatingMapKey> _restoredKeys = new();
     private readonly Dictionary<RatingMapKey, (int Total, DateTimeOffset At)> _totals = new();
     private readonly Dictionary<RatingMapKey, Task<RatingMapMetadata?>> _pending = new();
     private readonly Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> _load;
@@ -61,7 +62,11 @@ public sealed class RatingMetadataCache
         token.ThrowIfCancellationRequested();
         if (!_restored)
         {
-            foreach (var entry in saved) _entries[entry.Key] = entry;
+            foreach (var entry in saved)
+            {
+                _entries[entry.Key] = entry;
+                _restoredKeys.Add(entry.Key);
+            }
             _restored = true;
         }
         if (_entries.TryGetValue(key, out var cached))
@@ -69,7 +74,8 @@ public sealed class RatingMetadataCache
             display(cached);
             if (!refresh && IsFresh(cached))
             {
-                _journal?.Record(mode, "cache", "metadata:hit", key.Provider, value: _entries.Count);
+                _journal?.Record(mode, "cache", _restoredKeys.Contains(key) ? "metadata:persistentHit" : "metadata:hit",
+                    key.Provider, value: _entries.Count);
                 return cached;
             }
         }
@@ -80,6 +86,7 @@ public sealed class RatingMetadataCache
             task = LoadAsync(key, token);
             _pending.Add(key, task);
         }
+        else _journal?.Record(mode, "cache", "metadata:deduplicated", key.Provider, value: _entries.Count);
         RatingMapMetadata? current;
         try { current = await task; }
         finally
@@ -121,8 +128,14 @@ public sealed class RatingMetadataCache
             if (result.GlobalTotal is int total) RecordGlobalTotal(key, total);
             result = result with { ConfirmedAt = _now() };
             if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))
-                _entries.Remove(_entries.Values.OrderBy(entry => entry.ConfirmedAt).First().Key);
+            {
+                var oldest = _entries.Values.OrderBy(entry => entry.ConfirmedAt).First().Key;
+                _entries.Remove(oldest);
+                _restoredKeys.Remove(oldest);
+                _journal?.Record(_journal.OperationMode, "cacheEvict", "metadata:capacity", oldest.Provider);
+            }
             _entries[key] = result;
+            _restoredKeys.Remove(key);
             _journal?.Record(_journal.OperationMode, "cacheSize", "metadata", key.Provider, value: _entries.Count);
             if (_path != null) _save = SaveAfterAsync(_save, _path, _entries.Values.ToArray());
             return result;

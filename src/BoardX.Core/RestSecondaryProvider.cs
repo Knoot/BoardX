@@ -32,10 +32,10 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         var scores = new Dictionary<string, SecondaryScore>(StringComparer.Ordinal);
         if (key.Provider == RatingProvider.AccSaberReloaded)
         {
-            if (metadata.LeaderboardId == null) return new SecondaryTopPage(scores, null);
+            if (metadata.LeaderboardId == null) return new SecondaryTopPage(scores, null, 0);
             var json = await _transport.GetAsync(key.Provider, "https://api.accsaber.com/v1/maps/difficulties/"
-                + metadata.LeaderboardId + "/scores?page=0&size=100&sort=score,desc", token, kind: "top100").ConfigureAwait(false);
-            return _transport.Parse(key.Provider, "top100", () => ParseAccSaberTop(key, json, scores));
+                + metadata.LeaderboardId + "/scores?page=0&size=100&sort=score,desc", token, kind: "top100", page: 1, pageSize: 100).ConfigureAwait(false);
+            return _transport.Parse(key.Provider, "top100", () => ParseAccSaberTop(key, json, scores), value => value.Received, 1, 100);
         }
         ILeaderboardProvider provider = key.Provider == RatingProvider.BeatLeader
             ? new BeatLeaderProvider(_transport) : new ScoreSaberProvider(_transport, loadMetadata: false);
@@ -48,7 +48,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             scores.Add(player, new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp,
                 row.Timeset, row.Modifiers, rank: row.Rank));
         }
-        return new SecondaryTopPage(scores, page.Total);
+        return new SecondaryTopPage(scores, page.Total, page.Rows.Count);
     }
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores)
@@ -67,7 +67,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             var score = Parse(query, row.ToString(Formatting.None));
             if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
         }
-        return new SecondaryTopPage(scores, total);
+        return new SecondaryTopPage(scores, total, data.Count);
     }
 
     private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken)
@@ -85,7 +85,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             }
             var kind = requirePoints ? "personalFallback" : "primaryPersonal";
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind).ConfigureAwait(false);
-            var score = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json)), cancellationToken).ConfigureAwait(false);
+            var score = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), _ => 1), cancellationToken).ConfigureAwait(false);
             return _checkScoreSaberMetadata && query.Provider == RatingProvider.ScoreSaber && ranking != RankingStatus.Ranked
                 ? score.WithPoints(null) : score;
         }
@@ -159,4 +159,4 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     private static string? OptionalId(JToken? value) => value == null || value.Type == JTokenType.Null ? null : ScoreJson.Id(value);
 }
 
-internal sealed record SecondaryTopPage(IReadOnlyDictionary<string, SecondaryScore> Scores, int? Total);
+internal sealed record SecondaryTopPage(IReadOnlyDictionary<string, SecondaryScore> Scores, int? Total, int Received);

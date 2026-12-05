@@ -51,6 +51,12 @@ public sealed class SecondaryEnricher
         var otherEnabled = (columns & (other == RatingProvider.ScoreSaber ? PointsColumns.ScoreSaber : PointsColumns.BeatLeader)) != 0;
         var asEnabled = (columns & PointsColumns.AccSaber) != 0;
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
+        if (ratings != null && page.Rows.Count > 0)
+        {
+            _journal?.Record(mode, "enrichment", otherEnabled ? "candidate" : "columnDisabled", other, count: page.Rows.Count);
+            _journal?.Record(mode, "enrichment", asEnabled ? "candidate" : "columnDisabled",
+                RatingProvider.AccSaberReloaded, count: page.Rows.Count);
+        }
         cancellationToken.ThrowIfCancellationRequested();
         if (!otherEnabled && !asEnabled) return;
         var rows = new SecondaryRow[page.Rows.Count];
@@ -127,7 +133,8 @@ public sealed class SecondaryEnricher
                     Outcome result;
                     if (!completed.TryGetValue(query, out result!))
                     {
-                        if (refresh) _cache.Remove(query);
+                        if (refresh && _cache.Remove(query))
+                            _journal?.Record(mode, "cacheEvict", "secondary:refresh", provider);
                         if (_cache.TryGetValue(query, out var cached) && _now() - cached.CachedAt < TimeSpan.FromMinutes(2))
                         {
                             _journal?.Record(mode, "cache", "secondary:hit", provider, value: _cache.Count);
@@ -135,6 +142,8 @@ public sealed class SecondaryEnricher
                         }
                         else if (!unavailable.TryGetValue(provider, out result!))
                         {
+                            if (cached != null && _cache.Remove(query))
+                                _journal?.Record(mode, "cacheEvict", "secondary:ttl", provider);
                             _journal?.Record(mode, "cache", "secondary:miss", provider, value: _cache.Count);
                             if (dirty) { changed(new EnrichmentSnapshot(page, rows)); dirty = false; }
                             if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
@@ -165,6 +174,7 @@ public sealed class SecondaryEnricher
                         completed[query] = result;
                         if (result.StopProvider) unavailable[provider] = result;
                     }
+                    else _journal?.Record(mode, "cache", "secondary:deduplicated", provider, value: _cache.Count);
                     budget.Token.ThrowIfCancellationRequested();
                     var cell = Match(provider, primary, result);
                     _diagnostic?.Invoke(query, cell);

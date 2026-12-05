@@ -38,8 +38,10 @@ public sealed class DiagnosticJournal
     private Task _writer = Task.CompletedTask;
     private string _session = "";
     private string _path = "";
+    private int _part;
     private int _mode;
-    private int _dropped;
+    private long _dropped;
+    private BoardRunMode _lastMode;
     private int _writerEpoch;
     private bool _draining;
     private bool _flushRequested;
@@ -62,6 +64,7 @@ public sealed class DiagnosticJournal
 
     public static double Milliseconds(long started) => (Stopwatch.GetTimestamp() - started) * 1000d / Stopwatch.Frequency;
     internal BoardRunMode OperationMode => _activity.Value?.Mode ?? Mode;
+    internal Activity? CurrentActivity => _activity.Value;
     internal IDisposable EnterCycle(long cycle, BoardRunMode mode)
     {
         var previous = _activity.Value;
@@ -70,14 +73,15 @@ public sealed class DiagnosticJournal
     }
 
     public void Record(BoardRunMode mode, string kind, string detail, RatingProvider? provider = null,
-        double ms = 0, long value = 0, int count = 1, long cycle = 0)
+        double ms = 0, long value = 0, int count = 1, long cycle = 0, object? data = null)
     {
         if (mode == BoardRunMode.Off) return;
         lock (_sync)
         {
+            _lastMode = mode;
             if (_buffer.Count >= BufferSize) { ++_dropped; return; }
             _buffer.Add(new Metric(DateTimeOffset.UtcNow, mode.ToString(), kind, detail, provider?.ToString(), ms, value, count,
-                cycle == 0 ? _activity.Value?.Cycle ?? 0 : cycle));
+                cycle == 0 ? _activity.Value?.Cycle ?? 0 : cycle, data));
             if (_buffer.Count >= BatchSize) Schedule();
         }
     }
@@ -137,12 +141,13 @@ public sealed class DiagnosticJournal
     {
         _session = Guid.NewGuid().ToString("N");
         _path = Path.Combine(DirectoryPath, "boardx-" + DateTimeOffset.UtcNow.ToString("yyyyMMdd-HHmmssfff'Z'", CultureInfo.InvariantCulture)
-            + "-" + _version + "-" + _session + ".jsonl");
+            + "-" + _version + "-" + _session);
+        _part = 1;
     }
 
     private void Schedule()
     {
-        if (_paused || _buffer.Count == 0) return;
+        if (_paused || (_buffer.Count == 0 && _dropped == 0)) return;
         _flushRequested = true;
         if (_draining) return;
         _draining = true;
@@ -155,13 +160,15 @@ public sealed class DiagnosticJournal
         while (true)
         {
             Metric[] batch;
-            int dropped;
+            long dropped;
             string path;
             string session;
+            int part;
+            BoardRunMode mode;
             lock (_sync)
             {
                 if (epoch != _writerEpoch) return;
-                if (_paused || !_flushRequested || _buffer.Count == 0)
+                if (_paused || !_flushRequested || (_buffer.Count == 0 && _dropped == 0))
                 {
                     _draining = false;
                     return;
@@ -170,51 +177,102 @@ public sealed class DiagnosticJournal
                 dropped = _dropped;
                 path = _path;
                 session = _session;
+                part = _part;
+                mode = _lastMode;
                 _buffer.Clear();
                 _dropped = 0;
                 _flushRequested = false;
             }
-            Write(path, session, batch, dropped);
+            var result = Write(path, session, part, batch, dropped, mode);
+            lock (_sync)
+            {
+                if (epoch != _writerEpoch) return;
+                _part = result.Part;
+                _dropped += result.Dropped;
+            }
         }
     }
 
-    private void Write(string path, string session, Metric[] batch, int dropped)
+    private (int Part, long Dropped) Write(string path, string session, int part, Metric[] batch, long dropped, BoardRunMode mode)
     {
+        var lossOnly = batch.Length == 0;
+        if (lossOnly)
+            batch = new[] { new Metric(DateTimeOffset.UtcNow, mode.ToString(), "journal", "loss", null, 0, 0, 0, 0) };
+        var committed = 0;
         try
         {
             Directory.CreateDirectory(DirectoryPath);
-            using (var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read))
-            using (var writer = new StreamWriter(stream, new UTF8Encoding(false)))
+            while (committed < batch.Length)
             {
-                if (stream.Length >= FileLimit - 1024) return;
-                long bytes = stream.Length;
-                foreach (var metric in batch)
+                var file = path + "-part" + part.ToString("D8", CultureInfo.InvariantCulture) + ".jsonl";
+                using var stream = new FileStream(file, FileMode.OpenOrCreate, FileAccess.Write, FileShare.Read);
+                var checkpoint = stream.Seek(0, SeekOrigin.End);
+                var next = committed;
+                var remainingDrops = dropped;
+                try
                 {
-                    var line = JsonConvert.SerializeObject(new
+                    while (next < batch.Length)
                     {
-                        schema = 1, session, boardx = _version, game = _game,
-                        utc = metric.Utc, mode = metric.Mode, kind = metric.Kind, detail = metric.Detail,
-                        provider = metric.Provider, ms = metric.Ms, value = metric.Value, count = metric.Count,
-                        cycle = metric.Cycle, dropped
-                    });
-                    bytes += Encoding.UTF8.GetByteCount(line) + 2;
-                    if (bytes > FileLimit) break;
-                    writer.WriteLine(line);
-                    dropped = 0;
+                        var metric = batch[next];
+                        var line = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
+                        {
+                            schema = 3, session, boardx = _version, game = _game,
+                            utc = metric.Utc, mode = metric.Mode, kind = metric.Kind, detail = metric.Detail,
+                            provider = metric.Provider, ms = metric.Ms, value = metric.Value, count = metric.Count,
+                            cycle = metric.Cycle, dropped = remainingDrops, data = metric.Data
+                        }) + "\n");
+                        if (line.Length > FileLimit)
+                        {
+                            ++remainingDrops;
+                            ++next;
+                            continue;
+                        }
+                        if (stream.Position + line.Length > FileLimit) break;
+                        stream.Write(line, 0, line.Length);
+                        ++next;
+                        remainingDrops = 0;
+                    }
+                    stream.Flush(true);
                 }
-                writer.Flush();
-                stream.Flush(true);
+                catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+                {
+                    try { stream.SetLength(checkpoint); }
+                    catch (Exception rollback) when (rollback is IOException || rollback is UnauthorizedAccessException) { }
+                    throw;
+                }
+                committed = next;
+                dropped = remainingDrops;
+                if (committed < batch.Length) ++part;
+                TrimFiles();
             }
+        }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
+        {
+            _warning?.Invoke("BoardX diagnostics storage: " + error.GetType().Name);
+            return (part + 1, dropped + (lossOnly ? 0 : batch.Length - committed));
+        }
+        return (part, dropped);
+    }
+
+    private void TrimFiles()
+    {
+        try
+        {
             var files = new DirectoryInfo(DirectoryPath).GetFiles(Pattern).OrderByDescending(file => file.Name, StringComparer.Ordinal);
             foreach (var file in files.Skip(FileCount)) file.Delete();
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException)
-        { _warning?.Invoke("BoardX diagnostics storage: " + error.GetType().Name); }
+        { _warning?.Invoke("BoardX diagnostics retention: " + error.GetType().Name); }
     }
 
     private sealed record Metric(DateTimeOffset Utc, string Mode, string Kind, string Detail, string? Provider,
-        double Ms, long Value, int Count, long Cycle);
-    private sealed record Activity(long Cycle, BoardRunMode Mode);
+        double Ms, long Value, int Count, long Cycle, object? Data = null);
+    internal sealed class Activity(long cycle, BoardRunMode mode)
+    {
+        internal long Cycle { get; } = cycle;
+        internal BoardRunMode Mode { get; } = mode;
+        internal volatile string? CancellationReason;
+    }
 
     private sealed class ActivityScope(AsyncLocal<Activity?> activity, Activity? previous) : IDisposable
     {

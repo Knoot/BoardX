@@ -17,6 +17,8 @@ public sealed class LeaderboardSession
     private readonly DiagnosticJournal? _journal;
     private long _loadStarted;
     private BoardRunMode _loadMode;
+    private DiagnosticJournal.Activity? _loadActivity;
+    private readonly Dictionary<RatingProvider, DiagnosticJournal.Activity> _ratingActivities = new();
     private readonly Dictionary<RatingProvider, Task<RatingMapMetadata?>> _ratingLoads = new();
     private readonly Dictionary<RatingProvider, RatingMapMetadata> _ratings = new();
     private CancellationTokenSource? _ratingCancellation;
@@ -68,14 +70,18 @@ public sealed class LeaderboardSession
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
         EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)
     {
-        CancelLoad(_current != null && query != null && !_current.Map.Equals(query.Map) ? "mapChanged" : "selectionChanged");
+        var reason = query == null ? "selectionCleared" : refresh ? "refresh"
+            : _current == null ? "selectionChanged" : !_current.Map.Equals(query.Map) ? "mapChanged"
+            : _current.Provider != query.Provider ? "primaryChanged"
+            : _current.PageNumber != query.PageNumber ? "pageChanged" : "columnsChanged";
+        CancelLoad(reason);
         _visible = true;
         _current = query;
         Enrichment = null;
         Personal = null;
         if (query == null)
         {
-            CancelRatings();
+            CancelRatings(reason: reason);
             Publish(new LeaderboardState(LoadStatus.Unsupported, "Select a published custom map (WIP and official maps are not supported in this slice)."));
             return Task.CompletedTask;
         }
@@ -84,6 +90,7 @@ public sealed class LeaderboardSession
         _loadStarted = Stopwatch.GetTimestamp();
         _loadMode = _journal?.Mode ?? BoardRunMode.Off;
         using var activity = _journal?.EnterCycle(generation, _loadMode);
+        _loadActivity = _journal?.CurrentActivity;
         if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh);
         _load = LoadAsync(query, generation, cts, refresh, retainedPage, retainedEnrichment, retainedPersonal);
         _pending.Add(_load);
@@ -95,7 +102,7 @@ public sealed class LeaderboardSession
     {
         if (!map.Equals(_ratingMap) || refresh)
         {
-            CancelRatings(keepDisplay: map.Equals(_ratingMap));
+            CancelRatings(keepDisplay: map.Equals(_ratingMap), reason: refresh ? "refresh" : "mapChanged");
             _ratingMap = map;
             _ratingCancellation = new CancellationTokenSource();
         }
@@ -103,6 +110,8 @@ public sealed class LeaderboardSession
         foreach (RatingProvider provider in Enum.GetValues(typeof(RatingProvider)))
         {
             if (_ratingLoads.TryGetValue(provider, out var active) && !active.IsCompleted) continue;
+            using var scope = _journal?.EnterCycle(_generation, _loadMode);
+            if (_journal?.CurrentActivity is { } operation) _ratingActivities[provider] = operation;
             var task = _metadata!.ResolveAsync(RatingMapKey.For(provider, map), refresh, value =>
             {
                 if (token.IsCancellationRequested) return;
@@ -115,8 +124,10 @@ public sealed class LeaderboardSession
         }
     }
 
-    private void CancelRatings(bool keepDisplay = false)
+    private void CancelRatings(bool keepDisplay = false, string reason = "selectionChanged")
     {
+        foreach (var activity in _ratingActivities.Values) activity.CancellationReason = reason;
+        _ratingActivities.Clear();
         _ratingCancellation?.Cancel();
         _ratingCancellation?.Dispose();
         _ratingCancellation = null;
@@ -144,13 +155,17 @@ public sealed class LeaderboardSession
     {
         var started = _loadStarted;
         var mode = _loadMode;
-        _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation);
+        _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation,
+            data: new { scope = query.Scope, columns = (int)_pointsColumns, visualPage = query.PageNumber,
+                visualSize = query.PageSize, primaryNetworkSize = query.PageSize, enrichmentNetworkSize = 100,
+                strategy = "cache-top100-personal" });
         var primaryPublished = false;
         try
         {
             if (refresh)
             {
-                _cache.Remove(query);
+                if (_cache.Remove(query))
+                    _journal?.Record(mode, "cacheEvict", "primary:refresh", query.Provider);
                 _enricher?.ClearTop(query.Map);
                 if (_provider is PrimaryLeaderboardProvider primary)
                 {
@@ -167,6 +182,8 @@ public sealed class LeaderboardSession
                 }
             }
             var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
+            if (!fromCache && retainedPage == null && page != null && _cache.Remove(query))
+                _journal?.Record(mode, "cacheEvict", "primary:ttl", query.Provider);
             _journal?.Record(mode, "cache", retainedPage != null || fromCache ? "primary:hit" : "primary:miss", query.Provider,
                 value: _cache.Count, cycle: generation);
             if (retainedPage != null) page = retainedPage;
@@ -192,7 +209,11 @@ public sealed class LeaderboardSession
                 LeaderboardQuery? oldest = null;
                 foreach (var item in _cache)
                     if (oldest == null || item.Value.RetrievedAt < _cache[oldest].RetrievedAt) oldest = item.Key;
-                if (oldest != null) _cache.Remove(oldest);
+                if (oldest != null)
+                {
+                    _cache.Remove(oldest);
+                    _journal?.Record(mode, "cacheEvict", "primary:capacity", oldest.Provider);
+                }
             }
             _cache[query] = page;
             if (!fromCache && retainedPage == null && page.Scope == "global")
@@ -297,11 +318,13 @@ public sealed class LeaderboardSession
     public void Hide(string reason = "hidden")
     {
         CancelLoad(reason);
-        CancelRatings();
+        CancelRatings(reason: reason);
     }
 
     private void CancelLoad(string reason)
     {
+        if (_loadActivity != null) _loadActivity.CancellationReason = reason;
+        _loadActivity = null;
         _visible = false;
         if (_cancellation is { IsCancellationRequested: false } && _current != null)
             _journal?.Record(_loadMode, "cycleCancelled", reason, _current.Provider,

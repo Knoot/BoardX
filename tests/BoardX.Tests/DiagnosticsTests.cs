@@ -50,12 +50,57 @@ public sealed class DiagnosticsTests
             Assert.That(lines[0].Value<int>("dropped"), Is.EqualTo(88));
             Assert.That(lines[0].Value<string>("mode"), Is.EqualTo("Shadow"));
             Assert.That(lines[0].Value<string>("game"), Is.EqualTo("1.40.8"));
-            Assert.That(lines[0].Value<int>("schema"), Is.EqualTo(1));
+            Assert.That(lines[0].Value<int>("schema"), Is.EqualTo(3));
             Assert.That(lines.Select(line => line.Value<string>("session")).Distinct().Count(), Is.EqualTo(1));
 
             await journal.ClearAsync();
             Assert.That(Directory.GetFiles(diagnostics), Is.EqualTo(new[] { unrelated }));
             Assert.That(File.Exists(settings), Is.True);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task JournalRotatesWithoutLosingEventsOrChangingSessionAndCycle()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var journal = new DiagnosticJournal(dir, "0.11.1", "1.40.8");
+            var detail = new string('x', 65536);
+            for (var i = 1; i <= 32; ++i) journal.Record(BoardRunMode.Shadow, "cycle", detail, cycle: i);
+            await journal.FinishAsync();
+            var files = new DirectoryInfo(dir).GetFiles("*.jsonl").OrderBy(f => f.Name).ToArray();
+            Assert.That(files, Has.Length.EqualTo(3));
+            Assert.That(files[0].Name, Does.EndWith("-part00000001.jsonl"));
+            Assert.That(files.All(f => f.Length <= 1024 * 1024), Is.True);
+            var rows = files.SelectMany(f => File.ReadLines(f.FullName)).Select(JObject.Parse).ToArray();
+            Assert.That(rows.Select(row => row.Value<int>("cycle")), Is.EqualTo(Enumerable.Range(1, 32)));
+            Assert.That(rows.Select(row => row.Value<string>("session")).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(rows.Sum(row => row.Value<int>("dropped")), Is.Zero);
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task FailedBatchReportsLossAfterStorageRecoversEvenWithoutNewEvents()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var blocked = Path.Combine(dir, "Diagnostics");
+        try
+        {
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(blocked, "");
+            var journal = new DiagnosticJournal(blocked, "0.11.1", "1.40.8");
+            journal.Record(BoardRunMode.Shadow, "selection", "newMap");
+            journal.Record(BoardRunMode.Shadow, "selection", "newDifficulty");
+            await journal.FinishAsync();
+            File.Delete(blocked);
+            await journal.FinishAsync();
+            var loss = JObject.Parse(File.ReadLines(Directory.GetFiles(blocked).Single()).Single());
+            Assert.That(loss.Value<int>("dropped"), Is.EqualTo(2));
+            Assert.That(loss.Value<string>("detail"), Is.EqualTo("loss"));
+            Assert.That(loss.Value<string>("mode"), Is.EqualTo("Shadow"));
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
     }
@@ -73,15 +118,17 @@ public sealed class DiagnosticsTests
             using var client = new HttpClient(handler);
             using var transport = new LeaderboardHttpTransport(client, journal: journal);
             const string url = "https://example.invalid/private-player-id";
+            using var activity = journal.EnterCycle(7, BoardRunMode.Shadow);
             var active = transport.GetAsync(RatingProvider.BeatLeader, url, first.Token, kind: "personalFallback");
             await handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
             var waiting = transport.GetAsync(RatingProvider.ScoreSaber, url, queued.Token);
+            journal.CurrentActivity!.CancellationReason = "pageChanged";
             queued.Cancel();
             Assert.ThrowsAsync<OperationCanceledException>(async () => await waiting);
             first.Cancel();
             Assert.CatchAsync<OperationCanceledException>(async () => await active);
-            journal.Mode = BoardRunMode.Normal;
-            await transport.GetAsync(RatingProvider.ScoreSaber, url, CancellationToken.None);
+            using (journal.EnterCycle(8, BoardRunMode.Normal))
+                await transport.GetAsync(RatingProvider.ScoreSaber, url, CancellationToken.None, page: 2, pageSize: 10);
             await journal.FinishAsync();
 
             var path = Directory.GetFiles(dir).Single();
@@ -91,10 +138,49 @@ public sealed class DiagnosticsTests
             Assert.That(records.Where(row => row.Value<string>("kind") == "httpCancelled").Select(row => row.Value<string>("detail")),
                 Is.EquivalentTo(new[] { "primary:queued", "personalFallback:sent" }));
             Assert.That(records.Count(row => row.Value<string>("kind") == "http"), Is.EqualTo(2));
+            var cancelled = records.Single(row => row.Value<string>("kind") == "http" && row.Value<string>("mode") == "Shadow");
+            Assert.That(cancelled["data"]!.Value<string>("outcome"), Is.EqualTo("cancelled"));
+            Assert.That(cancelled["data"]!.Value<string>("reason"), Is.EqualTo("pageChanged"));
+            Assert.That(cancelled.Value<int>("cycle"), Is.EqualTo(7));
+            var success = records.Single(row => row.Value<string>("kind") == "http" && row.Value<string>("mode") == "Normal");
+            Assert.That(success["data"]!.Value<string>("outcome"), Is.EqualTo("success"));
+            Assert.That(success["data"]!.Value<int>("status"), Is.EqualTo(200));
+            Assert.That(success["data"]!.Value<int>("page"), Is.EqualTo(2));
+            Assert.That(success["data"]!.Value<int>("pageSize"), Is.EqualTo(10));
+            Assert.That(success["data"]!.Value<double>("queueMs"), Is.GreaterThanOrEqualTo(0));
             Assert.That(records.Single(row => row.Value<string>("kind") == "http" && row.Value<string>("mode") == "Normal")
                 .Value<int>("value"), Is.EqualTo("private-body".Length));
         }
         finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
+    public async Task HttpAndNetworkErrorsEachProduceOneSentRecord()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var journal = new DiagnosticJournal(dir, "0.11.2", "1.40.8") { Mode = BoardRunMode.Normal };
+            using var client = new HttpClient(new FailingHandler());
+            using var transport = new LeaderboardHttpTransport(client, journal: journal);
+            const string url = "https://example.invalid/scores";
+            Assert.ThrowsAsync<ProviderException>(async () => await transport.GetAsync(RatingProvider.BeatLeader, url, CancellationToken.None));
+            Assert.ThrowsAsync<HttpRequestException>(async () => await transport.GetAsync(RatingProvider.BeatLeader, url, CancellationToken.None));
+            await journal.FinishAsync();
+            var sent = File.ReadLines(Directory.GetFiles(dir).Single()).Select(JObject.Parse)
+                .Where(row => row.Value<string>("kind") == "http").ToArray();
+            Assert.That(sent.Select(row => row["data"]!.Value<string>("outcome")), Is.EqualTo(new[] { "httpError", "networkError" }));
+            Assert.That(sent.Select(row => row["data"]!.Value<int>("status")), Is.EqualTo(new[] { 503, 0 }));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    private sealed class FailingHandler : HttpMessageHandler
+    {
+        private int _calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token) =>
+            ++_calls == 1 ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))
+                : Task.FromException<HttpResponseMessage>(new HttpRequestException("Network unavailable"));
     }
 
     [Test]

@@ -23,17 +23,21 @@ public sealed class LeaderboardHttpTransport : IDisposable
     { _client = client; _diagnostic = diagnostic; _journal = journal; }
 
     public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata = false,
-        string kind = "primary")
+        string kind = "primary", int? page = null, int? pageSize = null)
     {
         if (metadata) kind = "metadata";
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
         var queued = Stopwatch.GetTimestamp();
+        var activity = _journal?.CurrentActivity;
+        void RecordCancellation(string phase, double queueMs, double executionMs = 0) =>
+            _journal?.Record(mode, "httpCancelled", kind + ":" + phase, provider, executionMs,
+                data: new { queueMs, page, pageSize, outcome = "cancelled", reason = activity?.CancellationReason ?? "callerOrBudget" });
         var gate = metadata ? _metadataGates[(int)provider] : _scoreGate;
         try { await gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {
             _diagnostic?.Invoke(provider + " HTTP cancelled in queue");
-            _journal?.Record(mode, "httpCancelled", kind + ":queued", provider, DiagnosticJournal.Milliseconds(queued));
+            RecordCancellation("queued", DiagnosticJournal.Milliseconds(queued));
             throw;
         }
         try
@@ -46,12 +50,15 @@ public sealed class LeaderboardHttpTransport : IDisposable
             long sent = 0;
             long received = 0;
             var status = 0;
+            var queueMs = 0d;
+            var outcome = "networkError";
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.11.0");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.11.2");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
+                queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;
                 using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 status = (int)response.StatusCode;
                 if (!response.IsSuccessStatusCode)
@@ -81,35 +88,52 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 buffer.Position = 0;
                 using var text = new StreamReader(buffer);
                 var json = await text.ReadToEndAsync().ConfigureAwait(false);
+                outcome = "success";
                 return json;
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-            { throw new ProviderException(provider + " request timed out."); }
+            { outcome = "timeout"; throw new ProviderException(provider + " request timed out."); }
             catch (OperationCanceledException)
             {
                 _diagnostic?.Invoke(provider + " HTTP cancelled in flight");
-                _journal?.Record(mode, "httpCancelled", kind + (sent == 0 ? ":queued" : ":sent"), provider,
-                    DiagnosticJournal.Milliseconds(sent == 0 ? queued : sent));
+                outcome = "cancelled";
+                RecordCancellation(sent == 0 ? "queued" : "sent", sent == 0 ? DiagnosticJournal.Milliseconds(queued) : queueMs,
+                    sent == 0 ? 0 : DiagnosticJournal.Milliseconds(sent));
+                throw;
+            }
+            catch (ProviderException error)
+            {
+                outcome = error.StatusCode.HasValue ? "httpError" : "responseRejected";
                 throw;
             }
             finally
             {
                 if (sent != 0)
                 {
-                    _journal?.Record(mode, "http", kind, provider, DiagnosticJournal.Milliseconds(sent), received);
-                    _journal?.Record(mode, "httpStatus", kind, provider, value: status);
+                    _journal?.Record(mode, "http", kind, provider, DiagnosticJournal.Milliseconds(sent), received,
+                        data: new { queueMs, page, pageSize, outcome, status, reason = outcome == "cancelled" ? activity?.CancellationReason ?? "callerOrBudget" : null });
                 }
             }
         }
         finally { gate.Release(); }
     }
 
-    internal T Parse<T>(RatingProvider provider, string kind, Func<T> parse)
+    internal T Parse<T>(RatingProvider provider, string kind, Func<T> parse, Func<T, int?>? receivedCount = null, int? page = null, int? pageSize = null)
     {
         var started = Stopwatch.GetTimestamp();
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
-        try { return parse(); }
-        finally { _journal?.Record(mode, "deserialize", kind, provider, DiagnosticJournal.Milliseconds(started)); }
+        int? records = null;
+        try
+        {
+            var result = parse();
+            if (mode != BoardRunMode.Off) records = receivedCount?.Invoke(result);
+            return result;
+        }
+        finally
+        {
+            _journal?.Record(mode, "deserialize", kind, provider, DiagnosticJournal.Milliseconds(started),
+                data: new { records, page, pageSize });
+        }
     }
 
     public void Dispose()
