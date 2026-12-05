@@ -25,6 +25,9 @@ public sealed class BoardView : BSMLResourceViewController
     private PointsColumns _pointsColumns;
     private bool _scoreVisible;
     private bool _visible;
+    internal bool Visible => _visible;
+    internal Action<bool>? VisibilityChanged;
+    internal Func<bool>? CanLoad;
     private bool _parsed;
     private CancellationTokenSource? _replayCheck;
     private bool _discardReplayCheck;
@@ -39,11 +42,11 @@ public sealed class BoardView : BSMLResourceViewController
     private void LogFailure(LeaderboardQuery query, Exception error) =>
         _logger?.Debug($"BoardX {query.ProviderName}/{query.Context} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode} page={query.PageNumber}: {error.GetType().Name}: {error.Message}");
 
-    internal void SetQuery(LeaderboardQuery? query, RatingProvider provider)
+    internal void SetQuery(LeaderboardQuery? query, RatingProvider provider, bool load = true)
     {
         if (!Equals(_query, query)) CancelReplayCheck();
         _query = query; _provider = provider;
-        if (_visible) StartLoad(false);
+        if (_visible && load) StartLoad(false);
     }
 
     internal void SetPointsColumns(PointsColumns columns)
@@ -76,6 +79,7 @@ public sealed class BoardView : BSMLResourceViewController
         }
         UpdateBounds();
         _visible = true;
+        VisibilityChanged?.Invoke(true);
         HideNativeHeader();
         StartLoad(false);
     }
@@ -86,6 +90,7 @@ public sealed class BoardView : BSMLResourceViewController
         if (!_parsed || !isActivated) return;
         UpdateBounds();
         _visible = true;
+        VisibilityChanged?.Invoke(true);
         HideNativeHeader();
         StartLoad(false);
     }
@@ -136,16 +141,18 @@ public sealed class BoardView : BSMLResourceViewController
     protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
     { Hide(); base.DidDeactivate(removedFromHierarchy, screenSystemDisabling); }
     private void OnDisable() => Hide();
-    private void Hide()
+    internal void Hide()
     {
-        if (_visible) _logger?.Debug("BoardX hidden; cancelling page load");
+        var wasVisible = _visible;
         _visible = false;
         RestoreNativeHeader();
-        CancelReplayCheck(); _session?.Hide(); _session?.ClearCache(); _table?.HideHint();
+        CancelReplayCheck();
+        _table?.HideHint();
+        if (wasVisible) VisibilityChanged?.Invoke(false);
     }
     internal void Reload() { if (_visible) { CancelReplayCheck(); StartLoad(true); } }
 
-    private void CancelReplayCheck()
+    internal void CancelReplayCheck()
     {
         _discardReplayCheck = true;
         _replayCheck?.Cancel();
@@ -185,7 +192,7 @@ public sealed class BoardView : BSMLResourceViewController
     }
     private void StartLoad(bool refresh)
     {
-        if (_session == null || !_parsed) return;
+        if (_session == null || !_parsed || CanLoad?.Invoke() == false) return;
         _ = ObserveAsync(_session.ShowAsync(_query, refresh));
         // Re-enabling after a parent toggle may preserve the same query/state.
         _table?.Render(_session.State, _provider);
@@ -206,7 +213,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         Hide();
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
-        _session = null; _query = null; _logger = null; _nativeTable = null;
+        _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

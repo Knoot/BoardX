@@ -15,12 +15,20 @@ internal sealed class MapSelectionObserver : IAffinity
     [AffinityPatch(typeof(StandardLevelDetailView), nameof(StandardLevelDetailView.RefreshContent))]
     private void AfterRefresh(StandardLevelDetailView __instance)
     {
-        try { _board.OnLeaderboardSet(__instance.beatmapKey); }
+        if (!_board.AcceptSelection || !__instance.isActiveAndEnabled) return;
+        try { _board.ObserveSelection(__instance); }
         catch (Exception error)
         {
             if (_loggedFailure) return;
             _loggedFailure = true;
             _logger.Warn("BoardX selection observer failed: " + error.GetType().Name);
         }
+    }
+
+    [AffinityPostfix]
+    [AffinityPatch(typeof(StandardLevelDetailView), "OnDisable")]
+    private void AfterDisable(StandardLevelDetailView __instance)
+    {
+        if (_board.AcceptSelection) _board.EndSelection(__instance);
     }
 }

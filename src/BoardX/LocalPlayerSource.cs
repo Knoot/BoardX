@@ -13,18 +13,30 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
     private PlayerIdentity? _cached;
     private bool _known;
     private bool _disposed;
+    private bool _active;
     private int _revision;
     internal event Action? Changed;
 
     internal LocalPlayerSource(IPlatformUserModel? model)
     {
         _model = model;
-        if (model != null) model.platformUserInfoDidChangeEvent += OnChanged;
+    }
+
+    internal void SetActive(bool active)
+    {
+        if (_disposed || _active == active) return;
+        _active = active;
+        if (_model != null)
+        {
+            if (active) _model.platformUserInfoDidChangeEvent += OnChanged;
+            else _model.platformUserInfoDidChangeEvent -= OnChanged;
+        }
+        if (!active) { _cached = null; _known = false; ++_revision; }
     }
 
     public async Task<PlayerIdentity?> GetAsync(CancellationToken token)
     {
-        if (_disposed || _model == null) return null;
+        if (!_active || _model == null) return null;
         if (_known) return _cached;
         var revision = _revision;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -65,7 +77,7 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
 
     private void Publish(PlayerIdentity? identity)
     {
-        if (_disposed) return;
+        if (!_active) return;
         var changed = !_known || _cached?.ProfileId != identity?.ProfileId || _cached?.Platform != identity?.Platform;
         _cached = identity; _known = true; ++_revision;
         if (changed) { try { Changed?.Invoke(); } catch { /* Do not break the game's event dispatch chain. */ } }
@@ -74,8 +86,8 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
+        SetActive(false);
         _disposed = true;
-        if (_model != null) _model.platformUserInfoDidChangeEvent -= OnChanged;
         Changed = null; _cached = null;
     }
 }

@@ -23,6 +23,9 @@ public sealed class Plugin
 
 public class BoardConfig
 {
+    public virtual bool Enabled { get; set; } = true;
+    public virtual bool ShadowMode { get; set; }
+
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";
 
