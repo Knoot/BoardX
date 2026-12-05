@@ -7,26 +7,35 @@ using System.Threading.Tasks;
 
 namespace BoardX.Core;
 
+internal static class PersonalFallbackPolicy
+{
+    // Keep disabled until a comparable game run measures the remaining cancellations.
+    internal static readonly TimeSpan PageChangeDelay = TimeSpan.Zero;
+}
+
 // Owner-thread service, like LeaderboardSession. One page has at most 10 rows / 20 unique lookups.
 public sealed class SecondaryEnricher
 {
     private readonly ISecondaryScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CacheEntry> _cache = new Dictionary<SecondaryQuery, CacheEntry>();
-    private readonly Dictionary<(RatingMapKey Map, string? Anchor), (DateTimeOffset Time, Task<SecondaryTopPage> Page,
+    private readonly Dictionary<(RatingMapKey Map, int Block, string Purpose), (DateTimeOffset Time, Task<SecondaryTopPage> Page,
         CancellationToken Token)> _top = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeSpan _budget;
     private readonly Action<SecondaryQuery, SecondaryCell>? _diagnostic;
     private readonly Action<RatingMapKey, int>? _recordTotal;
     private readonly DiagnosticJournal? _journal;
+    private readonly Func<RatingMapKey, int?>? _getTotal;
+    private readonly TimeSpan _pageChangeDelay;
     public int CacheCount => _cache.Count;
     internal int TopCount => _top.Count;
     public SecondaryEnricher(ISecondaryScoreProvider provider, Func<DateTimeOffset>? now = null, TimeSpan? budget = null,
         Action<SecondaryQuery, SecondaryCell>? diagnostic = null, Action<RatingMapKey, int>? recordTotal = null,
-        DiagnosticJournal? journal = null)
+        DiagnosticJournal? journal = null, Func<RatingMapKey, int?>? getTotal = null, TimeSpan? pageChangeDelay = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _budget = budget ?? TimeSpan.FromSeconds(30);
-      _diagnostic = diagnostic; _recordTotal = recordTotal; _journal = journal; }
+      _diagnostic = diagnostic; _recordTotal = recordTotal; _journal = journal; _getTotal = getTotal;
+      _pageChangeDelay = pageChangeDelay ?? PersonalFallbackPolicy.PageChangeDelay; }
     public void ClearCache() { _cache.Clear(); _top.Clear(); }
     internal void ClearTop(MapContext map)
     {
@@ -45,7 +54,7 @@ public sealed class SecondaryEnricher
     internal async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
         CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows,
         IReadOnlyDictionary<RatingProvider, Task<RatingMapMetadata?>>? ratings = null, RatingMapMetadata? rankedMap = null,
-        string? relativeAnchor = null)
+        int? relativeRank = null, bool visualPageChanged = false)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
@@ -109,7 +118,8 @@ public sealed class SecondaryEnricher
                     rows[i] = first ? new SecondaryRow(snapshot.Rows[i].OtherRating, rows[i].AccSaber)
                         : new SecondaryRow(rows[i].OtherRating, snapshot.Rows[i].AccSaber);
                 changed(new EnrichmentSnapshot(page, rows));
-            }, refresh, cancellationToken, selection, rows, rankedMap: metadata, relativeAnchor: relativeAnchor);
+            }, refresh, cancellationToken, selection, rows, rankedMap: metadata, relativeRank: relativeRank,
+                visualPageChanged: visualPageChanged);
         }
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -119,6 +129,7 @@ public sealed class SecondaryEnricher
         var dirty = false;
         IReadOnlyDictionary<string, SecondaryScore>? top = null;
         var checkedTop = false;
+        var delayApplied = false;
         var windowKind = "top100";
         try
         {
@@ -148,6 +159,8 @@ public sealed class SecondaryEnricher
                             _journal?.Record(mode, "lookup", "sharedBlock:hit", provider);
                             result = new Outcome(SecondaryStatus.Available, "Loaded from shared leaderboard block.", indexedScore, true);
                         }
+                        else if (_provider is RestSecondaryProvider negative && negative.HasConfirmedMiss(query))
+                            result = new Outcome(SecondaryStatus.NotFound, "Cached absence for this exact provider ID.", fromCache: true);
                         else if (!unavailable.TryGetValue(provider, out result!))
                         {
                             if (cached != null && _cache.Remove(query))
@@ -157,9 +170,13 @@ public sealed class SecondaryEnricher
                             if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
                             {
                                 checkedTop = true;
-                                var anchor = rest.UsesSharedBlocks && page.PageNumber > 10 ? relativeAnchor ?? page.Rows[0].Player.ProfileId : null;
-                                windowKind = anchor == null ? "top100" : "relative100";
-                                top = await LoadTopAsync(rest, rankedMap, anchor, cancellationToken, mode);
+                                var relative = rest.UsesSharedBlocks && page.PageNumber > 10;
+                                windowKind = relative ? "percentileRelative100" : "top100";
+                                var block = relative ? PercentileBlock(relativeRank ?? MidRank(page), page.Total, _getTotal?.Invoke(rankedMap.Key)) : 1;
+                                if (block is int number)
+                                    top = await LoadTopAsync(rest, rankedMap, number, windowKind, cancellationToken, mode);
+                                else
+                                    _journal?.Record(mode, "lookup", windowKind + ":missingTotals", provider);
                             }
                             if (top != null && top.TryGetValue(query.PlayerId, out var candidate)
                                 && _identity.Match(primary.Player, candidate.Player).Status == IdentityMatch.ExactMatch)
@@ -170,6 +187,16 @@ public sealed class SecondaryEnricher
                             else
                             {
                                 if (checkedTop && top != null) _journal?.Record(mode, "lookup", windowKind + ":miss", provider);
+                                if (visualPageChanged && !delayApplied && _pageChangeDelay > TimeSpan.Zero)
+                                {
+                                    delayApplied = true;
+                                    try { await Task.Delay(_pageChangeDelay, budget.Token); }
+                                    catch (OperationCanceledException)
+                                    {
+                                        _journal?.Record(mode, "lookup", "personal:debounceCancelled", provider);
+                                        throw;
+                                    }
+                                }
                                 lookedUp = true;
                                 result = await LookupAsync(query, budget.Token);
                                 _journal?.Record(mode, "lookup", result.Score == null ? "personal:noScore" : "personal:score", provider);
@@ -187,6 +214,7 @@ public sealed class SecondaryEnricher
                     else _journal?.Record(mode, "cache", "secondary:deduplicated", provider, value: _cache.Count);
                     budget.Token.ThrowIfCancellationRequested();
                     var cell = Match(provider, primary, result);
+                    _journal?.Record(mode, "secondaryResult", cell.Status.ToString(), provider);
                     _diagnostic?.Invoke(query, cell);
                     rows[i] = column == 0 ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
                     dirty = true;
@@ -200,23 +228,26 @@ public sealed class SecondaryEnricher
         }
     }
 
-    private async Task<IReadOnlyDictionary<string, SecondaryScore>?> LoadTopAsync(RestSecondaryProvider provider,
-        RatingMapMetadata metadata, string? anchor, CancellationToken token, BoardRunMode mode)
+    internal static int MidRank(LeaderboardPage page) =>
+        page.Rows.Count == 0 ? 0 : page.Rows[(page.Rows.Count - 1) / 2].Rank;
+
+    internal static int? PercentileBlock(int rank, int primaryTotal, int? secondaryTotal)
     {
-        if (anchor != null && (metadata.Key.Provider == RatingProvider.ScoreSaber
-            || metadata.Key.Provider == RatingProvider.AccSaberReloaded && metadata.RelativeLeaderboardId == null))
-        {
-            _journal?.Record(mode, "lookup", "relative100:unavailable", metadata.Key.Provider);
-            return null;
-        }
-        var key = (metadata.Key, anchor);
-        var kind = anchor == null ? "top100" : "relative100";
+        if (rank < 1 || primaryTotal < rank || secondaryTotal is not > 0) return null;
+        var projected = ((long)rank * secondaryTotal.Value + primaryTotal - 1) / primaryTotal;
+        return LeaderboardBlockCache.BlockNumber((int)projected);
+    }
+
+    private async Task<IReadOnlyDictionary<string, SecondaryScore>?> LoadTopAsync(RestSecondaryProvider provider,
+        RatingMapMetadata metadata, int block, string kind, CancellationToken token, BoardRunMode mode)
+    {
+        var key = (metadata.Key, block, kind);
         if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2))
         {
             _journal?.Record(mode, "cache", kind + ":miss", metadata.Key.Provider, value: _top.Count);
             if (_top.Count >= 12 && !_top.ContainsKey(key))
                 _top.Remove(_top.OrderBy(item => item.Value.Time).First().Key);
-            entry = (_now(), FetchTopAsync(provider, metadata, anchor, token), token);
+            entry = (_now(), FetchTopAsync(provider, metadata, block, kind, token), token);
             _top[key] = entry;
         }
         else _journal?.Record(mode, "cache", kind + (entry.Page.IsCompleted ? ":hit" : ":deduplicated"), metadata.Key.Provider, value: _top.Count);
@@ -231,9 +262,10 @@ public sealed class SecondaryEnricher
         { return null; }
     }
 
-    private async Task<SecondaryTopPage> FetchTopAsync(RestSecondaryProvider provider, RatingMapMetadata metadata, string? anchor, CancellationToken token)
+    private async Task<SecondaryTopPage> FetchTopAsync(RestSecondaryProvider provider, RatingMapMetadata metadata, int block, string kind, CancellationToken token)
     {
-        var page = anchor == null ? await provider.LoadTopAsync(metadata, token) : await provider.LoadRelativeAsync(metadata, anchor, token);
+        var purpose = kind == "top100" ? "secondaryTop100" : "secondaryPercentileRelative100";
+        var page = await provider.LoadRankBlockAsync(metadata, block, purpose, token);
         token.ThrowIfCancellationRequested();
         if (page.Total is int total) _recordTotal?.Invoke(metadata.Key, total);
         return page;

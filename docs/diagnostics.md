@@ -47,3 +47,7 @@ Shadow открывает первую страницу Global той же `Lead
 ## Сравнение сессий
 
 Из корня проекта запустите `pwsh -File tools/Measure-BoardXDiagnostics.ps1 -Path <файл-или-папка>`. Скрипт читает схемы 1–3, связывает события с контекстом цикла и печатает JSON с нормализованными показателями, медианой и p95. Профили разнесены по игре, версии мода, схеме, сессии, режиму, первичному рейтингу, Scope, колонкам и участку пагинации. Для схем 1–2 отсутствующие измерения и контекст остаются пустыми. Сравнивайте только совместимые прогоны. Отдельные события выбора карт без ID цикла группируются на уровне сессии и режима. При сбое чтения только последняя оборванная строка может быть пропущена, её потеря отражается в `ignoredTruncatedLastLines`.
+
+## Роли HTTP в 0.11.4
+
+Схема 3 сохраняет прежнюю структуру. В 0.11.4 поле detail для HTTP разделяет primaryBlock, metadata, primaryPersonal, secondaryTop100, secondaryPercentileRelative100, aroundPlayer100 и personalFallback. В 0.11.3 top100 мог означать и первичный сетевой блок. Старые строки не переклассифицируются. Появились negative:hit/miss, personal:pageReuse, personal:deduplicated, personal:sharedBlock, исходы secondaryResult и отсутствие totals для Percentile Relative. Задержка fallback выключена, поэтому метрика её отмены появится только при включении эксперимента. Локальные исходные файлы baseline лежат раздельно в .local/diagnostics-baseline/0.11.0 и .local/diagnostics-baseline/0.11.3.

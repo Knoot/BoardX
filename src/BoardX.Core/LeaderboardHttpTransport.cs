@@ -60,7 +60,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.11.3");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.11.4");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
                 queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;

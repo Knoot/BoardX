@@ -26,6 +26,7 @@ public sealed class ProviderException : Exception
 public sealed class BeatLeaderProvider : ILeaderboardProvider
 {
     private readonly LeaderboardHttpTransport _transport;
+    private readonly string _blockPurpose;
     private readonly bool _loadStars;
     private readonly Dictionary<MapContext, (double? Stars, int? Status, DateTimeOffset RetrievedAt)> _stars = new();
     private int _metadataGeneration;
@@ -38,8 +39,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             _stars.Remove(map);
         }
     }
-    public BeatLeaderProvider(LeaderboardHttpTransport transport, bool loadStars = false)
-    { _transport = transport; _loadStars = loadStars; }
+    public BeatLeaderProvider(LeaderboardHttpTransport transport, bool loadStars = false, string blockPurpose = "primaryBlock")
+    { _transport = transport; _loadStars = loadStars; _blockPurpose = blockPurpose; }
     public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken) =>
         LoadAsync(query, cancellationToken, null);
 
@@ -50,7 +51,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
             + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/global/page?player=&page="
             + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
-        var kind = query.PageSize == 100 ? "top100" : "primary";
+        var kind = query.PageSize == 100 ? _blockPurpose : "primary";
         var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
         var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;

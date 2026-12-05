@@ -12,10 +12,11 @@ namespace BoardX.Core;
 public sealed class ScoreSaberProvider : ILeaderboardProvider
 {
     private readonly LeaderboardHttpTransport _transport;
+    private readonly string _blockPurpose;
     private readonly ScoreSaberRankingStatus _status;
     private readonly bool _loadMetadata;
-    public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true)
-    { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); _loadMetadata = loadMetadata; }
+    public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true, string blockPurpose = "primaryBlock")
+    { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); _loadMetadata = loadMetadata; _blockPurpose = blockPurpose; }
     internal void ClearMetadata(MapContext map) => _status.ClearCache(map);
 
     public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
@@ -27,7 +28,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             + "&limit=" + query.PageSize.ToString(CultureInfo.InvariantCulture) + "&sort=score&sortDirection=desc";
         try
         {
-            var kind = query.PageSize == 100 ? "top100" : "primary";
+            var kind = query.PageSize == 100 ? _blockPurpose : "primary";
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
             var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize), cancellationToken).ConfigureAwait(false);
             if (!_loadMetadata) return page;

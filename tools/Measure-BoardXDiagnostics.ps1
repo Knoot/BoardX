@@ -71,6 +71,17 @@ $result = foreach ($group in $groups) {
         profile = $group.Name
         cycles = $starts.Count
         sent = $http.Count
+        httpByPurpose = @($http | Group-Object detail | ForEach-Object {
+            $requests = @($_.Group)
+            $purpose = $_.Name
+            [ordered]@{
+                purpose = $purpose
+                perCycle = if ($starts.Count) { $_.Count / $starts.Count }
+                http404 = @($requests | Where-Object { $_.data.status -eq 404 }).Count +
+                    @($rows | Where-Object { $_.kind -eq 'httpStatus' -and $_.detail -eq $purpose -and $_.value -eq 404 }).Count
+                cancelled = @($sentCancelled | Where-Object detail -eq ($purpose + ':sent')).Count
+            }
+        })
         requestsPerCycle = Get-Distribution @($starts | ForEach-Object { $byCycle[[string]$_.cycle] ?? 0 })
         sentCancellationRate = if ($http.Count) { $sentCancelled.Count / $http.Count }
         bodyBytes = Get-Distribution @($http | ForEach-Object { $_.value })

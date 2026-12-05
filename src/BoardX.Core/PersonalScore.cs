@@ -40,6 +40,10 @@ public sealed class PersonalScoreSnapshot
 
     internal PersonalScoreSnapshot WithSecondary(SecondaryRow secondary) => new PersonalScoreSnapshot(
         Page, Status, Reason, LocalPlayer, Score, FromPage, FromCache, secondary);
+
+    internal PersonalScoreSnapshot ForPage(LeaderboardPage page, bool fromPage) => new(
+        page, Status, fromPage ? "Your result is on this page." : FromPage ? "Your result is in the leaderboard cache." : Reason,
+        LocalPlayer, Score, fromPage, FromCache, Secondary);
 }
 
 // Same owner-thread contract as LeaderboardSession. No polling, and no account-link heuristics.
@@ -51,10 +55,11 @@ public sealed class PersonalScoreLoader
     private readonly Dictionary<SecondaryQuery, SecondaryScore> _cache = new Dictionary<SecondaryQuery, SecondaryScore>();
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
+    private readonly LeaderboardBlockCache? _blocks;
     public int CacheCount => _cache.Count;
     public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null,
-        DiagnosticJournal? journal = null)
-    { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _journal = journal; }
+        DiagnosticJournal? journal = null, LeaderboardBlockCache? blocks = null)
+    { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _journal = journal; _blocks = blocks; }
     public void ClearCache() => _cache.Clear();
     internal void ClearScoreSaberCache(MapContext map)
     {
@@ -81,6 +86,11 @@ public sealed class PersonalScoreLoader
                         new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers,
                             rank: row.Rank, retrievedAt: page.RetrievedAt, playDetails: row.PlayDetails), fromPage: true);
                 }
+            if (_blocks?.FindPlayer(query) is { } indexed && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
+            {
+                _journal?.Record(mode, "cache", "personal:sharedBlock", query.Provider);
+                return FromRow(page, local, indexed, false);
+            }
             if (refresh) _cache.Remove(query);
             var fromCache = _cache.TryGetValue(query, out var score) && _now() - score.RetrievedAt < TimeSpan.FromMinutes(2);
             _journal?.Record(mode, "cache", fromCache ? "personal:hit" : "personal:miss", query.Provider, value: _cache.Count);
@@ -114,5 +124,30 @@ public sealed class PersonalScoreLoader
         catch (ProviderException error)
         { return new PersonalScoreSnapshot(page, error.Unsupported ? PersonalStatus.Unsupported : PersonalStatus.Error, error.Message, local); }
         catch { return new PersonalScoreSnapshot(page, PersonalStatus.Error, "Personal result is unavailable. Refresh to retry.", local); }
+    }
+
+    internal PersonalScoreSnapshot Rebase(LeaderboardPage page, PersonalScoreSnapshot current)
+    {
+        if (current.LocalPlayer is not { } local) return current.ForPage(page, false);
+        foreach (var row in page.Rows)
+            if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
+                return FromRow(page, local, row, true);
+        var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
+        if (_blocks?.FindPlayer(query) is { } indexed && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
+        {
+            _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
+            return FromRow(page, local, indexed, false);
+        }
+        return current.ForPage(page, false);
+    }
+
+    private static PersonalScoreSnapshot FromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row, bool fromPage)
+    {
+        var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
+        var score = new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
+            row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, retrievedAt: page.RetrievedAt,
+            playDetails: row.PlayDetails);
+        return new PersonalScoreSnapshot(page, PersonalStatus.Available,
+            fromPage ? "Your result is on this page." : "Your result is in the leaderboard cache.", local, score, fromPage);
     }
 }

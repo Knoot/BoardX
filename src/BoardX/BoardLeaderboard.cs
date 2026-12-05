@@ -74,12 +74,13 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
         var blocks = new LeaderboardBlockCache(_journal);
-        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks);
+        var missing = new PersonalNotFoundCache(_journal);
+        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
         _personalScores = new PersonalScoreProvider(secondary);
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, loadMetadata: false),
-            enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal),
-            personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal), pointsColumns: _columnSettings.Selection, metadata: cache,
-            journal: _journal, blocks: blocks);
+            enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal, getTotal: cache.GetGlobalTotal),
+            personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks), pointsColumns: _columnSettings.Selection, metadata: cache,
+            journal: _journal, blocks: blocks, missing: missing);
     }
 
     public void Initialize()
@@ -197,6 +198,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _localPlayer.SetActive(_menuActive);
         if (!_menuActive)
         {
+            if (_map != null) _session.InvalidatePersonalAfterPlay(_map);
             _detail = null;
             _map = null;
             _replayMap = null;
