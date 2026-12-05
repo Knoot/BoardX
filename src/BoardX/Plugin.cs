@@ -25,6 +25,18 @@ public class BoardConfig
 {
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";
+
+    public virtual bool ShowBeatLeaderPp { get; set; }
+    public virtual bool ShowScoreSaberPp { get; set; }
+    public virtual bool ShowAccSaberAp { get; set; }
+    public virtual bool ShowAvatar { get; set; } = true;
+    public virtual bool ShowCountry { get; set; }
+    public virtual bool ShowClans { get; set; }
+    public virtual bool ShowScore { get; set; }
+    public virtual bool ShowScoreTime { get; set; } = true;
+    public virtual bool ShowMistakes { get; set; } = true;
+    public virtual bool ShowPauses { get; set; }
+
     public string EffectivePrimary(bool beatLeaderActive, bool scoreSaberActive)
         => Core.PrimarySelection.Resolve(PrimaryLeaderboard, beatLeaderActive, scoreSaberActive);
 }
