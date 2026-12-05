@@ -24,6 +24,8 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private readonly CompatibilityChecker _compatibility = new();
     private readonly DiContainer _menu;
     private readonly SoloFreePlayFlowCoordinator? _soloFlow;
+    private readonly BeatmapLevelsModel? _levels;
+    private readonly PersonalScoreProvider _personalScores;
     private BoardView? _view;
     private BoardPanel? _panel;
     private bool _disposed;
@@ -36,19 +38,22 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
 
     [Inject]
     public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu,
-        [InjectOptional] IPlatformUserModel? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null)
+        [InjectOptional] IPlatformUserModel? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
+        [InjectOptional] BeatmapLevelsModel? levels = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
         _menu = menu;
         _soloFlow = soloFlow;
-        _transport = new LeaderboardHttpTransport(_client);
+        _levels = levels;
+        _transport = new LeaderboardHttpTransport(_client, message => _logger.Debug("BoardX " + message));
         var ssStatus = new ScoreSaberRankingStatus(_transport);
         _localPlayer = new LocalPlayerSource(platformUser);
         var secondary = new RestSecondaryProvider(_transport, ssStatus);
+        _personalScores = new PersonalScoreProvider(secondary);
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, ssStatus),
             enricher: new SecondaryEnricher(secondary, diagnostic: (query, cell) =>
                 _logger.Debug($"BoardX secondary {query.Provider}/{query.Context}/{query.Scope} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode}: {cell.Status}, cache={cell.FromCache}")),
-            personal: new PersonalScoreLoader(_localPlayer, new PersonalScoreProvider(secondary)));
+            personal: new PersonalScoreLoader(_localPlayer, _personalScores));
         _localPlayer.Changed += _session.NotifyIdentityChanged;
     }
 
@@ -65,6 +70,12 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         var replayCheck = _compatibility.CheckReplayNavigator(_menu);
         _view.ReplayVerifier = _compatibility.ReplayVerification;
         _view.ReplayFlow = _soloFlow;
+        try
+        {
+            _view.ScoreSaberReplay = ScoreSaberReplay.TryCreate(_menu, _levels, _personalScores);
+            _logger.Debug(_view.ScoreSaberReplay != null ? "SS replay · services resolved" : "SS replay · services unavailable");
+        }
+        catch (Exception error) { _logger.Debug("SS replay · " + error.GetBaseException().GetType().Name); }
         _logger.Info(replayCheck);
         _panel.IntegrationHint = _compatibility.Describe() + "\n" + replayCheck;
         _session.Changed += OnStateChanged;
@@ -78,6 +89,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (_disposed) return;
         var map = ToMap(beatmapKey);
+        if (_view != null) _view.ReplayMapKey = map == null ? null : beatmapKey;
         if (Equals(_map, map)) return;
         _pageNumber = 1;
         _logger.Debug("BoardX selection: " + (map == null ? "unsupported" : map.Hash + "/" + map.Difficulty + "/" + map.Mode));

@@ -39,14 +39,16 @@ internal sealed class ReplayVerification
         _playerName = RequireField(player, "name");
     }
 
-    internal async Task<string> CheckAsync(ScoreRow row, MapContext map, FlowCoordinator? coordinator, CancellationToken token)
+    internal async Task<string?> CheckAsync(ScoreRow row, MapContext map, FlowCoordinator? coordinator, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         var request = _send.Invoke(null, new object[] { row.BeatLeaderReplayUri!.AbsoluteUri, token });
         using var owned = (IDisposable?)request ?? throw new InvalidOperationException("Missing replay request.");
         await (Task)_join.Invoke(request, null)!;
         token.ThrowIfCancellationRequested();
-        if (_status.GetValue(request) is not HttpStatusCode status || (int)status < 200 || (int)status >= 300)
+        if (_status.GetValue(request) is not HttpStatusCode status) return "Replay download failed";
+        if (status == HttpStatusCode.NotFound || status == HttpStatusCode.Gone) return null;
+        if ((int)status < 200 || (int)status >= 300)
             return "Replay download failed";
         var replay = _result.GetValue(request);
         var info = replay == null ? null : _info.GetValue(replay);

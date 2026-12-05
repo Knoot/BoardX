@@ -11,15 +11,22 @@ public sealed class LeaderboardHttpTransport : IDisposable
 {
     private const int MaxResponseBytes = 2 * 1024 * 1024;
     private readonly HttpClient _client;
+    private readonly Action<string>? _diagnostic;
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
     private readonly object _backoffLock = new object();
     private readonly DateTimeOffset[] _retryAt = new DateTimeOffset[3];
     // The caller owns the client; one client is reused for the entire menu scope.
-    public LeaderboardHttpTransport(HttpClient client) => _client = client;
+    public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null)
+    { _client = client; _diagnostic = diagnostic; }
 
     public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { await _gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
+        catch (OperationCanceledException)
+        {
+            _diagnostic?.Invoke(provider + " HTTP cancelled in queue");
+            throw;
+        }
         try
         {
             lock (_backoffLock)
@@ -30,7 +37,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.9.8");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.9.9");
                 using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
@@ -62,6 +69,11 @@ public sealed class LeaderboardHttpTransport : IDisposable
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             { throw new ProviderException(provider + " request timed out."); }
+            catch (OperationCanceledException)
+            {
+                _diagnostic?.Invoke(provider + " HTTP cancelled in flight");
+                throw;
+            }
         }
         finally { _gate.Release(); }
     }

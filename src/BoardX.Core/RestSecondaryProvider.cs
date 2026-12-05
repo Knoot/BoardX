@@ -70,7 +70,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         if (query.Provider == RatingProvider.ScoreSaber)
         {
             var row = ScoreSaberProvider.ParseScore(root);
-            return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank);
+            return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
+                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay);
         }
         var isAs = query.Provider == RatingProvider.AccSaberReloaded;
         if (isAs)

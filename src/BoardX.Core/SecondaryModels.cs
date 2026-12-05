@@ -35,18 +35,20 @@ public sealed class SecondaryScore
     public string? BeatLeaderScoreId { get; }
     public string? ScoreSaberScoreId { get; }
     public int? Rank { get; }
+    public bool HasScoreSaberReplay { get; }
     public DateTimeOffset RetrievedAt { get; }
     public SecondaryScore(SecondaryQuery query, PlayerIdentity player, string scoreId, long score, double accuracy,
         double? points, string? timeset, string? modifiers, string? beatLeaderScoreId = null, string? scoreSaberScoreId = null,
-        int? rank = null, DateTimeOffset? retrievedAt = null)
+        int? rank = null, DateTimeOffset? retrievedAt = null, bool hasScoreSaberReplay = false)
     {
         Query = query; Player = player; ScoreId = scoreId; Score = score; Accuracy = accuracy; Points = points;
         Timeset = timeset; Modifiers = modifiers; BeatLeaderScoreId = beatLeaderScoreId; ScoreSaberScoreId = scoreSaberScoreId;
         Rank = rank; RetrievedAt = retrievedAt ?? DateTimeOffset.UtcNow;
+        HasScoreSaberReplay = hasScoreSaberReplay;
     }
 
     internal SecondaryScore WithPoints(double? points) => new SecondaryScore(Query, Player, ScoreId, Score, Accuracy,
-        points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt);
+        points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt, HasScoreSaberReplay);
 }
 
 public enum SecondaryStatus { Loading, Available, NotFound, IdentityMismatch, Unsupported, Error, UnknownMetric, Unranked }

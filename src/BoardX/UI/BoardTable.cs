@@ -32,6 +32,8 @@ internal sealed class BoardTable : MonoBehaviour
     private string? _replayStatus;
     internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
     internal bool CanStartReplay { get; set; }
+    internal bool HasBeatLeaderReplay { get; set; }
+    internal bool HasScoreSaberReplay { get; set; }
 
     internal void Initialize(RectTransform root)
     {
@@ -316,9 +318,12 @@ internal sealed class BoardTable : MonoBehaviour
         {
             var score = _page.Rows[row];
             var hint = PrimaryPointsHint(_page, score.Pp, personal: false);
-            if (_page.Query.Provider == RatingProvider.BeatLeader && score.BeatLeaderReplayUri != null)
-                hint += VerifyReplay == null ? "\nBL replay link available"
-                    : CanStartReplay ? "\nClick to watch BL replay" : "\nClick to verify BL replay";
+            if (_page.Query.Provider == RatingProvider.BeatLeader && HasBeatLeaderReplay && score.BeatLeaderReplayUri != null
+                && (CanStartReplay || !HasScoreSaberReplay))
+                hint += CanStartReplay ? "\nClick to watch BL replay" : "\nClick to verify BL replay";
+            else if (CanCheckReplay(_page, score))
+                hint += _page.Query.Provider == RatingProvider.BeatLeader
+                    ? "\nClick to try this player's SS replay" : "\nClick to watch SS replay";
             return hint;
         }
         else
@@ -331,10 +336,14 @@ internal sealed class BoardTable : MonoBehaviour
 
     internal void CheckReplayAt(int index)
     {
-        if (_page?.Query.Provider != RatingProvider.BeatLeader || index >= _page.Rows.Count) return;
+        if (_page == null || index >= _page.Rows.Count) return;
         var row = _page.Rows[index];
-        if (row.BeatLeaderReplayUri != null) VerifyReplay?.Invoke(_page, row);
+        if (CanCheckReplay(_page, row)) VerifyReplay?.Invoke(_page, row);
     }
+
+    private bool CanCheckReplay(LeaderboardPage page, ScoreRow row) =>
+        page.Query.Provider == RatingProvider.ScoreSaber ? HasScoreSaberReplay && row.HasScoreSaberReplay
+        : (HasBeatLeaderReplay && row.BeatLeaderReplayUri != null) || (HasScoreSaberReplay && page.Map.Mode == "Standard");
 
     internal void SetReplayStatus(string? status)
     {

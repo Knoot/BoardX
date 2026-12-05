@@ -6,6 +6,21 @@ namespace BoardX.Tests;
 
 public sealed class BeatLeaderReplayRowTests
 {
+    [TestCase(true)]
+    [TestCase(false)]
+    public void ScoreSaberReplayFlagBelongsToTheReturnedScoreId(bool hasReplay)
+    {
+        var fixture = File.ReadAllText(Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "ss-page.json"));
+        var payload = JObject.Parse(fixture);
+        payload["data"]![0]!["hasReplay"] = hasReplay;
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, new MapContext(new string('a', 40), "ExpertPlus", "Standard"));
+        var row = ScoreSaberProvider.Parse(query, payload.ToString()).Rows[0];
+        var personal = RestSecondaryProvider.Parse(new SecondaryQuery(RatingProvider.ScoreSaber, query.Map, row.Player.ProfileId),
+            payload["data"]![0]!.ToString());
+        Assert.That(personal.ScoreId, Is.EqualTo(row.ScoreId));
+        Assert.That(row.HasScoreSaberReplay, Is.EqualTo(hasReplay));
+        Assert.That(personal.HasScoreSaberReplay, Is.EqualTo(hasReplay));
+    }
     [TestCase("https://cdn.replays.beatleader.com/fixture.bsor", true)]
     [TestCase("https://cdn.replays.beatleader.com.example.org/fixture.bsor", false)]
     [TestCase("http://cdn.replays.beatleader.com/fixture.bsor", false)]

@@ -98,10 +98,13 @@ public sealed class ScoreRow
     public string? Timeset { get; }
     public string? Modifiers { get; }
     public Uri? BeatLeaderReplayUri { get; }
+    public bool HasScoreSaberReplay { get; }
     public ScoreRow(PlayerIdentity player, string scoreId, string name, int rank, long modifiedScore,
-        double accuracy, double? pp, string? timeset, string? modifiers, Uri? beatLeaderReplayUri = null)
+        double accuracy, double? pp, string? timeset, string? modifiers, Uri? beatLeaderReplayUri = null,
+        bool hasScoreSaberReplay = false)
     { Player = player; ScoreId = scoreId; Name = name; Rank = rank; ModifiedScore = modifiedScore;
-      Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; BeatLeaderReplayUri = beatLeaderReplayUri; }
+      Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; BeatLeaderReplayUri = beatLeaderReplayUri;
+      HasScoreSaberReplay = hasScoreSaberReplay; }
 }
 
 public sealed class LeaderboardPage
