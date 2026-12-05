@@ -21,6 +21,41 @@ public sealed class SecondaryTests
     private static SecondaryScore Score(SecondaryQuery query, string? id = null, double? points = 123.45, string? platform = null) =>
         new(query, new PlayerIdentity(query.Provider.ToString(), id ?? query.PlayerId, platform), "secondary-id", 90000, 0.9, points, "secondary time", "");
 
+    [TestCase(RatingProvider.BeatLeader, PointsColumns.None, null)]
+    [TestCase(RatingProvider.BeatLeader, PointsColumns.BeatLeader, null)]
+    [TestCase(RatingProvider.BeatLeader, PointsColumns.ScoreSaber, RatingProvider.ScoreSaber)]
+    [TestCase(RatingProvider.BeatLeader, PointsColumns.AccSaber, RatingProvider.AccSaberReloaded)]
+    [TestCase(RatingProvider.ScoreSaber, PointsColumns.ScoreSaber, null)]
+    [TestCase(RatingProvider.ScoreSaber, PointsColumns.BeatLeader, RatingProvider.BeatLeader)]
+    [TestCase(RatingProvider.ScoreSaber, PointsColumns.AccSaber, RatingProvider.AccSaberReloaded)]
+    public async Task PointsSelectionQueriesOnlyTheRequestedSecondaryProvider(
+        RatingProvider primary, PointsColumns columns, RatingProvider? expected)
+    {
+        var fixture = Page(count: 1);
+        var page = new LeaderboardPage(new LeaderboardQuery(primary, fixture.Map), fixture.Rows.ToArray(), 1, fixture.RetrievedAt);
+        var calls = new List<RatingProvider>();
+        var enricher = new SecondaryEnricher(new Provider((query, _) =>
+        {
+            calls.Add(query.Provider);
+            return Task.FromResult<SecondaryScore?>(Score(query));
+        }));
+        EnrichmentSnapshot? snapshot = null;
+        await enricher.EnrichAsync(page, state => snapshot = state, false, CancellationToken.None, columns);
+        if (!expected.HasValue)
+        {
+            Assert.That(calls, Is.Empty);
+            Assert.That(snapshot, Is.Null);
+            return;
+        }
+
+        Assert.That(calls, Is.EqualTo(new[] { expected.Value }));
+        var row = snapshot!.Rows.Single();
+        var accSaber = expected == RatingProvider.AccSaberReloaded;
+        Assert.That((accSaber ? row.AccSaber : row.OtherRating).Status, Is.EqualTo(SecondaryStatus.Available));
+        Assert.That((accSaber ? row.OtherRating : row.AccSaber).Status, Is.EqualTo(SecondaryStatus.Hidden));
+        Assert.That(page.Rows[0].Pp, Is.EqualTo(fixture.Rows[0].Pp));
+    }
+
     [Test]
     public void ActualApAndProvenanceArePreservedWithoutInferringPlayMatch()
     {

@@ -54,7 +54,17 @@ public sealed class SecondaryScore
         points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt, HasScoreSaberReplay, PlayDetails);
 }
 
-public enum SecondaryStatus { Loading, Available, NotFound, IdentityMismatch, Unsupported, Error, UnknownMetric, Unranked }
+[Flags]
+public enum PointsColumns
+{
+    None = 0,
+    BeatLeader = 1,
+    ScoreSaber = 2,
+    AccSaber = 4,
+    All = BeatLeader | ScoreSaber | AccSaber
+}
+
+public enum SecondaryStatus { Loading, Available, NotFound, IdentityMismatch, Unsupported, Error, UnknownMetric, Unranked, Hidden }
 public enum PlayMatchStatus { Unknown }
 
 public sealed class SecondaryCell

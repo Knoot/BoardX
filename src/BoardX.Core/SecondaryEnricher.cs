@@ -27,12 +27,19 @@ public sealed class SecondaryEnricher
             _cache.Remove(key);
     }
 
-    public async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh, CancellationToken cancellationToken)
+    public async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
+        CancellationToken cancellationToken, PointsColumns columns = PointsColumns.All)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
+        var otherEnabled = (columns & (other == RatingProvider.ScoreSaber ? PointsColumns.ScoreSaber : PointsColumns.BeatLeader)) != 0;
+        var asEnabled = (columns & PointsColumns.AccSaber) != 0;
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!otherEnabled && !asEnabled) return;
         var rows = new SecondaryRow[page.Rows.Count];
-        for (var i = 0; i < rows.Length; ++i) rows[i] = new SecondaryRow(Pending(other), Pending(RatingProvider.AccSaberReloaded));
+        var otherCell = InitialCell(other, otherEnabled);
+        var asCell = InitialCell(RatingProvider.AccSaberReloaded, asEnabled);
+        for (var i = 0; i < rows.Length; ++i) rows[i] = new SecondaryRow(otherCell, asCell);
         cancellationToken.ThrowIfCancellationRequested();
         changed(new EnrichmentSnapshot(page, rows));
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -46,6 +53,7 @@ public sealed class SecondaryEnricher
                 for (var column = 0; column < 2; ++column)
                 {
                     budget.Token.ThrowIfCancellationRequested();
+                    if (column == 0 ? !otherEnabled : !asEnabled) continue;
                     var provider = column == 0 ? other : RatingProvider.AccSaberReloaded;
                     var primary = page.Rows[i];
                     var query = new SecondaryQuery(provider, page.Map, primary.Player.ProfileId);
@@ -128,7 +136,9 @@ public sealed class SecondaryEnricher
         _cache[query] = new CacheEntry(score, _now());
     }
 
-    private static SecondaryCell Pending(RatingProvider provider) => new SecondaryCell(provider, SecondaryStatus.Loading, "Loading secondary result.");
+    private static SecondaryCell InitialCell(RatingProvider provider, bool enabled) => enabled
+        ? new SecondaryCell(provider, SecondaryStatus.Loading, "Loading secondary result.")
+        : new SecondaryCell(provider, SecondaryStatus.Hidden, "Points column is hidden.");
     public static EnrichmentSnapshot FailPending(EnrichmentSnapshot snapshot, string reason)
     {
         SecondaryCell Fail(SecondaryCell cell) => cell.Status == SecondaryStatus.Loading

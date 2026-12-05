@@ -12,6 +12,7 @@ public sealed class LeaderboardSession
     private readonly ILeaderboardProvider _provider;
     private readonly SecondaryEnricher? _enricher;
     private readonly PersonalScoreLoader? _personal;
+    private readonly PointsColumns _pointsColumns;
     private readonly Func<DateTimeOffset> _now;
     private readonly Dictionary<LeaderboardQuery, LeaderboardPage> _cache = new Dictionary<LeaderboardQuery, LeaderboardPage>();
     private readonly HashSet<Task> _pending = new HashSet<Task>();
@@ -31,8 +32,9 @@ public sealed class LeaderboardSession
     public event Action<PersonalScoreSnapshot>? PersonalChanged;
 
     public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
-        PersonalScoreLoader? personal = null)
-    { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal; }
+        PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All)
+    { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
+      _pointsColumns = pointsColumns; }
 
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
@@ -117,7 +119,7 @@ public sealed class LeaderboardSession
                 {
                     if (_visible && generation == _generation && !cts.IsCancellationRequested)
                     { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
-                }, refresh, cts.Token);
+                }, refresh, cts.Token, _pointsColumns);
             await Task.WhenAll(personalTask, enrichmentTask);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
@@ -167,7 +169,7 @@ public sealed class LeaderboardSession
                 if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 PersonalChanged?.Invoke(Personal);
-            }, refresh, cts.Token);
+            }, refresh, cts.Token, _pointsColumns);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
         catch (Exception error)
