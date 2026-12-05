@@ -21,6 +21,49 @@ public sealed class SecondaryTests
     private static SecondaryScore Score(SecondaryQuery query, string? id = null, double? points = 123.45, string? platform = null) =>
         new(query, new PlayerIdentity(query.Provider.ToString(), id ?? query.PlayerId, platform), "secondary-id", 90000, 0.9, points, "secondary time", "");
 
+    [Test]
+    public void HidingPointsColumnRejectsLateResultsAndReusesPrimaryPage() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var page = Page(count: 1);
+        var primaryCalls = 0;
+        var started = new TaskCompletionSource<SecondaryQuery>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var late = new TaskCompletionSource<SecondaryScore?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        CancellationToken oldToken = default;
+        var calls = new List<RatingProvider>();
+        var enricher = new SecondaryEnricher(new Provider((query, token) =>
+        {
+            calls.Add(query.Provider);
+            if (query.Provider == RatingProvider.ScoreSaber)
+            {
+                oldToken = token;
+                started.SetResult(query);
+                return late.Task;
+            }
+            return Task.FromResult<SecondaryScore?>(Score(query));
+        }));
+        var session = new LeaderboardSession(new Primary((_, _) =>
+        {
+            ++primaryCalls;
+            return Task.FromResult(page);
+        }), enricher: enricher);
+        var original = session.ShowAsync(page.Query);
+        var oldQuery = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await session.SetPointsColumnsAsync(PointsColumns.AccSaber);
+        Assert.That(oldToken.IsCancellationRequested, Is.True);
+        var updated = session.Enrichment;
+        late.SetResult(Score(oldQuery));
+        await original;
+        await session.DrainAsync();
+
+        Assert.That(primaryCalls, Is.EqualTo(1));
+        Assert.That(session.State.Page, Is.SameAs(page));
+        Assert.That(session.Enrichment, Is.SameAs(updated));
+        Assert.That(updated!.Rows.Single().OtherRating.Status, Is.EqualTo(SecondaryStatus.Hidden));
+        Assert.That(updated.Rows.Single().AccSaber.Status, Is.EqualTo(SecondaryStatus.Available));
+        Assert.That(calls, Is.EqualTo(new[] { RatingProvider.ScoreSaber, RatingProvider.AccSaberReloaded }));
+        Assert.That(enricher.CacheCount, Is.EqualTo(1));
+    });
+
     [TestCase(RatingProvider.BeatLeader, PointsColumns.None, null)]
     [TestCase(RatingProvider.BeatLeader, PointsColumns.BeatLeader, null)]
     [TestCase(RatingProvider.BeatLeader, PointsColumns.ScoreSaber, RatingProvider.ScoreSaber)]

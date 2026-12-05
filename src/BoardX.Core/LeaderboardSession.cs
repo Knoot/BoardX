@@ -12,7 +12,7 @@ public sealed class LeaderboardSession
     private readonly ILeaderboardProvider _provider;
     private readonly SecondaryEnricher? _enricher;
     private readonly PersonalScoreLoader? _personal;
-    private readonly PointsColumns _pointsColumns;
+    private PointsColumns _pointsColumns;
     private readonly Func<DateTimeOffset> _now;
     private readonly Dictionary<LeaderboardQuery, LeaderboardPage> _cache = new Dictionary<LeaderboardQuery, LeaderboardPage>();
     private readonly HashSet<Task> _pending = new HashSet<Task>();
@@ -35,6 +35,18 @@ public sealed class LeaderboardSession
         PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
       _pointsColumns = pointsColumns; }
+
+    public Task SetPointsColumnsAsync(PointsColumns columns)
+    {
+        if (_pointsColumns == columns) return _load;
+        _pointsColumns = columns;
+        var query = _current;
+        if (!_visible || query == null) return Task.CompletedTask;
+        // An unfinished primary load will use the new selection when it starts enrichment.
+        if (State.MapMetadataPending || !query.Equals(State.Page?.Query)) return _load;
+        Hide();
+        return ShowAsync(query);
+    }
 
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
