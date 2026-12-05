@@ -34,7 +34,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal BeatmapKey? ReplayMapKey { get; set; }
 
     internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
-    { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; }
+    { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; session.RatingsChanged += RenderRatings; }
 
     private void LogFailure(LeaderboardQuery query, Exception error) =>
         _logger?.Debug($"BoardX {query.ProviderName}/{query.Context} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode} page={query.PageNumber}: {error.GetType().Name}: {error.Message}");
@@ -189,6 +189,7 @@ public sealed class BoardView : BSMLResourceViewController
         _ = ObserveAsync(_session.ShowAsync(_query, refresh));
         // Re-enabling after a parent toggle may preserve the same query/state.
         _table?.Render(_session.State, _provider);
+        RenderRatings();
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
         if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
     }
@@ -197,10 +198,14 @@ public sealed class BoardView : BSMLResourceViewController
     private void Render(LeaderboardState state) { if (_visible) _table?.Render(state, _provider); }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
     private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
+    private void RenderRatings()
+    {
+        if (_visible && _session != null) _table?.RenderRatings(_query?.Map, _session.Ratings);
+    }
     internal void Detach()
     {
         Hide();
-        if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; }
+        if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
         _session = null; _query = null; _logger = null; _nativeTable = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }

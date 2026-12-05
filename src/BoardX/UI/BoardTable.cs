@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using BoardX.Core;
 using BeatSaberMarkupLanguage;
@@ -22,6 +23,9 @@ internal sealed class BoardTable : MonoBehaviour
     private readonly float[] _fractions = { .075f, .25f, .17f, .14f, .12f, .12f, .125f };
     private RectTransform _root = null!;
     private TMP_Text _status = null!;
+    private readonly TMP_Text[] _ratingLabels = new TMP_Text[3];
+    private readonly HMUI.HoverHint?[] _ratingHints = new HMUI.HoverHint?[3];
+    private bool _scoreSaberAwardsPoints;
     private readonly HMUI.HoverHint?[,] _cellHints = new HMUI.HoverHint?[10, 7];
     private readonly HMUI.HoverHint?[] _ownHints = new HMUI.HoverHint?[7];
     private HMUI.HoverHint? _statusHint;
@@ -80,6 +84,12 @@ internal sealed class BoardTable : MonoBehaviour
         _status = CreateText(root, "Select a custom map.");
         _status.raycastTarget = true;
         _statusHint = CreateHint(_status);
+        for (var i = 0; i < _ratingLabels.Length; ++i)
+        {
+            var label = _ratingLabels[i] = CreateText(root, "");
+            label.raycastTarget = true;
+            _ratingHints[i] = CreateHint(label);
+        }
         SetBounds(new Vector2(80, 46));
     }
 
@@ -94,9 +104,17 @@ internal sealed class BoardTable : MonoBehaviour
         const float header = 3.5f;
         const float footer = 3;
         const float personalHeight = 4;
-        var rowHeight = (height - padding * 2 - header - footer - personalHeight) / 10;
-        var personalY = padding + header + rowHeight * 10;
+        const float ratingHeight = 3;
+        var headerY = padding + ratingHeight;
+        var rowHeight = (height - headerY - padding - header - footer - personalHeight) / 10;
+        var personalY = headerY + header + rowHeight * 10;
         var x = padding;
+        var ratingWidth = (width - padding * 2) / _ratingLabels.Length;
+        for (var i = 0; i < _ratingLabels.Length; ++i)
+        {
+            Place(_ratingLabels[i].rectTransform, padding + i * ratingWidth, padding, ratingWidth, ratingHeight);
+            FitText(_ratingLabels[i], 2.1f);
+        }
         var visibleWidth = 0f;
         for (var column = 0; column < 7; ++column)
             if (IsColumnVisible(column)) visibleWidth += _fractions[column];
@@ -108,14 +126,14 @@ internal sealed class BoardTable : MonoBehaviour
             for (var row = 0; row < 10; ++row) _cells[row, column].gameObject.SetActive(visible);
             if (!visible) continue;
             var cellWidth = (width - padding * 2) * _fractions[column] / visibleWidth;
-            Place(_headers[column].rectTransform, x, padding, cellWidth, header);
+            Place(_headers[column].rectTransform, x, headerY, cellWidth, header);
             FitText(_headers[column], 2.2f);
             Place(_ownCells[column].rectTransform, x, personalY, cellWidth, personalHeight);
             FitText(_ownCells[column], 2.3f);
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column];
-                Place(cell.rectTransform, x, padding + header + row * rowHeight, cellWidth, rowHeight);
+                Place(cell.rectTransform, x, headerY + header + row * rowHeight, cellWidth, rowHeight);
                 FitText(cell, 2.3f);
             }
             x += cellWidth;
@@ -126,6 +144,34 @@ internal sealed class BoardTable : MonoBehaviour
         FitText(_status, 2.1f);
         HideHint();
     }
+
+    internal void RenderRatings(MapContext? map, IReadOnlyDictionary<RatingProvider, RatingMapMetadata> ratings)
+    {
+        for (var i = 0; i < _ratingLabels.Length; ++i)
+        {
+            var provider = (RatingProvider)i;
+            var name = provider == RatingProvider.BeatLeader ? "BL" : provider == RatingProvider.ScoreSaber ? "SS" : "AS";
+            ratings.TryGetValue(provider, out var metadata);
+            if (metadata?.Key.Map.Equals(map) != true) metadata = null;
+            var value = metadata?.Difficulty;
+            _ratingLabels[i].text = map == null ? "" : name + " · " + (metadata?.Status ?? "Unknown")
+                + (value.HasValue ? " " + value.Value.ToString("F2", CultureInfo.InvariantCulture)
+                    + (provider == RatingProvider.AccSaberReloaded ? " C" : " ★") : "");
+            SetHint(_ratingHints[i], map == null ? "" : provider + " · "
+                + (provider == RatingProvider.AccSaberReloaded ? "Complexity" : "Stars")
+                + (metadata == null ? "" : "\nLast confirmed " + metadata.ConfirmedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
+            if (provider == RatingProvider.ScoreSaber) _scoreSaberAwardsPoints = metadata?.Ranking == MapRanking.Ranked;
+        }
+        if (_page?.Query.Provider != RatingProvider.ScoreSaber || !_page.Map.Equals(map)) return;
+        for (var i = 0; i < _page.Rows.Count; ++i)
+            _cells[i, _primaryPointsColumn].text = FormatPrimaryPoints(_page.Rows[i].Pp);
+        UpdateOwnRow();
+        UpdateHints();
+    }
+
+    private string FormatPrimaryPoints(double? points) =>
+        (_provider != RatingProvider.ScoreSaber || _scoreSaberAwardsPoints ? points : null)
+            ?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
 
     internal void SetPointsColumns(PointsColumns columns)
     {
@@ -175,7 +221,7 @@ internal sealed class BoardTable : MonoBehaviour
             _cells[i, 1].color = Color.white;
             _cells[i, 2].text = row?.ModifiedScore.ToString("N0", CultureInfo.InvariantCulture) ?? "";
             _cells[i, 3].text = row == null ? "" : (row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
-            _cells[i, _primaryPointsColumn].text = row == null ? "" : row.Pp?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+            _cells[i, _primaryPointsColumn].text = row == null ? "" : FormatPrimaryPoints(row.Pp);
             _cells[i, _otherPointsColumn].text = _cells[i, 6].text = "";
         }
         UpdateOwnRow();
@@ -254,7 +300,7 @@ internal sealed class BoardTable : MonoBehaviour
         _ownCells[1].text = "You";
         _ownCells[2].text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
         _ownCells[3].text = (score.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
-        _ownCells[_primaryPointsColumn].text = score.Points?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+        _ownCells[_primaryPointsColumn].text = FormatPrimaryPoints(score.Points);
         if (_personal.Secondary != null)
         {
             _ownCells[_otherPointsColumn].text = Format(_personal.Secondary.OtherRating);
@@ -278,21 +324,10 @@ internal sealed class BoardTable : MonoBehaviour
     {
         if (_replayStatus != null) { _status.text = _replayStatus; return; }
         if (_page == null) { _status.text = _state?.Message ?? ""; return; }
-        var metadata = _page.Metadata;
-        var rating = metadata == null ? "" : " · " + metadata.DisplayStatus
-            + (metadata.Stars.HasValue ? " " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " stars" : "");
-        if (_page.BeatLeaderStars is double blStars)
-            rating = " · " + blStars.ToString("F2", CultureInfo.InvariantCulture) + " BL stars";
-        if (_page.BeatLeaderStatus is int blStatus)
-            rating = " · BL " + BeatLeaderStatusLabel(blStatus) + rating;
-        if (_state?.MapMetadataPending == true)
-            rating = " · map info loading…";
-        else if (_page.Query.Provider == RatingProvider.BeatLeader && rating.Length == 0)
-            rating = " · map info unavailable";
         if (_page.Rows.Count == 0)
         {
             _status.text = _page.Provider + (_page.TotalPages > 0 && _page.PageNumber > _page.TotalPages
-                ? " · page unavailable · use Last" : " · no scores" + rating);
+                ? " · page unavailable · use Last" : " · no scores");
             return;
         }
         var pending = 0; var errors = 0;
@@ -306,18 +341,9 @@ internal sealed class BoardTable : MonoBehaviour
                     if (cell.Status == SecondaryStatus.Error) ++errors;
                 }
         _status.text = (_page.Provider == "BeatLeader" ? "BL" : "SS") + " · " + _page.PageNumber + "/" + _page.TotalPages
-            + rating
-            + (metadata == null && _page.Ranking == RankingStatus.Unranked ? " · unranked" : "")
-            + (_page.Ranking == RankingStatus.Unknown ? " · PP unknown" : "")
+            + (_state?.FromCache == true ? " · cached" : "")
             + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "");
     }
-
-    private static string BeatLeaderStatusLabel(int status) => status switch
-    {
-        0 => "unranked", 1 => "nominated", 2 => "qualified", 3 => "ranked",
-        4 => "unrankable", 5 => "outdated", 6 => "event", 7 => "OST",
-        _ => "status unknown"
-    };
 
     private string HintText(int row, int column)
     {
@@ -327,23 +353,7 @@ internal sealed class BoardTable : MonoBehaviour
             if (_page == null) return "";
             var pageInfo = _page.TotalPages == 0 ? "No pages" : $"Page {_page.PageNumber}/{_page.TotalPages}";
             if (_state?.FromCache == true) pageInfo += " · cached scores";
-            var heading = _page.Provider + " · " + pageInfo + "\n"
-                + _page.Map.Difficulty + " / " + _page.Map.Mode + "\n";
-            if (_page.Query.Provider == RatingProvider.BeatLeader)
-            {
-                var status = _page.BeatLeaderStatus is int code ? BeatLeaderStatusLabel(code) : "status unavailable";
-                var stars = _page.BeatLeaderStars is double value
-                    ? value.ToString("F2", CultureInfo.InvariantCulture) + " BL stars" : "stars unavailable";
-                return heading
-                    + (_state?.MapMetadataPending == true ? "Loading map information…" : status + " · " + stars);
-            }
-            else
-            {
-                var metadata = _page.Metadata;
-                if (metadata == null) return heading + "Map information unavailable";
-                return heading + "Active realm · " + metadata.DisplayStatus
-                    + (metadata.Stars.HasValue ? " · " + metadata.Stars.Value.ToString("F2", CultureInfo.InvariantCulture) + " SS stars" : " · stars unavailable");
-            }
+            return _page.Provider + " · " + pageInfo + "\n" + _page.Map.Difficulty + " / " + _page.Map.Mode;
         }
         if (row == -1)
         {
@@ -389,17 +399,12 @@ internal sealed class BoardTable : MonoBehaviour
         UpdateStatus();
     }
 
-    private static string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
+    private string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
     {
         var title = page.Provider + (personal ? " · your PP\n" : " · primary PP\n");
+        if (page.Query.Provider == RatingProvider.ScoreSaber && !_scoreSaberAwardsPoints)
+            return title + "See SS map status above the table.";
         if (points.HasValue) return title + points.Value.ToString("F2", CultureInfo.InvariantCulture) + " PP";
-        if (page.Query.Provider == RatingProvider.ScoreSaber)
-        {
-            if (page.Ranking == RankingStatus.Unranked)
-                return title + "Map status: " + (page.Metadata?.DisplayStatus ?? "unranked") + ". PP unavailable.";
-            if (page.Ranking == RankingStatus.Unknown)
-                return title + "Ranking status unavailable. Refresh to retry.";
-        }
         return title + "PP unavailable for this result.";
     }
 
@@ -442,6 +447,8 @@ internal sealed class BoardTable : MonoBehaviour
 
     internal void HideHint()
     {
+        foreach (var hint in _ratingHints)
+            if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         if (_statusHint != null) BeatSaberUI.HoverHintController.HideHintInstant(_statusHint);
         foreach (var hint in _ownHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);

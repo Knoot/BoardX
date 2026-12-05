@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Net.Http;
 using BoardX.Core;
 using BoardX.UI;
@@ -49,14 +50,17 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _soloFlow = soloFlow;
         _levels = levels;
         _transport = new LeaderboardHttpTransport(_client, message => _logger.Debug("BoardX " + message));
-        var ssStatus = new ScoreSaberRankingStatus(_transport);
+        var metadata = new RestRatingMetadataProvider(_transport);
+        var cache = new RatingMetadataCache(metadata.LoadAsync,
+            Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"));
         _localPlayer = new LocalPlayerSource(platformUser);
-        var secondary = new RestSecondaryProvider(_transport, ssStatus);
+        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false);
         _personalScores = new PersonalScoreProvider(secondary);
-        _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, ssStatus),
+        _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, loadMetadata: false),
             enricher: new SecondaryEnricher(secondary, diagnostic: (query, cell) =>
-                _logger.Debug($"BoardX secondary {query.Provider}/{query.Context}/{query.Scope} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode}: {cell.Status}, cache={cell.FromCache}")),
-            personal: new PersonalScoreLoader(_localPlayer, _personalScores), pointsColumns: _columnSettings.Selection);
+                _logger.Debug($"BoardX secondary {query.Provider}/{query.Context}/{query.Scope} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode}: {cell.Status}, cache={cell.FromCache}"),
+                recordTotal: cache.RecordGlobalTotal),
+            personal: new PersonalScoreLoader(_localPlayer, _personalScores), pointsColumns: _columnSettings.Selection, metadata: cache);
         _localPlayer.Changed += _session.NotifyIdentityChanged;
     }
 
