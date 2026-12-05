@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using BeatSaberMarkupLanguage;
+using BoardX.Core;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BoardX.UI;
+
+internal sealed partial class BoardTable
+{
+    private readonly BoardIcons _icons = new();
+    private readonly Image[] _rowSurfaces = new Image[10];
+    private readonly Image[] _ratingSurfaces = new Image[3];
+    private readonly Image[] _stars = new Image[2];
+    private readonly Button[] _scopeButtons = new Button[3];
+    private readonly Button[] _navigationButtons = new Button[5];
+    private readonly List<HMUI.HoverHint> _controlHints = new(6);
+    private Image _headerSurface = null!;
+    private Image _columnsSurface = null!;
+    private Image _ownSurface = null!;
+    private Image _footerSurface = null!;
+    private Button _settingsButton = null!;
+    private TMP_Text _title = null!;
+    private TMP_Text _source = null!;
+    private TMP_Text _pageNumber = null!;
+    private Sprite? _rounded;
+
+    internal Action? OpenSettings;
+    internal Action? Refresh;
+    internal Action<int>? PageAction;
+    internal Action<LeaderboardScope>? ScopeAction;
+
+    private void CreateChrome(RectTransform root)
+    {
+        var existing = root.GetComponent<Image>();
+        if (existing != null)
+        {
+            _rounded = existing.sprite;
+            existing.color = BoardStyle.Background;
+            existing.raycastTarget = false;
+        }
+        _headerSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+        _columnsSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+        _ownSurface = BoardStyle.Panel(root, _rounded, BoardStyle.You);
+        _footerSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+        for (var i = 0; i < _rowSurfaces.Length; i++)
+            _rowSurfaces[i] = BoardStyle.Panel(root, null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
+        for (var i = 0; i < _ratingSurfaces.Length; i++)
+            _ratingSurfaces[i] = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+
+        _title = CreateText(root, "BoardX");
+        _title.fontStyle = FontStyles.Bold;
+        _source = CreateText(root, "");
+        _source.color = BoardStyle.Accent;
+        _source.alignment = TextAlignmentOptions.MidlineRight;
+        _settingsButton = CreateControl("Settings", "settings", () => OpenSettings?.Invoke());
+        _pageNumber = CreateText(root, "");
+        _pageNumber.alignment = TextAlignmentOptions.Center;
+        var descriptions = new[] { "First page", "Previous page", "Next page", "Last page", "Refresh" };
+        var icons = new[] { "first", "prev", "next", "last", "refresh" };
+        for (var i = 0; i < _navigationButtons.Length; i++)
+        {
+            var action = i;
+            _navigationButtons[i] = CreateControl(descriptions[i], icons[i], () =>
+            {
+                if (action == 4) Refresh?.Invoke();
+                else PageAction?.Invoke(action);
+            });
+        }
+        for (var i = 0; i < _scopeButtons.Length; i++)
+        {
+            var scope = (LeaderboardScope)i;
+            _scopeButtons[i] = CreateControl(scope.ToString(), null, () => ScopeAction?.Invoke(scope));
+        }
+        for (var i = 0; i < _stars.Length; i++)
+        {
+            var icon = _stars[i] = BoardStyle.Panel(root, null, BoardStyle.Accent);
+            icon.sprite = _icons.Get("star");
+            icon.preserveAspect = true;
+            icon.gameObject.SetActive(false);
+        }
+    }
+
+    private Button CreateControl(string label, string? iconName, Action clicked)
+    {
+        var surface = BoardStyle.Panel(_root, _rounded, BoardStyle.Surface, input: true);
+        surface.gameObject.name = "BoardX " + label;
+        var button = surface.gameObject.AddComponent<Button>();
+        button.targetGraphic = surface;
+        button.transition = Selectable.Transition.None;
+        button.onClick.AddListener(() => clicked());
+        if (iconName != null)
+        {
+            var icon = BoardStyle.Panel(surface.rectTransform, null, BoardStyle.Text);
+            icon.sprite = _icons.Get(iconName);
+            icon.preserveAspect = true;
+            icon.rectTransform.anchorMin = new Vector2(.27f, .22f);
+            icon.rectTransform.anchorMax = new Vector2(.73f, .78f);
+            icon.rectTransform.offsetMin = icon.rectTransform.offsetMax = Vector2.zero;
+            var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(surface.gameObject);
+            hint.text = label;
+            _controlHints.Add(hint);
+        }
+        else
+        {
+            var caption = CreateText(surface.rectTransform, label);
+            caption.alignment = TextAlignmentOptions.Center;
+            FitText(caption, BoardStyle.LabelFont);
+            caption.rectTransform.anchorMin = Vector2.zero;
+            caption.rectTransform.anchorMax = Vector2.one;
+            caption.rectTransform.offsetMin = caption.rectTransform.offsetMax = Vector2.zero;
+        }
+        return button;
+    }
+
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation)
+    {
+        _source.text = provider == RatingProvider.BeatLeader ? "BL" : "SS";
+        _pageNumber.text = navigation.TotalPages == 0 ? "—" : page + (navigation.TotalPages is int total ? " / " + total : "");
+        SetControl(_navigationButtons[0], navigation.First.HasValue);
+        SetControl(_navigationButtons[1], navigation.Previous.HasValue);
+        SetControl(_navigationButtons[2], navigation.Next.HasValue);
+        SetControl(_navigationButtons[3], navigation.Last.HasValue);
+        for (var i = 0; i < _scopeButtons.Length; i++)
+        {
+            var button = _scopeButtons[i];
+            var available = i != (int)LeaderboardScope.Following || provider == RatingProvider.BeatLeader;
+            button.interactable = available;
+            button.targetGraphic.color = i == (int)scope ? BoardStyle.You : available ? BoardStyle.Surface : BoardStyle.Alternate;
+            button.transform.GetChild(0).GetComponent<TMP_Text>().color = available ? BoardStyle.Text : BoardStyle.Secondary;
+        }
+    }
+
+    private static void SetControl(Button button, bool enabled)
+    {
+        button.interactable = enabled;
+        button.targetGraphic.color = enabled ? BoardStyle.Surface : BoardStyle.Alternate;
+        button.transform.GetChild(0).GetComponent<Image>().color = enabled ? BoardStyle.Text : BoardStyle.Secondary;
+    }
+
+    private void LayoutChrome(float width, float columnY, float rowHeight, float personalY, float navigationY, float footerY)
+    {
+        var pad = BoardStyle.Padding;
+        var gap = BoardStyle.Gap;
+        var surfaceWidth = width - 2 * pad;
+        var controlWidth = BoardStyle.ControlWidth;
+        Place(_headerSurface.rectTransform, pad, pad, surfaceWidth, BoardStyle.HeaderHeight);
+        Place(_title.rectTransform, pad * 2, pad, surfaceWidth - 3 * controlWidth, BoardStyle.HeaderHeight);
+        FitText(_title, BoardStyle.BodyFont);
+        Place(_source.rectTransform, width - pad - controlWidth * 2 - gap, pad, controlWidth, BoardStyle.HeaderHeight);
+        FitText(_source, BoardStyle.LabelFont);
+        Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
+
+        var infoY = pad + BoardStyle.HeaderHeight + gap;
+        var scopeHeight = (BoardStyle.InformationHeight - 2 * gap) / 3;
+        for (var i = 0; i < _scopeButtons.Length; i++)
+            Place((RectTransform)_scopeButtons[i].transform, pad, infoY + (scopeHeight + gap) * i, BoardStyle.ScopeWidth, scopeHeight);
+
+        var ratingX = pad + BoardStyle.ScopeWidth + gap;
+        var cardWidth = (width - pad - ratingX - 2 * gap) / 3;
+        for (var i = 0; i < _ratingSurfaces.Length; i++)
+        {
+            var x = ratingX + i * (cardWidth + gap);
+            var iconSpace = i < _stars.Length ? BoardStyle.ControlWidth * .6f : 0f;
+            Place(_ratingSurfaces[i].rectTransform, x, infoY, cardWidth, BoardStyle.InformationHeight);
+            Place(_ratingLabels[i].rectTransform, x + pad, infoY, cardWidth - 2 * pad - iconSpace, BoardStyle.InformationHeight);
+            FitText(_ratingLabels[i], BoardStyle.BodyFont);
+            if (i < _stars.Length)
+                Place(_stars[i].rectTransform, x + cardWidth - pad - iconSpace, infoY + (BoardStyle.InformationHeight - iconSpace) / 2,
+                    iconSpace, iconSpace);
+        }
+
+        Place(_columnsSurface.rectTransform, pad, columnY, surfaceWidth, BoardStyle.ColumnHeaderHeight);
+        for (var i = 0; i < _rowSurfaces.Length; i++)
+            Place(_rowSurfaces[i].rectTransform, pad, columnY + BoardStyle.ColumnHeaderHeight + i * rowHeight, surfaceWidth, rowHeight);
+        Place(_ownSurface.rectTransform, pad, personalY, surfaceWidth, BoardStyle.YouHeight);
+        Place(_footerSurface.rectTransform, pad, footerY, surfaceWidth, BoardStyle.FooterHeight);
+
+        var step = controlWidth + gap;
+        var numberWidth = 2 * controlWidth;
+        var start = width - pad - step * 5 - numberWidth;
+        Place((RectTransform)_navigationButtons[0].transform, start, navigationY, controlWidth, BoardStyle.NavigationHeight);
+        Place((RectTransform)_navigationButtons[1].transform, start + step, navigationY, controlWidth, BoardStyle.NavigationHeight);
+        Place(_pageNumber.rectTransform, start + step * 2, navigationY, numberWidth, BoardStyle.NavigationHeight);
+        FitText(_pageNumber, BoardStyle.LabelFont);
+        for (var i = 2; i < _navigationButtons.Length; i++)
+            Place((RectTransform)_navigationButtons[i].transform, start + step * i + numberWidth, navigationY,
+                controlWidth, BoardStyle.NavigationHeight);
+    }
+
+    private void OnDestroy() => _icons.Dispose();
+}

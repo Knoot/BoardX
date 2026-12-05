@@ -68,7 +68,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         _manager = manager; _settings = settings; _logger = logger;
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
-            visible => _view?.SetScoreVisible(visible));
+            visible => _view?.SetScoreVisible(visible), SelectPrimary);
         _menu = menu;
         _soloFlow = soloFlow;
         _levels = levels;
@@ -109,14 +109,21 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _view.CanMaskNativeHeader = () => AcceptSelection;
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
-        _panel.ColumnSettings = _columnSettings;
-        _panel.SettingsError = message => _logger.Warn("BoardX column settings: " + message);
-        _panel.Refresh = () => ResolveNormal(refresh: true);
-        _panel.SelectScope = SelectScope;
-        _panel.SelectPrimary = SelectPrimary;
-        _panel.MovePage = MovePage;
-        _panel.GoToFirstPage = GoToFirstPage;
-        _panel.GoToLastPage = GoToLastPage;
+        var view = _view;
+        view.OpenSettings = () => _columnSettings.Show(view.gameObject, message => _logger.Warn("BoardX settings: " + message));
+        view.CloseSettings = _columnSettings.Hide;
+        view.Refresh = () => ResolveNormal(refresh: true);
+        view.ScopeAction = SelectScope;
+        view.PageAction = action =>
+        {
+            switch (action)
+            {
+                case 0: GoToFirstPage(); break;
+                case 1: MovePage(-1); break;
+                case 2: MovePage(1); break;
+                case 3: GoToLastPage(); break;
+            }
+        };
         var replayCheck = _compatibility.CheckReplayNavigator(_menu);
         _view.ReplayVerifier = _compatibility.ReplayVerification;
         _view.ReplayFlow = _soloFlow;
@@ -127,7 +134,6 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         }
         catch (Exception error) { _logger.Debug("SS replay · " + error.GetBaseException().GetType().Name); }
         _logger.Info(replayCheck);
-        _panel.IntegrationHint = _compatibility.Describe() + "\n" + replayCheck;
     }
 
     public override bool ShowForLevel(BeatmapKey? selectedLevel) => _registered;
@@ -485,7 +491,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private void UpdatePanel()
     {
         if (_view?.Visible == true)
-            _panel?.SetState(_settings.PrimaryLeaderboard, _query?.ProviderName ?? "", _pageNumber, Navigation, SelectedScope);
+            _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation);
     }
 
     private static MapContext? ToMap(BeatmapKey key)

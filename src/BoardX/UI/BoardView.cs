@@ -5,9 +5,7 @@ using BoardX.Core;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
-using TMPro;
 using UnityEngine;
-using UnityEngine.UI;
 
 namespace BoardX.UI;
 
@@ -29,6 +27,11 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<bool>? VisibilityChanged;
     internal Func<bool>? CanLoad;
     internal Func<bool>? CanMaskNativeHeader;
+    internal Action? OpenSettings;
+    internal Action? CloseSettings;
+    internal Action? Refresh;
+    internal Action<int>? PageAction;
+    internal Action<LeaderboardScope>? ScopeAction;
     private bool _parsed;
     private CancellationTokenSource? _replayCheck;
     private bool _discardReplayCheck;
@@ -70,6 +73,10 @@ public sealed class BoardView : BSMLResourceViewController
         {
             _table = _root.gameObject.AddComponent<BoardTable>();
             _table.Initialize(_root);
+            _table.OpenSettings = OpenSettings;
+            _table.Refresh = Refresh;
+            _table.PageAction = PageAction;
+            _table.ScopeAction = ScopeAction;
             _table.SetPointsColumns(_pointsColumns);
             _table.SetScoreVisible(_scoreVisible);
             if (ReplayVerifier != null || ScoreSaberReplay != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
@@ -159,6 +166,7 @@ public sealed class BoardView : BSMLResourceViewController
         var wasVisible = _visible;
         _visible = false;
         ReleaseNativeHeaderMask();
+        CloseSettings?.Invoke();
         CancelReplayCheck();
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
@@ -218,6 +226,8 @@ public sealed class BoardView : BSMLResourceViewController
     private void Render(LeaderboardState state) { if (_visible) _table?.Render(state, _provider); }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
     private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation) =>
+        _table?.UpdateControls(provider, scope, page, navigation);
     private void RenderRatings()
     {
         if (_visible && _session != null) _table?.RenderRatings(_query?.Map, _session.Ratings);
@@ -228,93 +238,13 @@ public sealed class BoardView : BSMLResourceViewController
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null;
         CanMaskNativeHeader = null;
+        OpenSettings = null; CloseSettings = null; Refresh = null; PageAction = null; ScopeAction = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }
 
+// LeaderboardCore 1.7.0 can call DeactivateGameObject on its panel during a screen toggle.
 public sealed class BoardPanel : BSMLResourceViewController
 {
     public override string ResourceName => "BoardX.UI.BoardPanel.bsml";
-    internal Action? Refresh;
-    internal Action<string>? SelectPrimary;
-    internal Action<int>? MovePage;
-    internal Action<LeaderboardScope>? SelectScope;
-    internal Action? GoToFirstPage;
-    internal Action? GoToLastPage;
-    internal ColumnSettings? ColumnSettings { get; set; }
-    internal Action<string>? SettingsError { get; set; }
-    internal string IntegrationHint { get; set; } = "";
-    private bool _integrationHintInstalled;
-    [UIComponent("selection")] private TMP_Text _selection = null!;
-    [UIComponent("pagination")] private TMP_Text _pagination = null!;
-    [UIComponent("previous")] private Button _previous = null!;
-    [UIComponent("first")] private Button _first = null!;
-    [UIComponent("last")] private Button _last = null!;
-    [UIComponent("next")] private Button _next = null!;
-    private string _selectionText = "";
-    private string _paginationText = "";
-    private PageNavigation _navigation;
-
-    internal void SetState(string configured, string provider, int page, PageNavigation navigation, LeaderboardScope scope)
-    {
-        _selectionText = "BoardX · " + (configured == "BL" || configured == "SS" ? configured : "Auto")
-            + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "") + " · " + scope;
-        var totalPages = navigation.TotalPages;
-        _paginationText = totalPages == 0 ? "No pages" : "Page " + page + (totalPages.HasValue ? " / " + totalPages.Value : "");
-        _navigation = navigation;
-        ApplyState();
-    }
-
-    protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
-    {
-        base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
-        if (!_integrationHintInstalled && _selection != null)
-        {
-            var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(_selection.gameObject);
-            hint.text = IntegrationHint;
-            _selection.raycastTarget = true;
-            _integrationHintInstalled = true;
-        }
-        ApplyState();
-    }
-
-    private void ApplyState()
-    {
-        if (_selection == null) return;
-        _selection.text = _selectionText;
-        _pagination.text = _paginationText;
-        _previous.interactable = _navigation.Previous.HasValue;
-        _first.interactable = _navigation.First.HasValue;
-        _next.interactable = _navigation.Next.HasValue;
-        _last.interactable = _navigation.Last.HasValue;
-    }
-
-    [UIAction("refresh")] private void RefreshPage() => Refresh?.Invoke();
-    [UIAction("scope-global")] private void GlobalScope() => SelectScope?.Invoke(LeaderboardScope.Global);
-    [UIAction("scope-country")] private void CountryScope() => SelectScope?.Invoke(LeaderboardScope.Country);
-    [UIAction("scope-following")] private void FollowingScope() => SelectScope?.Invoke(LeaderboardScope.Following);
-    [UIAction("auto")] private void SelectAuto() => SelectPrimary?.Invoke("Auto");
-    [UIAction("bl")] private void SelectBeatLeader() => SelectPrimary?.Invoke("BL");
-    [UIAction("ss")] private void SelectScoreSaber() => SelectPrimary?.Invoke("SS");
-    [UIAction("previous")] private void PreviousPage() => MovePage?.Invoke(-1);
-    [UIAction("first")] private void FirstPage() => GoToFirstPage?.Invoke();
-    [UIAction("last")] private void LastPage() => GoToLastPage?.Invoke();
-    [UIAction("next")] private void NextPage() => MovePage?.Invoke(1);
-    [UIAction("columns")] private void OpenColumns() => ColumnSettings?.Show(gameObject, message => SettingsError?.Invoke(message));
-    protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
-    {
-        ColumnSettings?.Hide();
-        base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
-    }
-    private void OnDisable() => ColumnSettings?.Hide();
-    protected override void OnDestroy()
-    {
-        ColumnSettings?.Hide();
-        ColumnSettings = null;
-        SettingsError = null;
-        Refresh = null; SelectPrimary = null; MovePage = null; GoToFirstPage = null; GoToLastPage = null;
-        base.OnDestroy();
-    }
 }
-
-

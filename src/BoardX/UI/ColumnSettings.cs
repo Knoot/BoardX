@@ -8,9 +8,11 @@ using UnityEngine;
 
 namespace BoardX.UI;
 
-internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> pointsChanged, Action<bool> scoreChanged)
+internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> pointsChanged, Action<bool> scoreChanged,
+    Action<string> primaryChanged)
 {
     [UIComponent("columns-modal")] private ModalView _modal = null!;
+    [UIComponent("primary-label")] private TMPro.TMP_Text _primaryLabel = null!;
 
     internal void Show(GameObject parent, Action<string> logFailure)
     {
@@ -31,7 +33,18 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
                 return;
             }
         }
+        if (_primaryLabel != null) _primaryLabel.text = "Primary: " + config.PrimaryLeaderboard;
         if (_modal != null && !_modal.isShown) _modal.Show(true, true, null);
+    }
+
+    [UIAction("primary-auto")] private void SelectAuto() => SelectPrimary("Auto");
+    [UIAction("primary-bl")] private void SelectBeatLeader() => SelectPrimary("BL");
+    [UIAction("primary-ss")] private void SelectScoreSaber() => SelectPrimary("SS");
+
+    private void SelectPrimary(string choice)
+    {
+        primaryChanged(choice);
+        if (_primaryLabel != null) _primaryLabel.text = "Primary: " + config.PrimaryLeaderboard;
     }
 
     [UIAction("close-columns")]

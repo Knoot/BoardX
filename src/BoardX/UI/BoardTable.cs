@@ -12,7 +12,7 @@ using UnityEngine.UI;
 namespace BoardX.UI;
 
 // Fixed, clipped viewport. No preferred-size layout and no shared HMUI tooltip objects.
-internal sealed class BoardTable : MonoBehaviour
+internal sealed partial class BoardTable : MonoBehaviour
 {
     private readonly TMP_Text[,] _cells = new TMP_Text[10, 7];
     private readonly TMP_Text[] _headers = new TMP_Text[7];
@@ -50,10 +50,12 @@ internal sealed class BoardTable : MonoBehaviour
         _root.anchorMin = _root.anchorMax = _root.pivot = new Vector2(.5f, .5f);
         _root.anchoredPosition = Vector2.zero;
         _root.gameObject.AddComponent<RectMask2D>();
+        CreateChrome(root);
         var labels = new[] { "#", "Player", "Score", "Accuracy", "BL PP", "SS PP", "AS AP" };
         for (var column = 0; column < 7; ++column)
         {
             _headers[column] = CreateText(root, labels[column]);
+            _headers[column].color = BoardStyle.Secondary;
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column] = CreateText(root, "");
@@ -73,7 +75,7 @@ internal sealed class BoardTable : MonoBehaviour
         for (var column = 0; column < 7; ++column)
         {
             var cell = _ownCells[column] = CreateText(root, "");
-            cell.color = new Color(.55f, .9f, 1);
+            cell.color = BoardStyle.Text;
             if (column >= 4)
             {
                 cell.raycastTarget = true;
@@ -82,6 +84,7 @@ internal sealed class BoardTable : MonoBehaviour
         }
         _ownStatus = CreateText(root, "");
         _status = CreateText(root, "Select a custom map.");
+        _status.color = BoardStyle.Secondary;
         _status.raycastTarget = true;
         _statusHint = CreateHint(_status);
         for (var i = 0; i < _ratingLabels.Length; ++i)
@@ -90,31 +93,36 @@ internal sealed class BoardTable : MonoBehaviour
             label.raycastTarget = true;
             _ratingHints[i] = CreateHint(label);
         }
-        SetBounds(new Vector2(80, 46));
+        SetBounds(new Vector2(BoardStyle.DefaultWidth, BoardStyle.PreviousHeight));
     }
 
     internal void SetBounds(Vector2 size)
     {
         if (_root == null) return;
         _bounds = size;
-        var width = size.x > 10 ? Mathf.Min(size.x, 90) : 80;
-        var height = size.y > 10 ? Mathf.Min(size.y, 46) : 46;
+        var availableWidth = size.x > 10 ? size.x : BoardStyle.DefaultWidth;
+        var availableHeight = size.y > 10 ? size.y : BoardStyle.PreviousHeight;
+        var width = Mathf.Clamp(availableWidth, BoardStyle.MinLayoutWidth, BoardStyle.MaxWidth);
+        var height = BoardStyle.MaxHeight;
+        var scale = Mathf.Min(1f, Mathf.Min(availableWidth / width, availableHeight / height));
+        _root.localScale = Vector3.one * scale;
+        var physicalHeight = height * scale;
+        // Grow toward the former title area when the native table has room, preserving the previous footer edge.
+        var rise = Mathf.Max(0, (physicalHeight - BoardStyle.PreviousHeight) / 2);
+        _root.anchoredPosition = new Vector2(0, Mathf.Min(rise, (availableHeight - physicalHeight) / 2));
         _root.sizeDelta = new Vector2(width, height);
-        const float padding = 1;
-        const float header = 3.5f;
-        const float footer = 3;
-        const float personalHeight = 4;
-        const float ratingHeight = 3;
-        var headerY = padding + ratingHeight;
-        var rowHeight = (height - headerY - padding - header - footer - personalHeight) / 10;
-        var personalY = headerY + header + rowHeight * 10;
+        const float padding = BoardStyle.Padding;
+        const float header = BoardStyle.ColumnHeaderHeight;
+        const float footer = BoardStyle.FooterHeight;
+        const float personalHeight = BoardStyle.YouHeight;
+        const float gap = BoardStyle.Gap;
+        var headerY = padding + BoardStyle.HeaderHeight + BoardStyle.InformationHeight + 2 * gap;
+        var footerY = height - padding - footer;
+        var navigationY = footerY - gap - BoardStyle.NavigationHeight;
+        var personalY = navigationY - gap - personalHeight;
+        var rowHeight = (personalY - gap - headerY - header) / 10;
+        LayoutChrome(width, headerY, rowHeight, personalY, navigationY, footerY);
         var x = padding;
-        var ratingWidth = (width - padding * 2) / _ratingLabels.Length;
-        for (var i = 0; i < _ratingLabels.Length; ++i)
-        {
-            Place(_ratingLabels[i].rectTransform, padding + i * ratingWidth, padding, ratingWidth, ratingHeight);
-            FitText(_ratingLabels[i], 2.1f);
-        }
         var visibleWidth = 0f;
         for (var column = 0; column < 7; ++column)
             if (IsColumnVisible(column)) visibleWidth += _fractions[column];
@@ -126,23 +134,27 @@ internal sealed class BoardTable : MonoBehaviour
             for (var row = 0; row < 10; ++row) _cells[row, column].gameObject.SetActive(visible);
             if (!visible) continue;
             var cellWidth = (width - padding * 2) * _fractions[column] / visibleWidth;
-            Place(_headers[column].rectTransform, x, headerY, cellWidth, header);
-            FitText(_headers[column], 2.2f);
-            Place(_ownCells[column].rectTransform, x, personalY, cellWidth, personalHeight);
-            FitText(_ownCells[column], 2.3f);
+            LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont);
+            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, BoardStyle.BodyFont);
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column];
-                Place(cell.rectTransform, x, headerY + header + row * rowHeight, cellWidth, rowHeight);
-                FitText(cell, 2.3f);
+                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, BoardStyle.BodyFont);
             }
             x += cellWidth;
         }
-        Place(_ownStatus.rectTransform, padding, personalY, width - padding * 2, personalHeight);
-        FitText(_ownStatus, 2.2f);
-        Place(_status.rectTransform, padding, height - padding - footer, width - padding * 2, footer);
-        FitText(_status, 2.1f);
+        Place(_ownStatus.rectTransform, padding + gap, personalY, width - padding * 2 - gap, personalHeight);
+        FitText(_ownStatus, BoardStyle.LabelFont);
+        Place(_status.rectTransform, padding + gap, footerY, width - padding * 2 - gap, footer);
+        FitText(_status, BoardStyle.LabelFont);
         HideHint();
+    }
+
+    private static void LayoutCell(TMP_Text text, int column, float x, float y, float width, float height, float font)
+    {
+        text.alignment = column == 1 ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.MidlineRight;
+        Place(text.rectTransform, x + BoardStyle.Gap, y, width - 2 * BoardStyle.Gap, height);
+        FitText(text, font);
     }
 
     internal void RenderRatings(MapContext? map, IReadOnlyDictionary<RatingProvider, RatingMapMetadata> ratings)
@@ -156,7 +168,8 @@ internal sealed class BoardTable : MonoBehaviour
             var value = metadata?.Difficulty;
             _ratingLabels[i].text = map == null ? "" : name + " · " + (metadata?.Status ?? "Unknown")
                 + (value.HasValue ? " " + value.Value.ToString("F2", CultureInfo.InvariantCulture)
-                    + (provider == RatingProvider.AccSaberReloaded ? " C" : " ★") : "");
+                    + (provider == RatingProvider.AccSaberReloaded ? " C" : "") : "");
+            if (i < _stars.Length) _stars[i].gameObject.SetActive(map != null && value.HasValue);
             SetHint(_ratingHints[i], map == null ? "" : provider + " · "
                 + (provider == RatingProvider.AccSaberReloaded ? "Complexity" : "Stars")
                 + (metadata == null ? "" : "\nLast confirmed " + metadata.ConfirmedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
@@ -218,7 +231,7 @@ internal sealed class BoardTable : MonoBehaviour
             var row = _page != null && i < _page.Rows.Count ? _page.Rows[i] : null;
             _cells[i, 0].text = row?.Rank.ToString(CultureInfo.InvariantCulture) ?? "";
             _cells[i, 1].text = row == null ? "" : SafeName(row.Name);
-            _cells[i, 1].color = Color.white;
+            _cells[i, 1].color = BoardStyle.Text;
             _cells[i, 2].text = row?.ModifiedScore.ToString("N0", CultureInfo.InvariantCulture) ?? "";
             _cells[i, 3].text = row == null ? "" : (row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
             _cells[i, _primaryPointsColumn].text = row == null ? "" : FormatPrimaryPoints(row.Pp);
@@ -311,7 +324,7 @@ internal sealed class BoardTable : MonoBehaviour
         {
             if (_page.Rows[i].Player.ProfileId != score.Player.ProfileId || _page.Rows[i].ScoreId != score.ScoreId) continue;
             _ownPageRow = i;
-            _cells[i, 1].color = new Color(.55f, .9f, 1);
+            _cells[i, 1].color = BoardStyle.Accent;
             if (_secondary != null)
             {
                 _ownCells[_otherPointsColumn].text = Format(_secondary.Rows[i].OtherRating);
@@ -448,6 +461,8 @@ internal sealed class BoardTable : MonoBehaviour
 
     internal void HideHint()
     {
+        foreach (var hint in _controlHints)
+            if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         foreach (var hint in _ratingHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         if (_statusHint != null) BeatSaberUI.HoverHintController.HideHintInstant(_statusHint);
@@ -477,6 +492,7 @@ internal sealed class BoardTable : MonoBehaviour
     private static TMP_Text CreateText(RectTransform parent, string text)
     {
         var result = BeatSaberUI.CreateText(parent, text, Vector2.zero, Vector2.one);
+        result.color = BoardStyle.Text;
         result.richText = false; result.enableWordWrapping = false; result.enableAutoSizing = false; result.raycastTarget = false;
         result.alignment = TextAlignmentOptions.MidlineLeft; result.overflowMode = TextOverflowModes.Ellipsis;
         return result;
