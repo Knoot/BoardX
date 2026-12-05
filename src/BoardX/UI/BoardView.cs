@@ -17,6 +17,7 @@ public sealed class BoardView : BSMLResourceViewController
     [UIComponent("board-root")] private RectTransform _root = null!;
     private BoardTable? _table;
     private LeaderboardTableView? _nativeTable;
+    private CanvasGroup? _nativeHeaderMask;
     private LeaderboardSession? _session;
     private IPA.Logging.Logger? _logger;
     private LeaderboardQuery? _query;
@@ -27,6 +28,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal bool Visible => _visible;
     internal Action<bool>? VisibilityChanged;
     internal Func<bool>? CanLoad;
+    internal Func<bool>? CanMaskNativeHeader;
     private bool _parsed;
     private CancellationTokenSource? _replayCheck;
     private bool _discardReplayCheck;
@@ -78,6 +80,7 @@ public sealed class BoardView : BSMLResourceViewController
         }
         UpdateBounds();
         _visible = true;
+        UpdateNativeHeaderMask();
         VisibilityChanged?.Invoke(true);
         StartLoad(false);
     }
@@ -88,15 +91,53 @@ public sealed class BoardView : BSMLResourceViewController
         if (!_parsed || !isActivated) return;
         UpdateBounds();
         _visible = true;
+        UpdateNativeHeaderMask();
         VisibilityChanged?.Invoke(true);
         StartLoad(false);
     }
 
     private void OnTransformParentChanged()
     {
+        ReleaseNativeHeaderMask();
         _nativeTable = null;
         UpdateBounds();
+        UpdateNativeHeaderMask();
     }
+
+    internal void UpdateNativeHeaderMask()
+    {
+        if (!_visible || !isActiveAndEnabled || CanMaskNativeHeader?.Invoke() != true)
+        {
+            ReleaseNativeHeaderMask();
+            return;
+        }
+        if (_nativeHeaderMask != null) return;
+        var parent = transform.parent;
+        if (parent == null || parent.GetComponent<PlatformLeaderboardViewController>() == null) return;
+        var header = parent.Find("HeaderPanel");
+        if (header == null || header.Find("Text") == null || header.Find("BG") == null) return;
+
+        var mask = header.gameObject.AddComponent<CanvasGroup>();
+        _nativeHeaderMask = mask;
+        mask.ignoreParentGroups = false;
+        mask.alpha = 0f;
+        mask.blocksRaycasts = false;
+        mask.interactable = false;
+    }
+
+    internal void ReleaseNativeHeaderMask()
+    {
+        var mask = _nativeHeaderMask;
+        _nativeHeaderMask = null;
+        if (mask == null) return;
+
+        // Unity destroys components at the end of the frame. Remove the effect before the next view activates.
+        mask.alpha = 1f;
+        mask.blocksRaycasts = true;
+        mask.interactable = true;
+        Destroy(mask);
+    }
+
     private void UpdateBounds()
     {
         if (_table == null) return;
@@ -117,6 +158,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         var wasVisible = _visible;
         _visible = false;
+        ReleaseNativeHeaderMask();
         CancelReplayCheck();
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
@@ -185,6 +227,7 @@ public sealed class BoardView : BSMLResourceViewController
         Hide();
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null;
+        CanMaskNativeHeader = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

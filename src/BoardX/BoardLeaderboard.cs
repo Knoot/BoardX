@@ -106,6 +106,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _view.Attach(_session, _logger);
         _view.VisibilityChanged = OnVisibilityChanged;
         _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null;
+        _view.CanMaskNativeHeader = () => AcceptSelection;
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
         _panel.ColumnSettings = _columnSettings;
@@ -175,6 +176,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _localPlayer.SetActive(false);
         StopLoading("disabled");
         _columnSettings.Hide();
+        _view?.ReleaseNativeHeaderMask();
         _manager.Unregister(this);
         DestroyViews();
         _detail = null;
@@ -206,6 +208,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
+        _view?.UpdateNativeHeaderMask();
         UpdateShadowObserver();
         _journal.PauseWrites(!_menuActive);
         _localPlayer.SetActive(_menuActive);
