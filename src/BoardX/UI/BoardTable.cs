@@ -29,6 +29,10 @@ internal sealed class BoardTable : MonoBehaviour
     private EnrichmentSnapshot? _secondary;
     private LeaderboardState? _state;
     private RatingProvider _provider;
+    private PointsColumns _pointsColumns = PointsColumns.All;
+    private int _primaryPointsColumn => _provider == RatingProvider.BeatLeader ? 4 : 5;
+    private int _otherPointsColumn => _provider == RatingProvider.BeatLeader ? 5 : 4;
+    private Vector2 _bounds;
     private string? _replayStatus;
     internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
     internal bool CanStartReplay { get; set; }
@@ -48,11 +52,11 @@ internal sealed class BoardTable : MonoBehaviour
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column] = CreateText(root, "");
-                if (column >= 4)
+                if (column == 1 || column >= 4)
                 {
                     cell.raycastTarget = true;
                     _cellHints[row, column] = CreateHint(cell);
-                    if (column == 4)
+                    if (column == 1)
                     {
                         var click = cell.gameObject.AddComponent<ReplayCheckClick>();
                         click.Table = this;
@@ -81,6 +85,7 @@ internal sealed class BoardTable : MonoBehaviour
     internal void SetBounds(Vector2 size)
     {
         if (_root == null) return;
+        _bounds = size;
         var width = size.x > 10 ? Mathf.Min(size.x, 90) : 80;
         var height = size.y > 10 ? Mathf.Min(size.y, 46) : 46;
         _root.sizeDelta = new Vector2(width, height);
@@ -91,9 +96,17 @@ internal sealed class BoardTable : MonoBehaviour
         var rowHeight = (height - padding * 2 - header - footer - personalHeight) / 10;
         var personalY = padding + header + rowHeight * 10;
         var x = padding;
+        var visibleWidth = 0f;
+        for (var column = 0; column < 7; ++column)
+            if (IsColumnVisible(column)) visibleWidth += _fractions[column];
         for (var column = 0; column < 7; ++column)
         {
-            var cellWidth = (width - padding * 2) * _fractions[column];
+            var visible = IsColumnVisible(column);
+            _headers[column].gameObject.SetActive(visible);
+            _ownCells[column].gameObject.SetActive(visible);
+            for (var row = 0; row < 10; ++row) _cells[row, column].gameObject.SetActive(visible);
+            if (!visible) continue;
+            var cellWidth = (width - padding * 2) * _fractions[column] / visibleWidth;
             Place(_headers[column].rectTransform, x, padding, cellWidth, header);
             FitText(_headers[column], 2.2f);
             Place(_ownCells[column].rectTransform, x, personalY, cellWidth, personalHeight);
@@ -113,6 +126,26 @@ internal sealed class BoardTable : MonoBehaviour
         HideHint();
     }
 
+    internal void SetPointsColumns(PointsColumns columns)
+    {
+        if (_pointsColumns == columns) return;
+        _pointsColumns = columns;
+        _secondary = null;
+        for (var i = 0; i < 10; ++i) _cells[i, _otherPointsColumn].text = _cells[i, 6].text = "";
+        UpdateOwnRow();
+        UpdateStatus();
+        SetBounds(_bounds);
+        UpdateHints();
+    }
+
+    private bool IsColumnVisible(int column) => column switch
+    {
+        4 => (_pointsColumns & PointsColumns.BeatLeader) != 0,
+        5 => (_pointsColumns & PointsColumns.ScoreSaber) != 0,
+        6 => (_pointsColumns & PointsColumns.AccSaber) != 0,
+        _ => true
+    };
+
     internal void Render(LeaderboardState state, RatingProvider provider)
     {
         if (ReferenceEquals(state, _state) && provider == _provider) return;
@@ -127,8 +160,6 @@ internal sealed class BoardTable : MonoBehaviour
         _provider = provider;
         _state = state; _page = state.Page; _secondary = null; _personal = null;
         HideHint();
-        _headers[4].text = provider == RatingProvider.BeatLeader ? "BL PP" : "SS PP";
-        _headers[5].text = provider == RatingProvider.BeatLeader ? "SS PP" : "BL PP";
         for (var i = 0; i < 10; ++i)
         {
             var row = _page != null && i < _page.Rows.Count ? _page.Rows[i] : null;
@@ -137,8 +168,8 @@ internal sealed class BoardTable : MonoBehaviour
             _cells[i, 1].color = Color.white;
             _cells[i, 2].text = row?.ModifiedScore.ToString("N0", CultureInfo.InvariantCulture) ?? "";
             _cells[i, 3].text = row == null ? "" : (row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
-            _cells[i, 4].text = row == null ? "" : row.Pp?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
-            _cells[i, 5].text = _cells[i, 6].text = "";
+            _cells[i, _primaryPointsColumn].text = row == null ? "" : row.Pp?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+            _cells[i, _otherPointsColumn].text = _cells[i, 6].text = "";
         }
         UpdateOwnRow();
         UpdateStatus();
@@ -156,8 +187,8 @@ internal sealed class BoardTable : MonoBehaviour
             var old = previous?.Rows[i];
             if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
             {
-                _cells[i, 5].text = Format(row.OtherRating);
-                SetHint(_cellHints[i, 5], HintText(i, 5));
+                _cells[i, _otherPointsColumn].text = Format(row.OtherRating);
+                SetHint(_cellHints[i, _otherPointsColumn], HintText(i, _otherPointsColumn));
             }
             if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
             {
@@ -171,13 +202,13 @@ internal sealed class BoardTable : MonoBehaviour
             var old = previous?.Rows[_ownPageRow];
             if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
             {
-                _ownCells[5].text = Format(row.OtherRating);
-                SetHint(_ownHints[5], SecondaryHint(row.OtherRating));
+                _ownCells[_otherPointsColumn].text = Format(row.OtherRating);
+                SetHint(_ownHints[_otherPointsColumn], HintText(-1, _otherPointsColumn));
             }
             if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
             {
                 _ownCells[6].text = Format(row.AccSaber);
-                SetHint(_ownHints[6], SecondaryHint(row.AccSaber));
+                SetHint(_ownHints[6], HintText(-1, 6));
             }
         }
         UpdateStatus();
@@ -216,10 +247,10 @@ internal sealed class BoardTable : MonoBehaviour
         _ownCells[1].text = "You";
         _ownCells[2].text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
         _ownCells[3].text = (score.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";
-        _ownCells[4].text = score.Points?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+        _ownCells[_primaryPointsColumn].text = score.Points?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
         if (_personal.Secondary != null)
         {
-            _ownCells[5].text = Format(_personal.Secondary.OtherRating);
+            _ownCells[_otherPointsColumn].text = Format(_personal.Secondary.OtherRating);
             _ownCells[6].text = Format(_personal.Secondary.AccSaber);
         }
         for (var i = 0; i < _page.Rows.Count; ++i)
@@ -229,7 +260,7 @@ internal sealed class BoardTable : MonoBehaviour
             _cells[i, 1].color = new Color(.55f, .9f, 1);
             if (_secondary != null)
             {
-                _ownCells[5].text = Format(_secondary.Rows[i].OtherRating);
+                _ownCells[_otherPointsColumn].text = Format(_secondary.Rows[i].OtherRating);
                 _ownCells[6].text = Format(_secondary.Rows[i].AccSaber);
             }
             break;
@@ -282,6 +313,7 @@ internal sealed class BoardTable : MonoBehaviour
 
     private string HintText(int row, int column)
     {
+        if (!IsColumnVisible(column)) return "";
         if (row == -2)
         {
             if (_page == null) return "";
@@ -308,30 +340,27 @@ internal sealed class BoardTable : MonoBehaviour
         if (row == -1)
         {
             if (_personal?.Status != PersonalStatus.Available) return "";
-            if (column == 4) return _page == null ? "" : PrimaryPointsHint(_page, _personal.Score?.Points, personal: true);
+            if (column == _primaryPointsColumn) return _page == null ? "" : PrimaryPointsHint(_page, _personal.Score?.Points, personal: true);
             var secondary = _ownPageRow >= 0 ? _secondary?.Rows[_ownPageRow] : _personal.Secondary;
-            var cell = column == 5 ? secondary?.OtherRating : secondary?.AccSaber;
+            var cell = column == _otherPointsColumn ? secondary?.OtherRating : secondary?.AccSaber;
             return cell == null ? "" : SecondaryHint(cell);
         }
         if (_page == null || row >= _page.Rows.Count) return "";
-        if (column == 4)
+        if (column == 1)
         {
             var score = _page.Rows[row];
-            var hint = PrimaryPointsHint(_page, score.Pp, personal: false);
             if (_page.Query.Provider == RatingProvider.BeatLeader && HasBeatLeaderReplay && score.BeatLeaderReplayUri != null
                 && (CanStartReplay || !HasScoreSaberReplay))
-                hint += CanStartReplay ? "\nClick to watch BL replay" : "\nClick to verify BL replay";
-            else if (CanCheckReplay(_page, score))
-                hint += _page.Query.Provider == RatingProvider.BeatLeader
-                    ? "\nClick to try this player's SS replay" : "\nClick to watch SS replay";
-            return hint;
+                return CanStartReplay ? "Click to watch BL replay" : "Click to verify BL replay";
+            return CanCheckReplay(_page, score)
+                ? (_page.Query.Provider == RatingProvider.BeatLeader
+                    ? "Click to try this player's SS replay" : "Click to watch SS replay")
+                : "";
         }
-        else
-        {
-            if (_secondary == null) return "";
-            var cell = column == 5 ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber;
-            return SecondaryHint(cell);
-        }
+        if (column == _primaryPointsColumn)
+            return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
+        if (_secondary == null) return "";
+        return SecondaryHint(column == _otherPointsColumn ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber);
     }
 
     internal void CheckReplayAt(int index)
@@ -394,6 +423,7 @@ internal sealed class BoardTable : MonoBehaviour
     private void UpdateHints()
     {
         SetHint(_statusHint, HintText(-2, 0));
+        for (var row = 0; row < 10; ++row) SetHint(_cellHints[row, 1], HintText(row, 1));
         for (var column = 4; column < 7; ++column)
         {
             SetHint(_ownHints[column], HintText(-1, column));
@@ -413,6 +443,7 @@ internal sealed class BoardTable : MonoBehaviour
     private static string Format(SecondaryCell cell) => cell.Status switch
     {
         SecondaryStatus.Loading => "…",
+        SecondaryStatus.Hidden => "",
         SecondaryStatus.Available => cell.Score!.Points!.Value.ToString("F1", CultureInfo.InvariantCulture) + "?",
         SecondaryStatus.Error => "!", SecondaryStatus.IdentityMismatch => "≠", SecondaryStatus.Unsupported => "n/a", _ => "—"
     };

@@ -22,6 +22,7 @@ public sealed class BoardView : BSMLResourceViewController
     private IPA.Logging.Logger? _logger;
     private LeaderboardQuery? _query;
     private RatingProvider _provider;
+    private PointsColumns _pointsColumns;
     private bool _visible;
     private bool _parsed;
     private CancellationTokenSource? _replayCheck;
@@ -44,6 +45,13 @@ public sealed class BoardView : BSMLResourceViewController
         if (_visible) StartLoad(false);
     }
 
+    internal void SetPointsColumns(PointsColumns columns)
+    {
+        _pointsColumns = columns;
+        _table?.SetPointsColumns(columns);
+        if (_session != null) _ = ObserveAsync(_session.SetPointsColumnsAsync(columns));
+    }
+
     protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
     {
         base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
@@ -51,6 +59,7 @@ public sealed class BoardView : BSMLResourceViewController
         {
             _table = _root.gameObject.AddComponent<BoardTable>();
             _table.Initialize(_root);
+            _table.SetPointsColumns(_pointsColumns);
             if (ReplayVerifier != null || ScoreSaberReplay != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
             _table.CanStartReplay = ReplayFlow != null;
             _table.HasBeatLeaderReplay = ReplayVerifier != null;
