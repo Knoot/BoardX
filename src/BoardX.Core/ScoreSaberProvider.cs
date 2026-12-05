@@ -37,7 +37,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             foreach (var row in page.Rows)
                 rows.Add(new ScoreRow(row.Player, row.ScoreId, row.Name, row.Rank, row.ModifiedScore, row.Accuracy,
                     status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers,
-                    hasScoreSaberReplay: row.HasScoreSaberReplay));
+                    hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails));
             return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata);
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
@@ -83,7 +83,8 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
             player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("createdAt"),
             mods == null ? null : string.Join(",", mods.Values<string>()),
-            hasScoreSaberReplay: token["hasReplay"]?.Type == JTokenType.Boolean && token.Value<bool>("hasReplay"));
+            hasScoreSaberReplay: token["hasReplay"]?.Type == JTokenType.Boolean && token.Value<bool>("hasReplay"),
+            playDetails: ScoreJson.PlayDetails(token, RatingProvider.ScoreSaber));
     }
 
 }

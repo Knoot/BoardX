@@ -86,6 +86,26 @@ public sealed class PlayerIdentityResolver
     }
 }
 
+public readonly struct ScorePlayDetails
+{
+    public int? BadCuts { get; }
+    public int? MissedNotes { get; }
+    public int? BombCuts { get; }
+    public int? WallsHit { get; }
+    public int? Pauses { get; }
+    public bool? FullCombo { get; }
+
+    internal ScorePlayDetails(int? badCuts, int? missedNotes, int? bombCuts, int? wallsHit, int? pauses, bool? fullCombo)
+    {
+        BadCuts = badCuts;
+        MissedNotes = missedNotes;
+        BombCuts = bombCuts;
+        WallsHit = wallsHit;
+        Pauses = pauses;
+        FullCombo = fullCombo;
+    }
+}
+
 public sealed class ScoreRow
 {
     public PlayerIdentity Player { get; }
@@ -99,12 +119,13 @@ public sealed class ScoreRow
     public string? Modifiers { get; }
     public Uri? BeatLeaderReplayUri { get; }
     public bool HasScoreSaberReplay { get; }
+    public ScorePlayDetails PlayDetails { get; }
     public ScoreRow(PlayerIdentity player, string scoreId, string name, int rank, long modifiedScore,
         double accuracy, double? pp, string? timeset, string? modifiers, Uri? beatLeaderReplayUri = null,
-        bool hasScoreSaberReplay = false)
+        bool hasScoreSaberReplay = false, ScorePlayDetails playDetails = default)
     { Player = player; ScoreId = scoreId; Name = name; Rank = rank; ModifiedScore = modifiedScore;
       Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; BeatLeaderReplayUri = beatLeaderReplayUri;
-      HasScoreSaberReplay = hasScoreSaberReplay; }
+      HasScoreSaberReplay = hasScoreSaberReplay; PlayDetails = playDetails; }
 }
 
 public sealed class LeaderboardPage

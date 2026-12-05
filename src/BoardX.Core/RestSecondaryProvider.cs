@@ -71,7 +71,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         {
             var row = ScoreSaberProvider.ParseScore(root);
             return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
-                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay);
+                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails);
         }
         var isAs = query.Provider == RatingProvider.AccSaberReloaded;
         if (isAs)
@@ -103,7 +103,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         else modifiers = root.Value<string>("modifiers");
         return new SecondaryScore(query, new PlayerIdentity(query.Provider.ToString(), playerId, isAs ? null : player?.Value<string>("platform")),
             scoreId, score, accuracy, points, root.Value<string>(isAs ? "timeSet" : "timeset"), modifiers,
-            OptionalId(root["blScoreId"]), OptionalId(root["ssScoreId"]), root.Value<int?>("rank"));
+            OptionalId(root["blScoreId"]), OptionalId(root["ssScoreId"]), root.Value<int?>("rank"),
+            playDetails: isAs ? default : ScoreJson.PlayDetails(root, RatingProvider.BeatLeader));
     }
 
     private static string? OptionalId(JToken? value) => value == null || value.Type == JTokenType.Null ? null : ScoreJson.Id(value);

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -28,5 +29,25 @@ internal static class ScoreJson
         if (double.IsNaN(accuracy) || double.IsInfinity(accuracy) || accuracy < 0 || accuracy > 1 || rank < 1 || score < 0)
             throw new JsonException("Invalid score metrics.");
         if (pp.HasValue && (double.IsNaN(pp.Value) || double.IsInfinity(pp.Value) || pp.Value < 0)) throw new JsonException("Invalid PP.");
+    }
+
+    internal static ScorePlayDetails PlayDetails(JToken score, RatingProvider provider)
+    {
+        var beatLeader = provider == RatingProvider.BeatLeader;
+        var fullCombo = score["fullCombo"];
+        return new ScorePlayDetails(
+            Count(score["badCuts"]),
+            Count(score["missedNotes"]),
+            beatLeader ? Count(score["bombCuts"]) : null,
+            beatLeader ? Count(score["wallsHit"]) : null,
+            beatLeader ? Count(score["pauses"]) : null,
+            fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null);
+    }
+
+    private static int? Count(JToken? value)
+    {
+        if (value?.Type != JTokenType.Integer) return null;
+        return int.TryParse(value.ToString(Formatting.None), NumberStyles.None, CultureInfo.InvariantCulture, out var count)
+            ? count : (int?)null;
     }
 }

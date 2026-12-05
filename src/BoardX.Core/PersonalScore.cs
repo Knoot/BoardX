@@ -74,7 +74,7 @@ public sealed class PersonalScoreLoader
                 if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
                     return new PersonalScoreSnapshot(page, PersonalStatus.Available, "Your result is on this page.", local,
                         new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers,
-                            rank: row.Rank, retrievedAt: page.RetrievedAt), fromPage: true);
+                            rank: row.Rank, retrievedAt: page.RetrievedAt, playDetails: row.PlayDetails), fromPage: true);
             if (refresh) _cache.Remove(query);
             var fromCache = _cache.TryGetValue(query, out var score) && _now() - score.RetrievedAt < TimeSpan.FromMinutes(2);
             if (!fromCache) score = await _provider.LoadAsync(query, token);
