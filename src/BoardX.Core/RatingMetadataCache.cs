@@ -19,7 +19,7 @@ public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, strin
 
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
     bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
-    [property: JsonIgnore] int? GlobalTotal = null);
+    [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null);
 
 internal static class RatingMetadataPolicy
 {

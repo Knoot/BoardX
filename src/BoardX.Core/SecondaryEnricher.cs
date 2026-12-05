@@ -13,7 +13,7 @@ public sealed class SecondaryEnricher
     private readonly ISecondaryScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CacheEntry> _cache = new Dictionary<SecondaryQuery, CacheEntry>();
-    private readonly Dictionary<RatingMapKey, (DateTimeOffset Time, Task<SecondaryTopPage> Page,
+    private readonly Dictionary<(RatingMapKey Map, string? Anchor), (DateTimeOffset Time, Task<SecondaryTopPage> Page,
         CancellationToken Token)> _top = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeSpan _budget;
@@ -30,7 +30,7 @@ public sealed class SecondaryEnricher
     public void ClearCache() { _cache.Clear(); _top.Clear(); }
     internal void ClearTop(MapContext map)
     {
-        foreach (var key in _top.Keys.Where(key => key.Map.Equals(map)).ToArray()) _top.Remove(key);
+        foreach (var key in _top.Keys.Where(key => key.Map.Map.Equals(map)).ToArray()) _top.Remove(key);
     }
     internal void ClearScoreSaberCache(MapContext map)
     {
@@ -44,7 +44,8 @@ public sealed class SecondaryEnricher
 
     internal async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
         CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows,
-        IReadOnlyDictionary<RatingProvider, Task<RatingMapMetadata?>>? ratings = null, RatingMapMetadata? rankedMap = null)
+        IReadOnlyDictionary<RatingProvider, Task<RatingMapMetadata?>>? ratings = null, RatingMapMetadata? rankedMap = null,
+        string? relativeAnchor = null)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
@@ -108,7 +109,7 @@ public sealed class SecondaryEnricher
                     rows[i] = first ? new SecondaryRow(snapshot.Rows[i].OtherRating, rows[i].AccSaber)
                         : new SecondaryRow(rows[i].OtherRating, snapshot.Rows[i].AccSaber);
                 changed(new EnrichmentSnapshot(page, rows));
-            }, refresh, cancellationToken, selection, rows, rankedMap: metadata);
+            }, refresh, cancellationToken, selection, rows, rankedMap: metadata, relativeAnchor: relativeAnchor);
         }
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -118,6 +119,7 @@ public sealed class SecondaryEnricher
         var dirty = false;
         IReadOnlyDictionary<string, SecondaryScore>? top = null;
         var checkedTop = false;
+        var windowKind = "top100";
         try
         {
             for (var i = 0; i < rows.Length; ++i)
@@ -140,6 +142,12 @@ public sealed class SecondaryEnricher
                             _journal?.Record(mode, "cache", "secondary:hit", provider, value: _cache.Count);
                             result = new Outcome(SecondaryStatus.Available, "Cached REST result.", cached.Score, true);
                         }
+                        else if (_provider is RestSecondaryProvider indexed && indexed.FindInBlocks(query) is { } indexedScore
+                            && _identity.Match(primary.Player, indexedScore.Player).Status == IdentityMatch.ExactMatch)
+                        {
+                            _journal?.Record(mode, "lookup", "sharedBlock:hit", provider);
+                            result = new Outcome(SecondaryStatus.Available, "Loaded from shared leaderboard block.", indexedScore, true);
+                        }
                         else if (!unavailable.TryGetValue(provider, out result!))
                         {
                             if (cached != null && _cache.Remove(query))
@@ -149,17 +157,19 @@ public sealed class SecondaryEnricher
                             if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
                             {
                                 checkedTop = true;
-                                top = await LoadTopAsync(rest, rankedMap, cancellationToken, mode);
+                                var anchor = rest.UsesSharedBlocks && page.PageNumber > 10 ? relativeAnchor ?? page.Rows[0].Player.ProfileId : null;
+                                windowKind = anchor == null ? "top100" : "relative100";
+                                top = await LoadTopAsync(rest, rankedMap, anchor, cancellationToken, mode);
                             }
                             if (top != null && top.TryGetValue(query.PlayerId, out var candidate)
                                 && _identity.Match(primary.Player, candidate.Player).Status == IdentityMatch.ExactMatch)
                             {
-                                _journal?.Record(mode, "lookup", "top100:hit", provider);
+                                _journal?.Record(mode, "lookup", windowKind + ":hit", provider);
                                 result = new Outcome(SecondaryStatus.Available, "Actual REST leaderboard result; play correspondence unknown.", candidate);
                             }
                             else
                             {
-                                if (checkedTop) _journal?.Record(mode, "lookup", "top100:miss", provider);
+                                if (checkedTop && top != null) _journal?.Record(mode, "lookup", windowKind + ":miss", provider);
                                 lookedUp = true;
                                 result = await LookupAsync(query, budget.Token);
                                 _journal?.Record(mode, "lookup", result.Score == null ? "personal:noScore" : "personal:score", provider);
@@ -191,18 +201,25 @@ public sealed class SecondaryEnricher
     }
 
     private async Task<IReadOnlyDictionary<string, SecondaryScore>?> LoadTopAsync(RestSecondaryProvider provider,
-        RatingMapMetadata metadata, CancellationToken token, BoardRunMode mode)
+        RatingMapMetadata metadata, string? anchor, CancellationToken token, BoardRunMode mode)
     {
-        var key = metadata.Key;
+        if (anchor != null && (metadata.Key.Provider == RatingProvider.ScoreSaber
+            || metadata.Key.Provider == RatingProvider.AccSaberReloaded && metadata.RelativeLeaderboardId == null))
+        {
+            _journal?.Record(mode, "lookup", "relative100:unavailable", metadata.Key.Provider);
+            return null;
+        }
+        var key = (metadata.Key, anchor);
+        var kind = anchor == null ? "top100" : "relative100";
         if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2))
         {
-            _journal?.Record(mode, "cache", "top100:miss", key.Provider, value: _top.Count);
+            _journal?.Record(mode, "cache", kind + ":miss", metadata.Key.Provider, value: _top.Count);
             if (_top.Count >= 12 && !_top.ContainsKey(key))
                 _top.Remove(_top.OrderBy(item => item.Value.Time).First().Key);
-            entry = (_now(), FetchTopAsync(provider, metadata, token), token);
+            entry = (_now(), FetchTopAsync(provider, metadata, anchor, token), token);
             _top[key] = entry;
         }
-        else _journal?.Record(mode, "cache", "top100:hit", key.Provider, value: _top.Count);
+        else _journal?.Record(mode, "cache", kind + (entry.Page.IsCompleted ? ":hit" : ":deduplicated"), metadata.Key.Provider, value: _top.Count);
         try
         {
             var page = await entry.Page;
@@ -214,9 +231,9 @@ public sealed class SecondaryEnricher
         { return null; }
     }
 
-    private async Task<SecondaryTopPage> FetchTopAsync(RestSecondaryProvider provider, RatingMapMetadata metadata, CancellationToken token)
+    private async Task<SecondaryTopPage> FetchTopAsync(RestSecondaryProvider provider, RatingMapMetadata metadata, string? anchor, CancellationToken token)
     {
-        var page = await provider.LoadTopAsync(metadata, token);
+        var page = anchor == null ? await provider.LoadTopAsync(metadata, token) : await provider.LoadRelativeAsync(metadata, anchor, token);
         token.ThrowIfCancellationRequested();
         if (page.Total is int total) _recordTotal?.Invoke(metadata.Key, total);
         return page;

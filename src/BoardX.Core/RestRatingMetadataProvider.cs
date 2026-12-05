@@ -74,7 +74,8 @@ public sealed class RestRatingMetadataProvider
         return new RatingMapMetadata(key, MapRanking.Ranked, "Ranked",
             value >= 0 && !double.IsInfinity(value) ? value : null, false, default,
             Guid.TryParse(match.Value<string>("id"), out var id) ? id.ToString() : null,
-            ReadCount(match["statistics"]?["totalScores"]));
+            ReadCount(match["statistics"]?["totalScores"]),
+            match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"));
     }
 
     private static int? ReadCount(JToken? value) => value?.Type == JTokenType.Integer

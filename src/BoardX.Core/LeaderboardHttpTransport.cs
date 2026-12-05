@@ -15,12 +15,17 @@ public sealed class LeaderboardHttpTransport : IDisposable
     private readonly Action<string>? _diagnostic;
     private readonly DiagnosticJournal? _journal;
     private readonly SemaphoreSlim _scoreGate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim[]? _providerScoreGates;
     private readonly SemaphoreSlim[] _metadataGates = { new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1) };
     private readonly object _backoffLock = new object();
     private readonly DateTimeOffset[] _retryAt = new DateTimeOffset[3];
     // The caller owns the client; one client is reused for the entire menu scope.
-    public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null, DiagnosticJournal? journal = null)
-    { _client = client; _diagnostic = diagnostic; _journal = journal; }
+    public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null, DiagnosticJournal? journal = null,
+        bool parallelProviders = false)
+    {
+        _client = client; _diagnostic = diagnostic; _journal = journal;
+        if (parallelProviders) _providerScoreGates = new[] { new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1) };
+    }
 
     public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata = false,
         string kind = "primary", int? page = null, int? pageSize = null)
@@ -32,7 +37,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
         void RecordCancellation(string phase, double queueMs, double executionMs = 0) =>
             _journal?.Record(mode, "httpCancelled", kind + ":" + phase, provider, executionMs,
                 data: new { queueMs, page, pageSize, outcome = "cancelled", reason = activity?.CancellationReason ?? "callerOrBudget" });
-        var gate = metadata ? _metadataGates[(int)provider] : _scoreGate;
+        var gate = metadata ? _metadataGates[(int)provider] : _providerScoreGates?[(int)provider] ?? _scoreGate;
         try { await gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {
@@ -55,7 +60,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.11.2");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.11.3");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
                 queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;
@@ -139,6 +144,8 @@ public sealed class LeaderboardHttpTransport : IDisposable
     public void Dispose()
     {
         _scoreGate.Dispose();
+        if (_providerScoreGates != null)
+            foreach (var gate in _providerScoreGates) gate.Dispose();
         foreach (var gate in _metadataGates) gate.Dispose();
     }
 }

@@ -19,9 +19,51 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     private readonly LeaderboardHttpTransport _transport;
     private readonly ScoreSaberRankingStatus _ssStatus;
     private readonly bool _checkScoreSaberMetadata;
+    private readonly LeaderboardBlockCache? _blocks;
     public RestSecondaryProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? ssStatus = null,
-        bool checkScoreSaberMetadata = true)
-    { _transport = transport; _ssStatus = ssStatus ?? new ScoreSaberRankingStatus(transport); _checkScoreSaberMetadata = checkScoreSaberMetadata; }
+        bool checkScoreSaberMetadata = true, LeaderboardBlockCache? blocks = null)
+    { _transport = transport; _ssStatus = ssStatus ?? new ScoreSaberRankingStatus(transport); _checkScoreSaberMetadata = checkScoreSaberMetadata;
+      _blocks = blocks; }
+
+    internal SecondaryScore? FindInBlocks(SecondaryQuery query) =>
+        query.Provider != RatingProvider.AccSaberReloaded && _blocks?.FindPlayer(query) is { } row && row.Pp.HasValue
+            ? ConvertRow(query, row) : null;
+
+    internal bool UsesSharedBlocks => _blocks != null;
+
+    internal async Task<SecondaryTopPage> LoadRelativeAsync(RatingMapMetadata metadata, string anchor, CancellationToken token)
+    {
+        var key = metadata.Key;
+        var map = key.Map;
+        var scores = new Dictionary<string, SecondaryScore>(StringComparer.Ordinal);
+        if (key.Provider == RatingProvider.BeatLeader)
+        {
+            var url = "https://api.beatleader.com/v3/scores/" + map.Hash + "/" + Uri.EscapeDataString(map.Difficulty)
+                + "/" + Uri.EscapeDataString(map.Mode) + "/general/global/around?player=" + Uri.EscapeDataString(anchor) + "&page=1&count=100";
+            var json = await _transport.GetAsync(key.Provider, url, token, kind: "relative100", page: 1, pageSize: 100);
+            var query = new LeaderboardQuery(key.Provider, map, 1, 100);
+            var page = await Task.Run(() => _transport.Parse(key.Provider, "relative100", () => BeatLeaderProvider.Parse(query, json),
+                found => found.Rows.Count, 1, 100), token);
+            if (page.Rows.Any(row => row.Player.ProfileId == anchor)) IndexRows(key, page.Rows, scores);
+            return new SecondaryTopPage(scores, page.Total, page.Rows.Count);
+        }
+        if (key.Provider != RatingProvider.AccSaberReloaded || string.IsNullOrEmpty(metadata.RelativeLeaderboardId)
+            || !long.TryParse(anchor, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            return new SecondaryTopPage(scores, null, 0);
+        var address = "https://api.accsaber.com/v1/maps/difficulties/leaderboard/" + Uri.EscapeDataString(metadata.RelativeLeaderboardId!)
+            + "/scores-around/" + Uri.EscapeDataString(anchor) + "?above=49&below=50";
+        var payload = await _transport.GetAsync(key.Provider, address, token, kind: "relative100", page: 1, pageSize: 100);
+        return await Task.Run(() => _transport.Parse(key.Provider, "relative100", () =>
+        {
+            var root = ScoreJson.Read(payload);
+            if (root["scoresAbove"] is not JArray above || root["scoresBelow"] is not JArray below
+                || above.Count + below.Count > 99) throw new JsonException("Unexpected AS relative window.");
+            if (root["playerScore"] is not JObject center || ScoreJson.Id(center["userId"]) != anchor)
+                return new SecondaryTopPage(scores, null, 0);
+            foreach (var row in above.Concat(new[] { center }).Concat(below)) AddAccSaberRow(key, row, scores);
+            return new SecondaryTopPage(scores, null, above.Count + below.Count + 1);
+        }, found => found.Received, 1, 100), token);
+    }
 
     public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, true, cancellationToken);
     internal Task<SecondaryScore?> LoadPersonalAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, false, cancellationToken);
@@ -39,17 +81,26 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         }
         ILeaderboardProvider provider = key.Provider == RatingProvider.BeatLeader
             ? new BeatLeaderProvider(_transport) : new ScoreSaberProvider(_transport, loadMetadata: false);
-        var page = await provider.LoadAsync(new LeaderboardQuery(key.Provider, key.Map, 1, 100), token).ConfigureAwait(false);
-        foreach (var row in page.Rows)
+        var queryForBlock = new LeaderboardQuery(key.Provider, key.Map, 1, LeaderboardBlockCache.BlockSize);
+        var page = _blocks == null ? await provider.LoadAsync(queryForBlock, token).ConfigureAwait(false)
+            : (await _blocks.LoadAsync(queryForBlock, provider, token)).Page;
+        IndexRows(key, page.Rows, scores);
+        return new SecondaryTopPage(scores, page.Total, page.Rows.Count);
+    }
+
+    private static void IndexRows(RatingMapKey key, IEnumerable<ScoreRow> rows, Dictionary<string, SecondaryScore> scores)
+    {
+        foreach (var row in rows)
         {
             var player = row.Player.ProfileId;
             if (!row.Pp.HasValue || scores.ContainsKey(player)) continue;
             var query = new SecondaryQuery(key.Provider, key.Map, player);
-            scores.Add(player, new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp,
-                row.Timeset, row.Modifiers, rank: row.Rank));
+            scores.Add(player, ConvertRow(query, row));
         }
-        return new SecondaryTopPage(scores, page.Total, page.Rows.Count);
     }
+
+    private static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row) =>
+        new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank);
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores)
     {
@@ -59,15 +110,17 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         if (root.Value<int?>("number") != 0 || root.Value<int?>("size") != 100 || data.Count > 100
             || !total.HasValue || total.Value < data.Count)
             throw new JsonException("Unexpected AS score pagination.");
-        foreach (var row in data)
-        {
-            if (row.Value<bool?>("active") != true || row.Value<bool?>("partial") != false) continue;
-            var player = ScoreJson.Id(row["userId"]);
-            var query = new SecondaryQuery(key.Provider, key.Map, player);
-            var score = Parse(query, row.ToString(Formatting.None));
-            if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
-        }
+        foreach (var row in data) AddAccSaberRow(key, row, scores);
         return new SecondaryTopPage(scores, total, data.Count);
+    }
+
+    private static void AddAccSaberRow(RatingMapKey key, JToken row, Dictionary<string, SecondaryScore> scores)
+    {
+        if (row.Value<bool?>("active") != true || row.Value<bool?>("partial") != false) return;
+        var player = ScoreJson.Id(row["userId"]);
+        var query = new SecondaryQuery(key.Provider, key.Map, player);
+        var score = Parse(query, row as JObject ?? throw new JsonException("Invalid AS score row."));
+        if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
     }
 
     private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken)
@@ -113,9 +166,10 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     internal static string AsDifficulty(string difficulty) => difficulty == "ExpertPlus" ? "EXPERT_PLUS" : difficulty.ToUpperInvariant();
 
-    public static SecondaryScore Parse(SecondaryQuery query, string json)
+    public static SecondaryScore Parse(SecondaryQuery query, string json) => Parse(query, ScoreJson.Read(json));
+
+    private static SecondaryScore Parse(SecondaryQuery query, JObject root)
     {
-        var root = ScoreJson.Read(json);
         if (query.Provider == RatingProvider.ScoreSaber)
         {
             var row = ScoreSaberProvider.ParseScore(root);

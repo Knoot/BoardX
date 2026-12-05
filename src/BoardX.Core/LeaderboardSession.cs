@@ -15,6 +15,7 @@ public sealed class LeaderboardSession
     private readonly PersonalScoreLoader? _personal;
     private readonly RatingMetadataCache? _metadata;
     private readonly DiagnosticJournal? _journal;
+    private readonly LeaderboardBlockCache? _blocks;
     private long _loadStarted;
     private BoardRunMode _loadMode;
     private DiagnosticJournal.Activity? _loadActivity;
@@ -46,9 +47,9 @@ public sealed class LeaderboardSession
 
     public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
         PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All, RatingMetadataCache? metadata = null,
-        DiagnosticJournal? journal = null)
+        DiagnosticJournal? journal = null, LeaderboardBlockCache? blocks = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
-      _pointsColumns = pointsColumns; _metadata = metadata; _journal = journal; }
+      _pointsColumns = pointsColumns; _metadata = metadata; _journal = journal; _blocks = blocks; }
 
     public Task SetPointsColumnsAsync(PointsColumns columns)
     {
@@ -157,8 +158,9 @@ public sealed class LeaderboardSession
         var mode = _loadMode;
         _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation,
             data: new { scope = query.Scope, columns = (int)_pointsColumns, visualPage = query.PageNumber,
-                visualSize = query.PageSize, primaryNetworkSize = query.PageSize, enrichmentNetworkSize = 100,
-                strategy = "cache-top100-personal" });
+                visualSize = query.PageSize, primaryNetworkSize = _blocks == null ? query.PageSize : LeaderboardBlockCache.BlockSize,
+                enrichmentNetworkSize = 100,
+                strategy = _blocks != null && query.PageNumber > 10 ? "cache-relative100-personal" : "cache-top100-personal" });
         var primaryPublished = false;
         try
         {
@@ -167,6 +169,10 @@ public sealed class LeaderboardSession
                 if (_cache.Remove(query))
                     _journal?.Record(mode, "cacheEvict", "primary:refresh", query.Provider);
                 _enricher?.ClearTop(query.Map);
+                _blocks?.Clear(query.Map);
+                if (_blocks != null)
+                    foreach (var key in new List<LeaderboardQuery>(_cache.Keys))
+                        if (key.Map.Equals(query.Map)) _cache.Remove(key);
                 if (_provider is PrimaryLeaderboardProvider primary)
                 {
                     if (query.Provider == RatingProvider.BeatLeader) primary.ClearBeatLeaderMetadata(query.Map);
@@ -187,11 +193,17 @@ public sealed class LeaderboardSession
             _journal?.Record(mode, "cache", retainedPage != null || fromCache ? "primary:hit" : "primary:miss", query.Provider,
                 value: _cache.Count, cycle: generation);
             if (retainedPage != null) page = retainedPage;
+            else if (!fromCache && _blocks?.TryLoadVisual(query) is { } blockPage)
+            {
+                page = blockPage;
+                fromCache = true;
+            }
             else if (!fromCache)
             {
                 Publish(new LeaderboardState(LoadStatus.Loading, "Loading " + query.ProviderName + "…"));
                 await Task.Delay(150, cts.Token);
-                if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider router)
+                if (_blocks != null) page = await _blocks.LoadVisualAsync(query, _provider, cts.Token);
+                else if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider router)
                 {
                     var progress = new Progress<LeaderboardPage>(scores =>
                     {
@@ -294,7 +306,7 @@ public sealed class LeaderboardSession
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 PersonalChanged?.Invoke(Personal);
             }, refresh, cts.Token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary },
-                _metadata == null ? null : _ratingLoads);
+                _metadata == null ? null : _ratingLoads, relativeAnchor: page.Rows.Count == 0 ? null : page.Rows[0].Player.ProfileId);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
         catch (Exception error)
@@ -341,7 +353,7 @@ public sealed class LeaderboardSession
         catch (OperationCanceledException) { }
         finally { if (_metadata != null) await _metadata.FlushAsync(); }
     }
-    public void ClearCache() { _cache.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
+    public void ClearCache() { _cache.Clear(); _blocks?.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
     public void NotifyIdentityChanged()
     {
         _personal?.ClearCache();

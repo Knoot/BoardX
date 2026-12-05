@@ -68,17 +68,18 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _journal = new DiagnosticJournal(Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "Diagnostics"),
             typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), "1.40.8", _logger.Warn);
         _modSettings = new ModSettings(settings, ApplySettings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn);
-        _transport = new LeaderboardHttpTransport(_client, journal: _journal);
+        _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true);
         var metadata = new RestRatingMetadataProvider(_transport);
         var cache = new RatingMetadataCache(metadata.LoadAsync,
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
-        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false);
+        var blocks = new LeaderboardBlockCache(_journal);
+        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks);
         _personalScores = new PersonalScoreProvider(secondary);
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, loadMetadata: false),
             enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal),
             personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal), pointsColumns: _columnSettings.Selection, metadata: cache,
-            journal: _journal);
+            journal: _journal, blocks: blocks);
     }
 
     public void Initialize()
