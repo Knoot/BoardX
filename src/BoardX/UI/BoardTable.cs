@@ -47,6 +47,9 @@ internal sealed partial class BoardTable : MonoBehaviour
     internal void Initialize(RectTransform root)
     {
         _root = root;
+        _graphics = new BoardStyle.Graphics();
+        foreach (var icon in new[] { "settings", "first", "prev", "next", "last", "refresh", "star" }) _icons.Get(icon);
+        if (root.TryGetComponent<ContentSizeFitter>(out var fitter)) fitter.enabled = false;
         _root.anchorMin = _root.anchorMax = _root.pivot = new Vector2(.5f, .5f);
         _root.anchoredPosition = Vector2.zero;
         _root.gameObject.AddComponent<RectMask2D>();
@@ -103,8 +106,10 @@ internal sealed partial class BoardTable : MonoBehaviour
         var availableWidth = size.x > 10 ? size.x : BoardStyle.DefaultWidth;
         var availableHeight = size.y > 10 ? size.y : BoardStyle.PreviousHeight;
         var width = Mathf.Clamp(availableWidth, BoardStyle.MinLayoutWidth, BoardStyle.MaxWidth);
-        var height = BoardStyle.MaxHeight;
-        var scale = Mathf.Min(1f, Mathf.Min(availableWidth / width, availableHeight / height));
+        // Use the native top edge and keep the prior footer clear of the separate song statistics.
+        var usableHeight = (availableHeight + Mathf.Min(availableHeight, BoardStyle.PreviousHeight)) * .5f;
+        var height = Mathf.Max(BoardStyle.PreviousHeight, usableHeight);
+        var scale = Mathf.Min(1f, Mathf.Min(availableWidth / width, usableHeight / height));
         _root.localScale = Vector3.one * scale;
         var physicalHeight = height * scale;
         // Grow toward the former title area when the native table has room, preserving the previous footer edge.
@@ -168,7 +173,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             var value = metadata?.Difficulty;
             _ratingLabels[i].text = map == null ? "" : name + " · " + (metadata?.Status ?? "Unknown")
                 + (value.HasValue ? " " + value.Value.ToString("F2", CultureInfo.InvariantCulture)
-                    + (provider == RatingProvider.AccSaberReloaded ? " C" : "") : "");
+                    : "");
             if (i < _stars.Length) _stars[i].gameObject.SetActive(map != null && value.HasValue);
             SetHint(_ratingHints[i], map == null ? "" : provider + " · "
                 + (provider == RatingProvider.AccSaberReloaded ? "Complexity" : "Stars")

@@ -71,8 +71,18 @@ public sealed class BoardView : BSMLResourceViewController
         base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
         if (!_parsed)
         {
+            _root.gameObject.SetActive(true);
             _table = _root.gameObject.AddComponent<BoardTable>();
-            _table.Initialize(_root);
+            try { _table.Initialize(_root); }
+            catch (Exception error)
+            {
+                _logger?.Warn("BoardX UI initialization failed: " + error.GetType().Name + " · " + error.Message);
+                _root.gameObject.SetActive(false);
+                Destroy(_table);
+                _table = null;
+                foreach (Transform child in _root) Destroy(child.gameObject);
+                return;
+            }
             _table.OpenSettings = OpenSettings;
             _table.Refresh = Refresh;
             _table.PageAction = PageAction;

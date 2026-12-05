@@ -11,13 +11,15 @@ namespace BoardX.UI;
 internal sealed partial class BoardTable
 {
     private readonly BoardIcons _icons = new();
+    private BoardStyle.Graphics _graphics = null!;
     private readonly Image[] _rowSurfaces = new Image[10];
     private readonly Image[] _ratingSurfaces = new Image[3];
-    private readonly Image[] _stars = new Image[2];
+    private readonly Image[] _stars = new Image[3];
     private readonly Button[] _scopeButtons = new Button[3];
     private readonly Button[] _navigationButtons = new Button[5];
     private readonly List<HMUI.HoverHint> _controlHints = new(6);
     private Image _headerSurface = null!;
+    private Image _backgroundSurface = null!;
     private Image _columnsSurface = null!;
     private Image _ownSurface = null!;
     private Image _footerSurface = null!;
@@ -38,17 +40,18 @@ internal sealed partial class BoardTable
         if (existing != null)
         {
             _rounded = existing.sprite;
-            existing.color = BoardStyle.Background;
             existing.raycastTarget = false;
+            existing.enabled = false;
         }
-        _headerSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
-        _columnsSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
-        _ownSurface = BoardStyle.Panel(root, _rounded, BoardStyle.You);
-        _footerSurface = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+        _backgroundSurface = _graphics.Panel(root, _rounded, BoardStyle.Background);
+        _headerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        _columnsSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        _ownSurface = _graphics.Panel(root, _rounded, BoardStyle.You);
+        _footerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         for (var i = 0; i < _rowSurfaces.Length; i++)
-            _rowSurfaces[i] = BoardStyle.Panel(root, null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
+            _rowSurfaces[i] = _graphics.Panel(root, null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
         for (var i = 0; i < _ratingSurfaces.Length; i++)
-            _ratingSurfaces[i] = BoardStyle.Panel(root, _rounded, BoardStyle.Surface);
+            _ratingSurfaces[i] = _graphics.Panel(root, _rounded, BoardStyle.Surface);
 
         _title = CreateText(root, "BoardX");
         _title.fontStyle = FontStyles.Bold;
@@ -76,7 +79,7 @@ internal sealed partial class BoardTable
         }
         for (var i = 0; i < _stars.Length; i++)
         {
-            var icon = _stars[i] = BoardStyle.Panel(root, null, BoardStyle.Accent);
+            var icon = _stars[i] = _graphics.Panel(root, null, BoardStyle.Accent);
             icon.sprite = _icons.Get("star");
             icon.preserveAspect = true;
             icon.gameObject.SetActive(false);
@@ -85,7 +88,7 @@ internal sealed partial class BoardTable
 
     private Button CreateControl(string label, string? iconName, Action clicked)
     {
-        var surface = BoardStyle.Panel(_root, _rounded, BoardStyle.Surface, input: true);
+        var surface = _graphics.Panel(_root, _rounded, BoardStyle.Surface, input: true);
         surface.gameObject.name = "BoardX " + label;
         var button = surface.gameObject.AddComponent<Button>();
         button.targetGraphic = surface;
@@ -93,7 +96,7 @@ internal sealed partial class BoardTable
         button.onClick.AddListener(() => clicked());
         if (iconName != null)
         {
-            var icon = BoardStyle.Panel(surface.rectTransform, null, BoardStyle.Text);
+            var icon = _graphics.Panel(surface.rectTransform, null, BoardStyle.Text);
             icon.sprite = _icons.Get(iconName);
             icon.preserveAspect = true;
             icon.rectTransform.anchorMin = new Vector2(.27f, .22f);
@@ -146,6 +149,7 @@ internal sealed partial class BoardTable
         var gap = BoardStyle.Gap;
         var surfaceWidth = width - 2 * pad;
         var controlWidth = BoardStyle.ControlWidth;
+        Place(_backgroundSurface.rectTransform, 0, 0, width, footerY + BoardStyle.FooterHeight + pad);
         Place(_headerSurface.rectTransform, pad, pad, surfaceWidth, BoardStyle.HeaderHeight);
         Place(_title.rectTransform, pad * 2, pad, surfaceWidth - 3 * controlWidth, BoardStyle.HeaderHeight);
         FitText(_title, BoardStyle.BodyFont);

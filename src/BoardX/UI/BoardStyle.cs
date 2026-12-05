@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using BeatSaberMarkupLanguage;
 using HMUI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,8 +19,8 @@ internal static class BoardStyle
     internal static readonly Color32 You = new(35, 71, 80, 255);
     internal const float Padding = 1f;
     internal const float Gap = .35f;
-    internal const float HeaderHeight = 3.8f;
-    internal const float InformationHeight = 8.6f;
+    internal const float HeaderHeight = 3.5f;
+    internal const float InformationHeight = 7.8f;
     internal const float ColumnHeaderHeight = 2.8f;
     internal const float YouHeight = 3f;
     internal const float NavigationHeight = 3.3f;
@@ -29,21 +30,37 @@ internal static class BoardStyle
     internal const float MaxWidth = 90f;
     internal const float DefaultWidth = 80f;
     internal const float PreviousHeight = 46f;
-    internal const float MaxHeight = 53f;
     internal const float MinLayoutWidth = 56f;
     internal const float BodyFont = 2.25f;
     internal const float LabelFont = 2.05f;
 
-    internal static Image Panel(RectTransform parent, Sprite? rounded, Color color, bool input = false)
+    internal sealed class Graphics
     {
-        var image = new GameObject("BoardX panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(ImageView))
-            .GetComponent<ImageView>();
-        image.rectTransform.SetParent(parent, false);
-        image.sprite = rounded;
-        image.type = rounded == null ? Image.Type.Simple : Image.Type.Sliced;
-        image.color = color;
-        image.raycastTarget = input;
-        return image;
+        private readonly Material _material = Utilities.ImageResources.NoGlowMat;
+        private readonly Sprite _whitePixel = Utilities.ImageResources.WhitePixel;
+
+        internal Graphics()
+        {
+            if (_material == null || _whitePixel == null)
+                throw new InvalidOperationException("BSML UI material or white sprite is unavailable.");
+        }
+
+        internal ImageView Panel(RectTransform parent, Sprite? rounded, Color color, bool input = false)
+        {
+            var sliced = rounded != null && rounded.border.sqrMagnitude > 0;
+            var image = new GameObject("BoardX panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(ImageView))
+                { layer = 5 }.GetComponent<ImageView>();
+            image.rectTransform.SetParent(parent, false);
+            image.material = _material;
+            image.sprite = rounded ?? _whitePixel;
+            image.type = sliced ? Image.Type.Sliced : Image.Type.Simple;
+            image.gradient = false;
+            image.color0 = Color.white;
+            image.color1 = Color.white;
+            image.color = color;
+            image.raycastTarget = input;
+            return image;
+        }
     }
 }
 
