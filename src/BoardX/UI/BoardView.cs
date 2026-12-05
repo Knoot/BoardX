@@ -17,7 +17,6 @@ public sealed class BoardView : BSMLResourceViewController
     [UIComponent("board-root")] private RectTransform _root = null!;
     private BoardTable? _table;
     private LeaderboardTableView? _nativeTable;
-    private GameObject? _hiddenNativeHeader;
     private LeaderboardSession? _session;
     private IPA.Logging.Logger? _logger;
     private LeaderboardQuery? _query;
@@ -80,7 +79,6 @@ public sealed class BoardView : BSMLResourceViewController
         UpdateBounds();
         _visible = true;
         VisibilityChanged?.Invoke(true);
-        HideNativeHeader();
         StartLoad(false);
     }
 
@@ -91,39 +89,13 @@ public sealed class BoardView : BSMLResourceViewController
         UpdateBounds();
         _visible = true;
         VisibilityChanged?.Invoke(true);
-        HideNativeHeader();
         StartLoad(false);
     }
 
     private void OnTransformParentChanged()
     {
-        RestoreNativeHeader();
         _nativeTable = null;
         UpdateBounds();
-        HideNativeHeader();
-    }
-
-    private void HideNativeHeader()
-    {
-        // LeaderboardCore can activate BoardView before parenting it to the native controller.
-        if (!_visible || !isActiveAndEnabled || _hiddenNativeHeader != null) return;
-        var parent = transform.parent;
-        if (parent == null || parent.GetComponent<PlatformLeaderboardViewController>() == null) return;
-        var header = parent.Find("HeaderPanel");
-        if (header == null || header.Find("Text") == null || header.Find("BG") == null || !header.gameObject.activeSelf) return;
-
-        _hiddenNativeHeader = header.gameObject;
-        _hiddenNativeHeader.SetActive(false);
-        _logger?.Debug("BoardX hid native Highscores header");
-    }
-
-    private void RestoreNativeHeader()
-    {
-        var header = _hiddenNativeHeader;
-        _hiddenNativeHeader = null;
-        if (header == null) return;
-        header.SetActive(true);
-        _logger?.Debug("BoardX restored native Highscores header");
     }
     private void UpdateBounds()
     {
@@ -145,7 +117,6 @@ public sealed class BoardView : BSMLResourceViewController
     {
         var wasVisible = _visible;
         _visible = false;
-        RestoreNativeHeader();
         CancelReplayCheck();
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
