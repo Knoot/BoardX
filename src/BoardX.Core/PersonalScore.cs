@@ -50,9 +50,11 @@ public sealed class PersonalScoreLoader
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, SecondaryScore> _cache = new Dictionary<SecondaryQuery, SecondaryScore>();
     private readonly Func<DateTimeOffset> _now;
+    private readonly DiagnosticJournal? _journal;
     public int CacheCount => _cache.Count;
-    public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null)
-    { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); }
+    public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null,
+        DiagnosticJournal? journal = null)
+    { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _journal = journal; }
     public void ClearCache() => _cache.Clear();
     internal void ClearScoreSaberCache(MapContext map)
     {
@@ -63,6 +65,7 @@ public sealed class PersonalScoreLoader
     public async Task<PersonalScoreSnapshot> LoadAsync(LeaderboardPage page, bool refresh, CancellationToken token)
     {
         PlayerIdentity? local = null;
+        var mode = _journal?.OperationMode ?? BoardRunMode.Off;
         try
         {
             local = await _local.GetAsync(token);
@@ -72,11 +75,15 @@ public sealed class PersonalScoreLoader
             var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
             foreach (var row in page.Rows)
                 if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
+                {
+                    _journal?.Record(mode, "cache", "personal:primaryPage", query.Provider, value: _cache.Count);
                     return new PersonalScoreSnapshot(page, PersonalStatus.Available, "Your result is on this page.", local,
                         new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers,
                             rank: row.Rank, retrievedAt: page.RetrievedAt, playDetails: row.PlayDetails), fromPage: true);
+                }
             if (refresh) _cache.Remove(query);
             var fromCache = _cache.TryGetValue(query, out var score) && _now() - score.RetrievedAt < TimeSpan.FromMinutes(2);
+            _journal?.Record(mode, "cache", fromCache ? "personal:hit" : "personal:miss", query.Provider, value: _cache.Count);
             if (!fromCache) score = await _provider.LoadAsync(query, token);
             token.ThrowIfCancellationRequested();
             if (score == null) return new PersonalScoreSnapshot(page, PersonalStatus.NotFound,

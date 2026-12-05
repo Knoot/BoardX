@@ -39,23 +39,25 @@ public sealed class RatingMetadataCache
     private readonly Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> _load;
     private readonly Func<DateTimeOffset> _now;
     private readonly string? _path;
-    private readonly Task<RatingMapMetadata[]> _disk;
+    private Task<RatingMapMetadata[]>? _disk;
+    private readonly DiagnosticJournal? _journal;
     private Task _save = Task.CompletedTask;
     private bool _restored;
 
     public RatingMetadataCache(Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> load,
-        string? path = null, Func<DateTimeOffset>? now = null)
+        string? path = null, Func<DateTimeOffset>? now = null, DiagnosticJournal? journal = null)
     {
         _load = load;
         _path = path;
         _now = now ?? (() => DateTimeOffset.UtcNow);
-        _disk = path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(path));
+        _journal = journal;
     }
 
     public async Task<RatingMapMetadata?> ResolveAsync(RatingMapKey key, bool refresh,
         Action<RatingMapMetadata> display, CancellationToken token)
     {
-        var saved = await _disk;
+        var mode = _journal?.OperationMode ?? BoardRunMode.Off;
+        var saved = await (_disk ??= _path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(_path)));
         token.ThrowIfCancellationRequested();
         if (!_restored)
         {
@@ -65,8 +67,14 @@ public sealed class RatingMetadataCache
         if (_entries.TryGetValue(key, out var cached))
         {
             display(cached);
-            if (!refresh && IsFresh(cached)) return cached;
+            if (!refresh && IsFresh(cached))
+            {
+                _journal?.Record(mode, "cache", "metadata:hit", key.Provider, value: _entries.Count);
+                return cached;
+            }
         }
+        _journal?.Record(mode, "cache", refresh ? "metadata:refresh" : cached == null ? "metadata:miss" : "metadata:stale",
+            key.Provider, value: _entries.Count);
         if (!_pending.TryGetValue(key, out var task))
         {
             task = LoadAsync(key, token);
@@ -115,6 +123,7 @@ public sealed class RatingMetadataCache
             if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))
                 _entries.Remove(_entries.Values.OrderBy(entry => entry.ConfirmedAt).First().Key);
             _entries[key] = result;
+            _journal?.Record(_journal.OperationMode, "cacheSize", "metadata", key.Provider, value: _entries.Count);
             if (_path != null) _save = SaveAfterAsync(_save, _path, _entries.Values.ToArray());
             return result;
         }

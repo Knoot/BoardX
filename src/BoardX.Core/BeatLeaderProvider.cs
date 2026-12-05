@@ -50,8 +50,9 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
             + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/global/page?player=&page="
             + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
-        var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
-        var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
+        var kind = query.PageSize == 100 ? "top100" : "primary";
+        var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind).ConfigureAwait(false);
+        var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json)), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;
         cancellationToken.ThrowIfCancellationRequested();
         var map = query.Map;

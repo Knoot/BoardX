@@ -27,8 +27,9 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             + "&limit=" + query.PageSize.ToString(CultureInfo.InvariantCulture) + "&sort=score&sortDirection=desc";
         try
         {
-            var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
-            var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
+            var kind = query.PageSize == 100 ? "top100" : "primary";
+            var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind).ConfigureAwait(false);
+            var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json)), cancellationToken).ConfigureAwait(false);
             if (!_loadMetadata) return page;
             ScoreSaberMapMetadata? metadata;
             try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }

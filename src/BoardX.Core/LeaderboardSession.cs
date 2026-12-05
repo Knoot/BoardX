@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -13,6 +14,9 @@ public sealed class LeaderboardSession
     private readonly SecondaryEnricher? _enricher;
     private readonly PersonalScoreLoader? _personal;
     private readonly RatingMetadataCache? _metadata;
+    private readonly DiagnosticJournal? _journal;
+    private long _loadStarted;
+    private BoardRunMode _loadMode;
     private readonly Dictionary<RatingProvider, Task<RatingMapMetadata?>> _ratingLoads = new();
     private readonly Dictionary<RatingProvider, RatingMapMetadata> _ratings = new();
     private CancellationTokenSource? _ratingCancellation;
@@ -39,9 +43,10 @@ public sealed class LeaderboardSession
     public IReadOnlyDictionary<RatingProvider, RatingMapMetadata> Ratings => _ratings;
 
     public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
-        PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All, RatingMetadataCache? metadata = null)
+        PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All, RatingMetadataCache? metadata = null,
+        DiagnosticJournal? journal = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
-      _pointsColumns = pointsColumns; _metadata = metadata; }
+      _pointsColumns = pointsColumns; _metadata = metadata; _journal = journal; }
 
     public Task SetPointsColumnsAsync(PointsColumns columns)
     {
@@ -63,7 +68,7 @@ public sealed class LeaderboardSession
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
         EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)
     {
-        CancelLoad();
+        CancelLoad(_current != null && query != null && !_current.Map.Equals(query.Map) ? "mapChanged" : "selectionChanged");
         _visible = true;
         _current = query;
         Enrichment = null;
@@ -74,9 +79,12 @@ public sealed class LeaderboardSession
             Publish(new LeaderboardState(LoadStatus.Unsupported, "Select a published custom map (WIP and official maps are not supported in this slice)."));
             return Task.CompletedTask;
         }
-        if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh);
         var generation = _generation;
         var cts = _cancellation = new CancellationTokenSource();
+        _loadStarted = Stopwatch.GetTimestamp();
+        _loadMode = _journal?.Mode ?? BoardRunMode.Off;
+        using var activity = _journal?.EnterCycle(generation, _loadMode);
+        if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh);
         _load = LoadAsync(query, generation, cts, refresh, retainedPage, retainedEnrichment, retainedPersonal);
         _pending.Add(_load);
         _ = ForgetAsync(_load);
@@ -124,12 +132,19 @@ public sealed class LeaderboardSession
     {
         try { await task; }
         catch { /* The caller observes failures; this continuation only tracks/drains lifetime. */ }
-        finally { _pending.Remove(task); }
+        finally
+        {
+            _pending.Remove(task);
+            if (_pending.Count == 0) _journal?.Flush();
+        }
     }
 
     private async Task LoadAsync(LeaderboardQuery query, int generation, CancellationTokenSource cts, bool refresh,
         LeaderboardPage? retainedPage, EnrichmentSnapshot? retainedEnrichment, PersonalScoreSnapshot? retainedPersonal)
     {
+        var started = _loadStarted;
+        var mode = _loadMode;
+        _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation);
         var primaryPublished = false;
         try
         {
@@ -152,6 +167,8 @@ public sealed class LeaderboardSession
                 }
             }
             var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
+            _journal?.Record(mode, "cache", retainedPage != null || fromCache ? "primary:hit" : "primary:miss", query.Provider,
+                value: _cache.Count, cycle: generation);
             if (retainedPage != null) page = retainedPage;
             else if (!fromCache)
             {
@@ -182,6 +199,7 @@ public sealed class LeaderboardSession
                 _metadata?.RecordGlobalTotal(RatingMapKey.For(query.Provider, page.Map), page.Total);
             primaryPublished = true;
             if (retainedPage == null) Publish(PageState(page, fromCache));
+            _journal?.Record(mode, "ready", "primary", query.Provider, DiagnosticJournal.Milliseconds(started), page.Rows.Count, cycle: generation);
             var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts, retainedPersonal);
             var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
                 {
@@ -189,12 +207,23 @@ public sealed class LeaderboardSession
                     { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
                 }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows, _metadata == null ? null : _ratingLoads);
             await Task.WhenAll(personalTask, enrichmentTask);
+            if (!cts.IsCancellationRequested)
+            {
+                _journal?.Record(mode, "ready", "secondaryAndPersonal", query.Provider, DiagnosticJournal.Milliseconds(started),
+                    Enrichment?.Rows.Count ?? 0, cycle: generation);
+                _journal?.Record(mode, "cycle", "completed", query.Provider, DiagnosticJournal.Milliseconds(started), cycle: generation);
+                _journal?.Record(mode, "cacheSize", "primary", value: _cache.Count, cycle: generation);
+                _journal?.Record(mode, "cacheSize", "secondary", value: _enricher?.CacheCount ?? 0, cycle: generation);
+                _journal?.Record(mode, "cacheSize", "top100", value: _enricher?.TopCount ?? 0, cycle: generation);
+                _journal?.Record(mode, "cacheSize", "personal", value: _personal?.CacheCount ?? 0, cycle: generation);
+            }
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (_visible && generation == _generation && !cts.IsCancellationRequested)
             {
+                _journal?.Record(mode, "cycle", "failed", query.Provider, DiagnosticJournal.Milliseconds(started), cycle: generation);
                 RequestFailed?.Invoke(query, ex);
                 if (!primaryPublished)
                     Publish(new LeaderboardState(ex is ProviderException error && error.Unsupported ? LoadStatus.Unsupported : LoadStatus.Error, ex is ProviderException ? ex.Message : query.ProviderName + " data unavailable. Use Refresh to retry."));
@@ -209,6 +238,7 @@ public sealed class LeaderboardSession
         {
             if (ReferenceEquals(_cancellation, cts)) _cancellation = null;
             cts.Dispose();
+            _journal?.Flush();
         }
     }
 
@@ -264,15 +294,18 @@ public sealed class LeaderboardSession
 
     private void Publish(LeaderboardState state) { State = state; Changed?.Invoke(state); }
 
-    public void Hide()
+    public void Hide(string reason = "hidden")
     {
-        CancelLoad();
+        CancelLoad(reason);
         CancelRatings();
     }
 
-    private void CancelLoad()
+    private void CancelLoad(string reason)
     {
         _visible = false;
+        if (_cancellation is { IsCancellationRequested: false } && _current != null)
+            _journal?.Record(_loadMode, "cycleCancelled", reason, _current.Provider,
+                DiagnosticJournal.Milliseconds(_loadStarted), cycle: _generation);
         ++_generation;
         _cancellation?.Cancel();
         _cancellation = null;

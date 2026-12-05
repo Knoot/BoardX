@@ -34,22 +34,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         {
             if (metadata.LeaderboardId == null) return new SecondaryTopPage(scores, null);
             var json = await _transport.GetAsync(key.Provider, "https://api.accsaber.com/v1/maps/difficulties/"
-                + metadata.LeaderboardId + "/scores?page=0&size=100&sort=score,desc", token).ConfigureAwait(false);
-            var root = ScoreJson.Read(json);
-            var data = root["content"] as JArray ?? throw new JsonException("Missing AS score page.");
-            var total = root.Value<int?>("totalElements");
-            if (root.Value<int?>("number") != 0 || root.Value<int?>("size") != 100 || data.Count > 100
-                || !total.HasValue || total.Value < data.Count)
-                throw new JsonException("Unexpected AS score pagination.");
-            foreach (var row in data)
-            {
-                if (row.Value<bool?>("active") != true || row.Value<bool?>("partial") != false) continue;
-                var player = ScoreJson.Id(row["userId"]);
-                var query = new SecondaryQuery(key.Provider, key.Map, player);
-                var score = Parse(query, row.ToString(Formatting.None));
-                if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
-            }
-            return new SecondaryTopPage(scores, total);
+                + metadata.LeaderboardId + "/scores?page=0&size=100&sort=score,desc", token, kind: "top100").ConfigureAwait(false);
+            return _transport.Parse(key.Provider, "top100", () => ParseAccSaberTop(key, json, scores));
         }
         ILeaderboardProvider provider = key.Provider == RatingProvider.BeatLeader
             ? new BeatLeaderProvider(_transport) : new ScoreSaberProvider(_transport, loadMetadata: false);
@@ -65,6 +51,25 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         return new SecondaryTopPage(scores, page.Total);
     }
 
+    private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores)
+    {
+        var root = ScoreJson.Read(json);
+        var data = root["content"] as JArray ?? throw new JsonException("Missing AS score page.");
+        var total = root.Value<int?>("totalElements");
+        if (root.Value<int?>("number") != 0 || root.Value<int?>("size") != 100 || data.Count > 100
+            || !total.HasValue || total.Value < data.Count)
+            throw new JsonException("Unexpected AS score pagination.");
+        foreach (var row in data)
+        {
+            if (row.Value<bool?>("active") != true || row.Value<bool?>("partial") != false) continue;
+            var player = ScoreJson.Id(row["userId"]);
+            var query = new SecondaryQuery(key.Provider, key.Map, player);
+            var score = Parse(query, row.ToString(Formatting.None));
+            if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
+        }
+        return new SecondaryTopPage(scores, total);
+    }
+
     private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken)
     {
         var url = BuildUrl(query);
@@ -78,8 +83,9 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
                 if (requirePoints && ranking == RankingStatus.Unranked) throw new ProviderException("ScoreSaber: unranked map; PP is not applicable.", unsupported: true, unranked: true);
                 if (requirePoints && ranking != RankingStatus.Ranked) throw new ProviderException("ScoreSaber ranking status is unknown; PP is unavailable.");
             }
-            var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
-            var score = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
+            var kind = requirePoints ? "personalFallback" : "primaryPersonal";
+            var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind).ConfigureAwait(false);
+            var score = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json)), cancellationToken).ConfigureAwait(false);
             return _checkScoreSaberMetadata && query.Provider == RatingProvider.ScoreSaber && ranking != RankingStatus.Ranked
                 ? score.WithPoints(null) : score;
         }

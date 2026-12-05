@@ -19,11 +19,14 @@ public sealed class SecondaryEnricher
     private readonly TimeSpan _budget;
     private readonly Action<SecondaryQuery, SecondaryCell>? _diagnostic;
     private readonly Action<RatingMapKey, int>? _recordTotal;
+    private readonly DiagnosticJournal? _journal;
     public int CacheCount => _cache.Count;
+    internal int TopCount => _top.Count;
     public SecondaryEnricher(ISecondaryScoreProvider provider, Func<DateTimeOffset>? now = null, TimeSpan? budget = null,
-        Action<SecondaryQuery, SecondaryCell>? diagnostic = null, Action<RatingMapKey, int>? recordTotal = null)
+        Action<SecondaryQuery, SecondaryCell>? diagnostic = null, Action<RatingMapKey, int>? recordTotal = null,
+        DiagnosticJournal? journal = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _budget = budget ?? TimeSpan.FromSeconds(30);
-      _diagnostic = diagnostic; _recordTotal = recordTotal; }
+      _diagnostic = diagnostic; _recordTotal = recordTotal; _journal = journal; }
     public void ClearCache() { _cache.Clear(); _top.Clear(); }
     internal void ClearTop(MapContext map)
     {
@@ -47,6 +50,7 @@ public sealed class SecondaryEnricher
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
         var otherEnabled = (columns & (other == RatingProvider.ScoreSaber ? PointsColumns.ScoreSaber : PointsColumns.BeatLeader)) != 0;
         var asEnabled = (columns & PointsColumns.AccSaber) != 0;
+        var mode = _journal?.OperationMode ?? BoardRunMode.Off;
         cancellationToken.ThrowIfCancellationRequested();
         if (!otherEnabled && !asEnabled) return;
         var rows = new SecondaryRow[page.Rows.Count];
@@ -73,6 +77,8 @@ public sealed class SecondaryEnricher
             cancellationToken.ThrowIfCancellationRequested();
             if (metadata?.Ranking != MapRanking.Ranked)
             {
+                if (metadata?.Ranking is MapRanking.Unranked or MapRanking.Unavailable)
+                    _journal?.Record(mode, "rankExcluded", metadata.Ranking.ToString(), provider, count: rows.Length);
                 var cell = metadata?.Ranking switch
                 {
                     MapRanking.Unranked => new SecondaryCell(provider, SecondaryStatus.Unranked, "This map does not award PP/AP."),
@@ -123,22 +129,31 @@ public sealed class SecondaryEnricher
                     {
                         if (refresh) _cache.Remove(query);
                         if (_cache.TryGetValue(query, out var cached) && _now() - cached.CachedAt < TimeSpan.FromMinutes(2))
+                        {
+                            _journal?.Record(mode, "cache", "secondary:hit", provider, value: _cache.Count);
                             result = new Outcome(SecondaryStatus.Available, "Cached REST result.", cached.Score, true);
+                        }
                         else if (!unavailable.TryGetValue(provider, out result!))
                         {
+                            _journal?.Record(mode, "cache", "secondary:miss", provider, value: _cache.Count);
                             if (dirty) { changed(new EnrichmentSnapshot(page, rows)); dirty = false; }
                             if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
                             {
                                 checkedTop = true;
-                                top = await LoadTopAsync(rest, rankedMap, cancellationToken);
+                                top = await LoadTopAsync(rest, rankedMap, cancellationToken, mode);
                             }
                             if (top != null && top.TryGetValue(query.PlayerId, out var candidate)
                                 && _identity.Match(primary.Player, candidate.Player).Status == IdentityMatch.ExactMatch)
+                            {
+                                _journal?.Record(mode, "lookup", "top100:hit", provider);
                                 result = new Outcome(SecondaryStatus.Available, "Actual REST leaderboard result; play correspondence unknown.", candidate);
+                            }
                             else
                             {
+                                if (checkedTop) _journal?.Record(mode, "lookup", "top100:miss", provider);
                                 lookedUp = true;
                                 result = await LookupAsync(query, budget.Token);
+                                _journal?.Record(mode, "lookup", result.Score == null ? "personal:noScore" : "personal:score", provider);
                             }
                             budget.Token.ThrowIfCancellationRequested();
                             if (result.Score != null)
@@ -166,16 +181,18 @@ public sealed class SecondaryEnricher
     }
 
     private async Task<IReadOnlyDictionary<string, SecondaryScore>?> LoadTopAsync(RestSecondaryProvider provider,
-        RatingMapMetadata metadata, CancellationToken token)
+        RatingMapMetadata metadata, CancellationToken token, BoardRunMode mode)
     {
         var key = metadata.Key;
         if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2))
         {
+            _journal?.Record(mode, "cache", "top100:miss", key.Provider, value: _top.Count);
             if (_top.Count >= 12 && !_top.ContainsKey(key))
                 _top.Remove(_top.OrderBy(item => item.Value.Time).First().Key);
             entry = (_now(), FetchTopAsync(provider, metadata, token), token);
             _top[key] = entry;
         }
+        else _journal?.Record(mode, "cache", "top100:hit", key.Provider, value: _top.Count);
         try
         {
             var page = await entry.Page;
