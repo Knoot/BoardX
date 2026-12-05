@@ -80,6 +80,7 @@ public sealed class LeaderboardSession
         var reason = query == null ? "selectionCleared" : refresh ? "refresh"
             : _current == null ? "selectionChanged" : !_current.Map.Equals(query.Map) ? "mapChanged"
             : _current.Provider != query.Provider ? "primaryChanged"
+            : !_current.SameSelection(query) ? "scopeChanged"
             : _current.PageNumber != query.PageNumber ? "pageChanged" : "columnsChanged";
         if (reason != "pageChanged" && reason != "columnsChanged") CancelPersonal(reason);
         CancelLoad(reason);
@@ -168,7 +169,8 @@ public sealed class LeaderboardSession
             data: new { scope = query.Scope, columns = (int)_pointsColumns, visualPage = query.PageNumber,
                 visualSize = query.PageSize, primaryNetworkSize = _blocks == null ? query.PageSize : LeaderboardBlockCache.BlockSize,
                 enrichmentNetworkSize = 100,
-                strategy = _blocks != null && query.PageNumber > 10 ? "cache-percentile-relative100-personal" : "cache-top100-personal" });
+                strategy = query.Selection != LeaderboardScope.Global ? "cache-personal"
+                    : _blocks != null && query.PageNumber > 10 ? "cache-percentile-relative100-personal" : "cache-top100-personal" });
         var primaryPublished = false;
         try
         {
@@ -352,7 +354,7 @@ public sealed class LeaderboardSession
 
     private static LeaderboardState PageState(LeaderboardPage page, bool cached, bool mapMetadataPending = false) =>
         new LeaderboardState(page.Rows.Count == 0 ? LoadStatus.Empty : LoadStatus.Ready,
-            page.Rows.Count == 0 ? "No scores returned for this map/context." : page.Provider + " · Global · " + page.Context + " · Page " + page.PageNumber + "/" + page.TotalPages + (cached ? " · cached" : ""), page, cached, mapMetadataPending);
+            page.Rows.Count == 0 ? "No scores returned for this map/context." : page.Provider + " · " + page.Query.Selection + " · " + page.Context + " · Page " + page.PageNumber + "/" + page.TotalPages + (cached ? " · cached" : ""), page, cached, mapMetadataPending);
 
     private void Publish(LeaderboardState state) { State = state; Changed?.Invoke(state); }
 
@@ -361,6 +363,14 @@ public sealed class LeaderboardSession
         CancelLoad(reason);
         CancelRatings(reason: reason);
         CancelPersonal(reason);
+    }
+
+    public void SuspendSelection(MapContext map)
+    {
+        CancelLoad("scopeChanged");
+        CancelPersonal("scopeChanged");
+        if (!map.Equals(_ratingMap)) CancelRatings(reason: "mapChanged");
+        Publish(new LeaderboardState(LoadStatus.Loading, "Resolving leaderboard scope…"));
     }
 
     private void CancelPersonal(string reason)

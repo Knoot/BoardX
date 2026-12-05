@@ -22,10 +22,15 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
     {
         if (query.Provider != RatingProvider.ScoreSaber) throw new ArgumentException("Expected a ScoreSaber query.", nameof(query));
+        if (query.Selection == LeaderboardScope.Following)
+            throw new ProviderException("ScoreSaber Friends requires authorization.", unsupported: true);
+        if (query.Selection == LeaderboardScope.Country && query.Country == null)
+            throw new ProviderException("ScoreSaber: local profile country unavailable.", unsupported: true);
         var difficulty = DifficultyValue(query.Map);
         var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + query.Map.Hash + "/SoloStandard/"
             + difficulty.ToString(CultureInfo.InvariantCulture) + "/scores?page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
             + "&limit=" + query.PageSize.ToString(CultureInfo.InvariantCulture) + "&sort=score&sortDirection=desc";
+        if (query.Selection == LeaderboardScope.Country) url += "&scope=" + Uri.EscapeDataString(query.Country!);
         try
         {
             var kind = query.PageSize == 100 ? _blockPurpose : "primary";
@@ -70,11 +75,18 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var rows = new List<ScoreRow>(data.Count);
         foreach (var token in data)
         {
-            rows.Add(ParseScore(token));
+        {
+            if (query.Selection == LeaderboardScope.Country
+                && !StringComparer.OrdinalIgnoreCase.Equals(token["player"]?.Value<string>("country"), query.Country))
+                throw new JsonException("ScoreSaber returned scores from a different country.");
+            var scopedRank = query.Selection == LeaderboardScope.Country
+                ? (int?)checked((query.PageNumber - 1) * query.PageSize + rows.Count + 1) : null;
+            rows.Add(ParseScore(token, scopedRank));
+        }
         }
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
     }
-    internal static ScoreRow ParseScore(JToken token)
+    internal static ScoreRow ParseScore(JToken token, int? scopedRank = null)
     {
         var player = token["player"] as JObject ?? throw new JsonException("Missing player.");
         var accuracy = token.Value<double?>("accuracy") ?? throw new JsonException("Missing accuracy.");
@@ -85,7 +97,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var mods = token["mods"] as JArray;
         if (mods != null && mods.Any(mod => mod.Type != JTokenType.String)) throw new JsonException("Invalid mods.");
         return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
-            player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("createdAt"),
+            player.Value<string>("name") ?? "?", scopedRank ?? rank, score, accuracy, pp, token.Value<string>("createdAt"),
             mods == null ? null : string.Join(",", mods.Values<string>()),
             hasScoreSaberReplay: token["hasReplay"]?.Type == JTokenType.Boolean && token.Value<bool>("hasReplay"),
             playDetails: ScoreJson.PlayDetails(token, RatingProvider.ScoreSaber));

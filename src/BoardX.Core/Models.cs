@@ -32,6 +32,8 @@ public sealed class MapContext : IEquatable<MapContext>
 
 public enum RatingProvider { BeatLeader, ScoreSaber, AccSaberReloaded }
 
+public enum LeaderboardScope { Global, Country, Following }
+
 public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
 {
     public RatingProvider Provider { get; }
@@ -39,22 +41,36 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     public int PageNumber { get; }
     public int PageSize { get; }
     public string Context => Provider == RatingProvider.BeatLeader ? "general" : "active-realm";
-    public string Scope => "global";
-    public string? PlayerId => null;
+    public LeaderboardScope Selection { get; }
+    public string Scope => Selection.ToString().ToLowerInvariant();
+    public string? Country { get; }
+    public string? PlayerId { get; }
+    public string Sort => "score-desc";
     public string ProviderName => Provider.ToString();
     public LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber = 1)
         : this(provider, map, pageNumber, 10) { }
 
     internal LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber, int pageSize)
+        : this(provider, map, pageNumber, LeaderboardScope.Global, null, null, pageSize) { }
+
+    public LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber, LeaderboardScope selection,
+        string? country = null, string? playerId = null, int pageSize = 10)
     {
         if (provider != RatingProvider.BeatLeader && provider != RatingProvider.ScoreSaber) throw new ArgumentOutOfRangeException(nameof(provider));
         if (pageNumber < 1) throw new ArgumentOutOfRangeException(nameof(pageNumber));
+        if (pageSize is not (10 or 100)) throw new ArgumentOutOfRangeException(nameof(pageSize));
         Provider = provider; Map = map ?? throw new ArgumentNullException(nameof(map)); PageNumber = pageNumber; PageSize = pageSize;
+        Selection = selection;
+        Country = selection == LeaderboardScope.Country ? country : null;
+        PlayerId = selection != LeaderboardScope.Global ? playerId : null;
     }
     public bool Equals(LeaderboardQuery? other) => other != null && Provider == other.Provider && Map.Equals(other.Map)
-        && PageNumber == other.PageNumber && PageSize == other.PageSize && Context == other.Context && Scope == other.Scope && PlayerId == other.PlayerId;
+        && PageNumber == other.PageNumber && PageSize == other.PageSize && Context == other.Context
+        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Sort == other.Sort;
     public override bool Equals(object? obj) => Equals(obj as LeaderboardQuery);
-    public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Scope, PlayerId).GetHashCode();
+    public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Selection, Country, PlayerId).GetHashCode();
+    internal bool SameSelection(LeaderboardQuery other) => Provider == other.Provider && Map.Equals(other.Map)
+        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Context == other.Context && Sort == other.Sort;
 }
 
 public sealed class PlayerIdentity

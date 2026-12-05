@@ -48,8 +48,13 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         IProgress<LeaderboardPage>? scoresReady)
     {
         if (query.Provider != RatingProvider.BeatLeader) throw new ArgumentException("Expected a BeatLeader query.", nameof(query));
+        if (query.Selection != LeaderboardScope.Global && (query.PlayerId == null ||
+            query.Selection == LeaderboardScope.Country && query.Country == null))
+            throw new ProviderException("BeatLeader: country or local profile unavailable.", unsupported: true);
+        var scope = query.Selection == LeaderboardScope.Following ? "friends" : query.Scope;
         var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
-            + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/global/page?player=&page="
+            + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/" + scope + "/page?player="
+            + Uri.EscapeDataString(query.PlayerId ?? "") + "&page="
             + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
         var kind = query.PageSize == 100 ? _blockPurpose : "primary";
         var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
@@ -134,6 +139,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         foreach (var token in data)
         {
             var player = token["player"] as JObject ?? throw new JsonException("Missing player.");
+            if (query.Selection == LeaderboardScope.Country && !StringComparer.OrdinalIgnoreCase.Equals(player.Value<string>("country"), query.Country))
+                throw new JsonException("BeatLeader returned scores from a different country.");
             var id = ScoreJson.Id(token["playerId"]);
             if (id != ScoreJson.Id(player["id"])) throw new JsonException("Conflicting player IDs.");
             var accuracy = token.Value<double?>("accuracy") ?? throw new JsonException("Missing accuracy.");

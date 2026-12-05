@@ -86,7 +86,8 @@ public sealed class PersonalScoreLoader
                         new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers,
                             rank: row.Rank, retrievedAt: page.RetrievedAt, playDetails: row.PlayDetails), fromPage: true);
                 }
-            if (_blocks?.FindPlayer(query) is { } indexed && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
+            if (_blocks?.FindPlayer(query, page.Query.Selection == LeaderboardScope.Global) is { } indexed
+                && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
             {
                 _journal?.Record(mode, "cache", "personal:sharedBlock", query.Provider);
                 return FromRow(page, local, indexed, false);
@@ -133,7 +134,8 @@ public sealed class PersonalScoreLoader
             if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
                 return FromRow(page, local, row, true);
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
-        if (_blocks?.FindPlayer(query) is { } indexed && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
+        if (_blocks?.FindPlayer(query, page.Query.Selection == LeaderboardScope.Global) is { } indexed
+            && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
             return FromRow(page, local, indexed, false);

@@ -38,7 +38,7 @@ public sealed class LeaderboardBlockCache
     }
 
     private static LeaderboardQuery ForVisual(LeaderboardQuery query) =>
-        new(query.Provider, query.Map, (int)(VisualOffset(query) / BlockSize + 1), BlockSize);
+        new(query.Provider, query.Map, (int)(VisualOffset(query) / BlockSize + 1), query.Selection, query.Country, query.PlayerId, BlockSize);
 
     private static long VisualOffset(LeaderboardQuery query) => (long)(query.PageNumber - 1) * query.PageSize;
 
@@ -77,12 +77,12 @@ public sealed class LeaderboardBlockCache
         }
     }
 
-    internal ScoreRow? FindPlayer(SecondaryQuery query)
+    internal ScoreRow? FindPlayer(SecondaryQuery query, bool requireGlobalPosition = false)
     {
         ScoreRow? row = null;
         var latest = DateTimeOffset.MinValue;
         foreach (var key in _blocks.Keys.Where(key => key.Provider == query.Provider && key.Map.Equals(query.Map)
-            && key.Context == query.Context && key.Scope == "global").ToArray())
+            && key.Context == query.Context && (!requireGlobalPosition || key.Selection == LeaderboardScope.Global)).ToArray())
         {
             var block = GetFresh(key);
             if (block != null && block.Page.RetrievedAt >= latest && block.Players.TryGetValue(query.PlayerId, out var candidate))
