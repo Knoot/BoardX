@@ -29,7 +29,7 @@ foreach ($file in ($files | Sort-Object FullName -Unique)) {
             if ($i -eq $lines.Count - 1) { $truncated++; continue }
             throw "Invalid JSONL in $($file.Name) at line $($i + 1)"
         }
-        if ($row.schema -notin 1,2,3) { throw "Unsupported diagnostic schema $($row.schema)" }
+        if ($row.schema -notin 1,2,3,4) { throw "Unsupported diagnostic schema $($row.schema)" }
         $events.Add($row)
     }
 }
@@ -102,4 +102,21 @@ $result = foreach ($group in $groups) {
         dropped = ($rows | Measure-Object dropped -Sum).Sum
     }
 }
-[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result) } | ConvertTo-Json -Depth 10
+$comparison = $events | Where-Object kind -eq 'comparison' | Group-Object {
+    $age = $_.data.cacheAgeMs
+    $bucket = if ($age -lt 15000) { '0-15s' } elseif ($age -lt 30000) { '15-30s' }
+        elseif ($age -lt 60000) { '30-60s' } elseif ($age -lt 120000) { '60-120s' } else { '120s+' }
+    "$($_.game)|$($_.boardx)|$($_.provider)|$($_.data.scope)|$($_.data.page)|$($_.mode)|$($_.data.boardSource)|$bucket"
+} | ForEach-Object {
+    $valid = @($_.Group | Where-Object { $null -ne $_.data.comparison })
+    [ordered]@{
+        profile = $_.Name; attempts = $_.Count; comparable = $valid.Count
+        overlapPercent = Get-Distribution @($valid | ForEach-Object { $_.data.comparison.Overlap })
+        positionChanges = ($valid | ForEach-Object { $_.data.comparison.PositionChanges } | Measure-Object -Sum).Sum
+        scoreChanges = ($valid | ForEach-Object { $_.data.comparison.ScoreChanges } | Measure-Object -Sum).Sum
+    }
+}
+$behavior = $events | Where-Object kind -eq 'behavior' | Group-Object game, boardx, provider, detail | ForEach-Object {
+    [ordered]@{ profile = $_.Name; events = $_.Count }
+}
+[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result); comparisons = @($comparison); behavior = @($behavior) } | ConvertTo-Json -Depth 10

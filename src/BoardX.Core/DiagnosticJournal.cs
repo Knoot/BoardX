@@ -216,7 +216,7 @@ public sealed class DiagnosticJournal
                         var metric = batch[next];
                         var line = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new
                         {
-                            schema = 3, session, boardx = _version, game = _game,
+                            schema = 4, session, boardx = _version, game = _game,
                             utc = metric.Utc, mode = metric.Mode, kind = metric.Kind, detail = metric.Detail,
                             provider = metric.Provider, ms = metric.Ms, value = metric.Value, count = metric.Count,
                             cycle = metric.Cycle, dropped = remainingDrops, data = metric.Data

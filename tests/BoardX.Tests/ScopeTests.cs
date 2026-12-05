@@ -28,6 +28,20 @@ public sealed class ScopeTests
     }
 
     [Test]
+    public async Task RepeatedScopedBlocksRemainBounded()
+    {
+        var blocks = new LeaderboardBlockCache();
+        var provider = new EmptyProvider();
+        for (var i = 1; i <= 160; i++)
+        {
+            var query = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 1, LeaderboardScope.Following, playerId: i.ToString());
+            await blocks.LoadVisualAsync(query, provider, CancellationToken.None);
+            Assert.That(blocks.Count, Is.LessThanOrEqualTo(16));
+        }
+        Assert.That(provider.Queries, Has.Count.EqualTo(160));
+    }
+
+    [Test]
     public void ScoreSaberCountryUsesFilterPositionAndRejectsOtherCountries()
     {
         var path = Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "ss-page.json");

@@ -50,7 +50,7 @@ public sealed class DiagnosticsTests
             Assert.That(lines[0].Value<int>("dropped"), Is.EqualTo(88));
             Assert.That(lines[0].Value<string>("mode"), Is.EqualTo("Shadow"));
             Assert.That(lines[0].Value<string>("game"), Is.EqualTo("1.40.8"));
-            Assert.That(lines[0].Value<int>("schema"), Is.EqualTo(3));
+            Assert.That(lines[0].Value<int>("schema"), Is.EqualTo(4));
             Assert.That(lines.Select(line => line.Value<string>("session")).Distinct().Count(), Is.EqualTo(1));
 
             await journal.ClearAsync();

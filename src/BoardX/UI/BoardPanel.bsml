@@ -1,3 +1,9 @@
+<horizontal spacing="1">
+ <vertical spacing="1" pref-width="18">
+   <button text="Global" on-click="scope-global" font-size="2.3" />
+   <button text="Country" on-click="scope-country" font-size="2.3" />
+   <button text="Following" on-click="scope-following" font-size="2.3" />
+ </vertical>
 <vertical pad="1" spacing="1" pref-width="80" pref-height="22">
   <horizontal spacing="1" pref-height="5">
     <text id="selection" text="BoardX" font-size="2.3" align="Center" pref-width="44" pref-height="5" />
@@ -17,4 +23,4 @@
     <button id="last" text="Last" on-click="last" min-width="11" pref-width="11" min-height="6" pref-height="6" font-size="2.3" />
   </horizontal>
 </vertical>
-
+</horizontal>

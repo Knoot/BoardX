@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using BoardX.Core;
@@ -34,6 +35,13 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private readonly BeatmapLevelsModel? _levels;
     private readonly GameScenesManager? _scenes;
     private readonly PersonalScoreProvider _personalScores;
+    private readonly ScopeResolver _scopeResolver;
+    private ScoreSaberObserver? _scoreSaberObserver;
+    private bool _observerChecked;
+    private ShadowSnapshot? _observed;
+    private int? _lastShadowPage;
+    private DateTimeOffset _lastShadowAction;
+    private System.Threading.CancellationTokenSource? _scopeResolution;
     private readonly DiagnosticJournal _journal;
     private readonly ModSettings _modSettings;
     private readonly HashSet<MapContext> _visited = new();
@@ -73,6 +81,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         var cache = new RatingMetadataCache(metadata.LoadAsync,
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
+        _scopeResolver = new ScopeResolver(_transport, _localPlayer);
         var blocks = new LeaderboardBlockCache(_journal);
         var missing = new PersonalNotFoundCache(_journal);
         var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
@@ -96,12 +105,13 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
         _view.VisibilityChanged = OnVisibilityChanged;
-        _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal;
+        _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null;
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
         _panel.ColumnSettings = _columnSettings;
         _panel.SettingsError = message => _logger.Warn("BoardX column settings: " + message);
-        _panel.Refresh = () => _view?.Reload();
+        _panel.Refresh = () => ResolveNormal(refresh: true);
+        _panel.SelectScope = SelectScope;
         _panel.SelectPrimary = SelectPrimary;
         _panel.MovePage = MovePage;
         _panel.GoToFirstPage = GoToFirstPage;
@@ -145,6 +155,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
             if (detail != null && detail.isActiveAndEnabled && AcceptSelection) ObserveSelection(detail);
         }
         else if (!_settings.Enabled && _registered) DisableBoard();
+        UpdateShadowObserver();
         ReconcileMode();
     }
 
@@ -152,6 +163,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (!_registered) return;
         _registered = false;
+        UpdateShadowObserver();
         SceneManager.activeSceneChanged -= OnSceneChanged;
         if (_scenes != null)
         {
@@ -194,6 +206,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
+        UpdateShadowObserver();
         _journal.PauseWrites(!_menuActive);
         _localPlayer.SetActive(_menuActive);
         if (!_menuActive)
@@ -216,6 +229,10 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
 
     private void StopLoading(string reason = "hidden")
     {
+        _observed = null;
+        _lastShadowPage = null;
+        _scopeResolution?.Cancel();
+        _scopeResolution = null;
         _session.Hide(reason);
         _session.ClearCache();
         _journal.Mode = BoardRunMode.Off;
@@ -243,7 +260,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
                 _view.ReplayMapKey = _replayMap;
-                _view.SetQuery(_query, CurrentProvider, load: false);
+                UpdateContext();
                 UpdatePanel();
             }
             return;
@@ -261,19 +278,94 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
             return;
         }
         _journal.Mode = mode;
-        if (mode == BoardRunMode.Shadow && _map != null && _query != null)
+        if (mode == BoardRunMode.Shadow && _observed != null && _observed.Query.Map.Equals(_map))
         {
-            _pageNumber = 1;
-            _query = new LeaderboardQuery(_query.Provider, _map);
-            _ = ObserveLoadAsync(_session.ShowAsync(_query));
+            _scopeResolution?.Cancel();
+            _scopeResolution = null;
         }
         else if (mode == BoardRunMode.Normal)
         {
-            _view?.SetQuery(_query, CurrentProvider);
+            ResolveNormal();
             UpdatePanel();
         }
         else if (mode == BoardRunMode.Shadow)
             StopLoading();
+    }
+
+    private bool CanObserve => AcceptSelection && _settings.ShadowMode && _view?.Visible != true
+        && _detail != null && _detail.isActiveAndEnabled;
+
+    private void UpdateShadowObserver()
+    {
+        if (!_registered || !_menuActive || !_settings.ShadowMode)
+        {
+            _scoreSaberObserver?.Dispose();
+            _scoreSaberObserver = null;
+            _observerChecked = false;
+            _observed = null;
+            return;
+        }
+        if (_observerChecked) return;
+        _observerChecked = true;
+        var observer = new ScoreSaberObserver();
+        try
+        {
+            if (observer.Attach(ObserveScoreSaber, () =>
+            {
+                if (!CanObserve) return;
+                StopLoading("unsupportedShadowContext");
+                _journal.Record(BoardRunMode.Shadow, "behavior", "unsupportedOriginalContext", RatingProvider.ScoreSaber);
+                _journal.Flush();
+            }, () =>
+            {
+                if (CanObserve && _observed != null) StopLoading("originalHidden");
+            }, () => CanObserve))
+                _scoreSaberObserver = observer;
+            else observer.Dispose();
+        }
+        catch (Exception error)
+        {
+            observer.Dispose();
+            _logger.Warn("BoardX ScoreSaber observer: " + error.GetType().Name);
+        }
+    }
+
+    private void ObserveScoreSaber(BeatmapKey key, int originalPage, IReadOnlyList<SnapshotRow> rows)
+    {
+        if (!CanObserve || ToMap(key) is not { } map || !map.Equals(_map)) return;
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, (rows[0].Position - 1) / 10 + 1);
+        var previous = _observed;
+        var now = DateTimeOffset.UtcNow;
+        if (previous != null && previous.Query.Equals(query) && previous.Rows.SequenceEqual(rows)) return;
+        var snapshot = _observed = new ShadowSnapshot(query, rows[0].Position, rows[^1].Position, null, rows, now);
+        _journal.Mode = BoardRunMode.Shadow;
+        var action = _lastShadowPage == null ? "originalOpened" : _lastShadowPage != originalPage ? "originalPageChanged" : "originalUpdated";
+        _journal.Record(BoardRunMode.Shadow, "behavior", action, query.Provider,
+            _lastShadowPage == null ? 0 : (now - _lastShadowAction).TotalMilliseconds, originalPage,
+            data: new { scope = query.Scope, page = originalPage, first = snapshot.Start, last = snapshot.End });
+        if (action != "originalUpdated") _lastShadowAction = now;
+        _lastShadowPage = originalPage;
+        _ = CompareShadowAsync(snapshot);
+    }
+
+    private async Task CompareShadowAsync(ShadowSnapshot snapshot)
+    {
+        await ObserveLoadAsync(_session.ShowAsync(snapshot.Query));
+        if (!CanObserve || !ReferenceEquals(snapshot, _observed)) return;
+        var state = _session.State;
+        if (state.Page is not { } page || !page.Query.Equals(snapshot.Query)) return;
+        var comparison = SnapshotComparator.Compare(snapshot, page);
+        _journal.Record(BoardRunMode.Shadow, "comparison",
+            comparison == null ? "notComparable" : state.FromCache ? "dataFreshness" : "originalSourceUnknown",
+            snapshot.Query.Provider, data: new
+            {
+                scope = snapshot.Query.Scope, page = snapshot.Query.PageNumber,
+                cacheAgeMs = Math.Max(0, (DateTimeOffset.UtcNow - page.RetrievedAt).TotalMilliseconds),
+                originalPublicationOffsetMs = (snapshot.PublishedAt - page.RetrievedAt).TotalMilliseconds,
+                boardSource = state.FromCache ? "cache" : "network",
+                originalSource = "unknown", originalTiming = "publicationOnly", comparison
+            });
+        _journal.Flush();
     }
 
     private async Task ObserveLoadAsync(Task load)
@@ -314,10 +406,54 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _settings.EffectivePrimary(_compatibility.BeatLeaderActive, _compatibility.ScoreSaberActive) == "BL"
             ? RatingProvider.BeatLeader : RatingProvider.ScoreSaber;
 
+    private LeaderboardScope SelectedScope => Enum.TryParse<LeaderboardScope>(_settings.SelectedScope, out var scope)
+        && scope is LeaderboardScope.Country or LeaderboardScope.Following ? scope : LeaderboardScope.Global;
+
     private void UpdateContext()
     {
-        _query = _map == null ? null : new LeaderboardQuery(CurrentProvider, _map, _pageNumber);
+        _query = _map == null ? null : new LeaderboardQuery(CurrentProvider, _map, _pageNumber, SelectedScope);
         ReconcileMode();
+    }
+
+    private void SelectScope(LeaderboardScope scope)
+    {
+        if (!AcceptSelection || scope == SelectedScope) return;
+        _settings.SelectedScope = scope.ToString();
+        _pageNumber = 1;
+        UpdateContext();
+    }
+
+    private void ResolveNormal(bool refresh = false) => _ = ResolveNormalAsync(refresh);
+
+    private async Task ResolveNormalAsync(bool refresh)
+    {
+        _scopeResolution?.Cancel();
+        _scopeResolution = null;
+        var query = _query;
+        if (!AcceptSelection || _view?.Visible != true) return;
+        if (query == null || query.Selection == LeaderboardScope.Global)
+        {
+            _view.SetQuery(query, CurrentProvider, load: !refresh);
+            if (refresh) _view.Reload();
+            return;
+        }
+        using var request = new System.Threading.CancellationTokenSource();
+        _scopeResolution = request;
+        try
+        {
+            var resolution = _scopeResolver.ResolveAsync(query, request.Token, refresh);
+            if (!resolution.IsCompleted) _session.SuspendSelection(query.Map);
+            var resolved = await resolution;
+            if (!ReferenceEquals(_scopeResolution, request) || request.IsCancellationRequested || _view?.Visible != true) return;
+            _scopeResolution = null;
+            _query = resolved;
+            _view.SetQuery(resolved, resolved.Provider, load: !refresh);
+            if (refresh) _view.Reload();
+            UpdatePanel();
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+        catch (Exception error) { _logger.Warn("BoardX scope: " + error.GetType().Name); }
+        finally { if (ReferenceEquals(_scopeResolution, request)) _scopeResolution = null; }
     }
 
     private void SelectPrimary(string primary)
@@ -346,7 +482,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private void UpdatePanel()
     {
         if (_view?.Visible == true)
-            _panel?.SetState(_settings.PrimaryLeaderboard, _query?.ProviderName ?? "", _pageNumber, Navigation);
+            _panel?.SetState(_settings.PrimaryLeaderboard, _query?.ProviderName ?? "", _pageNumber, Navigation, SelectedScope);
     }
 
     private static MapContext? ToMap(BeatmapKey key)

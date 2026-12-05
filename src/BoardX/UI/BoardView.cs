@@ -195,6 +195,7 @@ public sealed class BoardPanel : BSMLResourceViewController
     internal Action? Refresh;
     internal Action<string>? SelectPrimary;
     internal Action<int>? MovePage;
+    internal Action<LeaderboardScope>? SelectScope;
     internal Action? GoToFirstPage;
     internal Action? GoToLastPage;
     internal ColumnSettings? ColumnSettings { get; set; }
@@ -211,10 +212,10 @@ public sealed class BoardPanel : BSMLResourceViewController
     private string _paginationText = "";
     private PageNavigation _navigation;
 
-    internal void SetState(string configured, string provider, int page, PageNavigation navigation)
+    internal void SetState(string configured, string provider, int page, PageNavigation navigation, LeaderboardScope scope)
     {
         _selectionText = "BoardX · " + (configured == "BL" || configured == "SS" ? configured : "Auto")
-            + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "");
+            + (provider == "BeatLeader" ? " (BL)" : provider == "ScoreSaber" ? " (SS)" : "") + " · " + scope;
         var totalPages = navigation.TotalPages;
         _paginationText = totalPages == 0 ? "No pages" : "Page " + page + (totalPages.HasValue ? " / " + totalPages.Value : "");
         _navigation = navigation;
@@ -246,6 +247,9 @@ public sealed class BoardPanel : BSMLResourceViewController
     }
 
     [UIAction("refresh")] private void RefreshPage() => Refresh?.Invoke();
+    [UIAction("scope-global")] private void GlobalScope() => SelectScope?.Invoke(LeaderboardScope.Global);
+    [UIAction("scope-country")] private void CountryScope() => SelectScope?.Invoke(LeaderboardScope.Country);
+    [UIAction("scope-following")] private void FollowingScope() => SelectScope?.Invoke(LeaderboardScope.Following);
     [UIAction("auto")] private void SelectAuto() => SelectPrimary?.Invoke("Auto");
     [UIAction("bl")] private void SelectBeatLeader() => SelectPrimary?.Invoke("BL");
     [UIAction("ss")] private void SelectScoreSaber() => SelectPrimary?.Invoke("SS");

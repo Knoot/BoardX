@@ -23,6 +23,7 @@ public sealed class Plugin
 
 public class BoardConfig
 {
+    public virtual string SelectedScope { get; set; } = "Global";
     public virtual bool Enabled { get; set; } = true;
     public virtual bool ShadowMode { get; set; }
 
