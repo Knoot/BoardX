@@ -1,5 +1,6 @@
 using System;
 using BoardX.Core;
+using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
 using TMPro;
@@ -103,6 +104,8 @@ public sealed class BoardPanel : BSMLResourceViewController
     internal Action<int>? MovePage;
     internal Action? GoToFirstPage;
     internal Action? GoToLastPage;
+    internal string IntegrationHint { get; set; } = "";
+    private bool _integrationHintInstalled;
     [UIComponent("selection")] private TMP_Text _selection = null!;
     [UIComponent("pagination")] private TMP_Text _pagination = null!;
     [UIComponent("previous")] private Button _previous = null!;
@@ -124,7 +127,17 @@ public sealed class BoardPanel : BSMLResourceViewController
     }
 
     protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
-    { base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling); ApplyState(); }
+    {
+        base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
+        if (!_integrationHintInstalled && _selection != null)
+        {
+            var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(_selection.gameObject);
+            hint.text = IntegrationHint;
+            _selection.raycastTarget = true;
+            _integrationHintInstalled = true;
+        }
+        ApplyState();
+    }
 
     private void ApplyState()
     {

@@ -3,7 +3,7 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <Version>0.8.15</Version>
+    <Version>0.9.0</Version>
     <GameRoot Condition="'$(GameRoot)' == ''">$(BOARDX_GAME_ROOT)</GameRoot>
     <Managed>$(GameRoot)/Beat Saber_Data/Managed</Managed>
   </PropertyGroup>

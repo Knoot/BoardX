@@ -4,7 +4,6 @@ using BoardX.Core;
 using BoardX.UI;
 using BeatSaberMarkupLanguage;
 using HMUI;
-using IPA.Loader;
 using LeaderboardCore.Interfaces;
 using LeaderboardCore.Managers;
 using LeaderboardCore.Models;
@@ -22,6 +21,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private readonly LeaderboardHttpTransport _transport;
     private readonly LeaderboardSession _session;
     private readonly LocalPlayerSource _localPlayer;
+    private readonly CompatibilityChecker _compatibility = new();
     private BoardView? _view;
     private BoardPanel? _panel;
     private bool _disposed;
@@ -58,6 +58,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _panel.MovePage = MovePage;
         _panel.GoToFirstPage = GoToFirstPage;
         _panel.GoToLastPage = GoToLastPage;
+        _panel.IntegrationHint = _compatibility.Describe();
         _session.Changed += OnStateChanged;
         UpdateContext();
         _manager.Register(this);
@@ -78,8 +79,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
 
     private void UpdateContext()
     {
-        var primary = _settings.EffectivePrimary(PluginManager.GetPluginFromId("BeatLeader") != null,
-            PluginManager.GetPluginFromId("ScoreSaber") != null);
+        var primary = _settings.EffectivePrimary(_compatibility.BeatLeaderActive, _compatibility.ScoreSaberActive);
         var provider = primary == "BL" ? RatingProvider.BeatLeader : RatingProvider.ScoreSaber;
         _query = _map == null ? null : new LeaderboardQuery(provider, _map, _pageNumber);
         _view?.SetQuery(_query, provider);
