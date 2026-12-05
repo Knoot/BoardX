@@ -1,0 +1,94 @@
+[CmdletBinding()]
+param([Parameter(Mandatory, Position=0)][string[]] $Path)
+
+$ErrorActionPreference = 'Stop'
+function Get-Distribution([double[]] $Values) {
+    if ($Values.Count -eq 0) { return $null }
+    $sorted = @($Values | Sort-Object)
+    $middle = ($sorted.Count - 1) / 2
+    [ordered]@{
+        n = $sorted.Count
+        median = ($sorted[[Math]::Floor($middle)] + $sorted[[Math]::Ceiling($middle)]) / 2
+        p95 = $sorted[[Math]::Ceiling($sorted.Count * .95) - 1]
+    }
+}
+
+$events = [Collections.Generic.List[object]]::new()
+$files = foreach ($item in $Path) {
+    $target = Get-Item -LiteralPath $item
+    if ($target.PSIsContainer) { Get-ChildItem -LiteralPath $target.FullName -File -Filter '*.jsonl' }
+    else { $target }
+}
+$truncated = 0
+foreach ($file in ($files | Sort-Object FullName -Unique)) {
+    $lines = @(Get-Content -LiteralPath $file.FullName)
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if (-not $lines[$i]) { continue }
+        try { $row = $lines[$i] | ConvertFrom-Json -AsHashtable }
+        catch {
+            if ($i -eq $lines.Count - 1) { $truncated++; continue }
+            throw "Invalid JSONL in $($file.Name) at line $($i + 1)"
+        }
+        if ($row.schema -notin 1,2,3) { throw "Unsupported diagnostic schema $($row.schema)" }
+        $events.Add($row)
+    }
+}
+
+$contexts = @{}
+foreach ($row in $events) {
+    if ($row.kind -eq 'cycle' -and $row.detail -eq 'started') {
+        $contexts["$($row.session)/$($row.cycle)"] = $row
+    }
+}
+
+$groups = $events | Group-Object {
+    $entry = $contexts["$($_.session)/$($_.cycle)"]
+    $data = $entry.data
+    $scenario = if ($data.visualPage -gt 10) { 'deepGlobal' } elseif ($data.visualPage -gt 0) { 'firstBlock' } else { 'unknown' }
+    "$($_.game)|$($_.boardx)|$($_.schema)|$($_.session)|$($_.mode)|$($entry.provider)|$($data.scope)|$($data.columns)|$scenario|$($data.strategy)"
+}
+$result = foreach ($group in $groups) {
+    $rows = @($group.Group)
+    $starts = @($rows | Where-Object { $_.kind -eq 'cycle' -and $_.detail -eq 'started' })
+    $http = @($rows | Where-Object kind -eq 'http')
+    $sentCancelled = @($rows | Where-Object { $_.kind -eq 'httpCancelled' -and $_.detail -like '*:sent' })
+    $byCycle = @{}
+    $bytesByCycle = @{}
+    foreach ($request in $http) {
+        $key = [string]$request.cycle
+        if (!$byCycle.ContainsKey($key)) { $byCycle[$key] = 0 }
+        if (!$bytesByCycle.ContainsKey($key)) { $bytesByCycle[$key] = 0L }
+        $byCycle[$key]++
+        $bytesByCycle[$key] += [long]$request.value
+    }
+    $cache = @($rows | Where-Object kind -eq 'cache' | Group-Object detail | ForEach-Object {
+        [ordered]@{ kind = $_.Name; perCycle = if ($starts.Count) { $_.Count / $starts.Count } }
+    })
+    $lookup = @($rows | Where-Object kind -eq 'lookup' | Group-Object detail | ForEach-Object {
+        [ordered]@{ kind = $_.Name; perCycle = if ($starts.Count) { $_.Count / $starts.Count } }
+    })
+    [ordered]@{
+        profile = $group.Name
+        cycles = $starts.Count
+        sent = $http.Count
+        requestsPerCycle = Get-Distribution @($starts | ForEach-Object { $byCycle[[string]$_.cycle] ?? 0 })
+        sentCancellationRate = if ($http.Count) { $sentCancelled.Count / $http.Count }
+        bodyBytes = Get-Distribution @($http | ForEach-Object { $_.value })
+        bytesPerCycle = Get-Distribution @($starts | ForEach-Object { $bytesByCycle[[string]$_.cycle] ?? 0 })
+        queueMs = Get-Distribution @($http | ForEach-Object { if ($null -ne $_.data.queueMs) { $_.data.queueMs } })
+        primaryMs = Get-Distribution @($rows | Where-Object { $_.kind -eq 'ready' -and $_.detail -eq 'primary' } | ForEach-Object { $_.ms })
+        secondaryMs = Get-Distribution @($rows | Where-Object { $_.kind -eq 'ready' -and $_.detail -eq 'secondaryAndPersonal' } | ForEach-Object { $_.ms })
+        parseMs = Get-Distribution @($rows | Where-Object kind -eq 'deserialize' | ForEach-Object { $_.ms })
+        cache = $cache
+        lookup = $lookup
+        cacheSizes = @($rows | Where-Object kind -eq 'cacheSize' | Group-Object detail | ForEach-Object {
+            [ordered]@{ kind = $_.Name; first = $_.Group[0].value; last = $_.Group[-1].value; distribution = Get-Distribution @($_.Group.value) }
+        })
+        revisitRate = $(
+            $selections = @($rows | Where-Object kind -eq 'selection')
+            if ($selections.Count) { @($selections | Where-Object detail -eq 'revisitDifficulty').Count / $selections.Count }
+        )
+        dropped = ($rows | Measure-Object dropped -Sum).Sum
+    }
+}
+[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result) } | ConvertTo-Json -Depth 10
