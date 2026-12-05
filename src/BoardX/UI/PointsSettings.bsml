@@ -1,5 +1,0 @@
-<vertical>
-  <toggle-setting text="BeatLeader PP" value="bl-pp" apply-on-change="true" />
-  <toggle-setting text="ScoreSaber PP" value="ss-pp" apply-on-change="true" />
-  <toggle-setting text="AccSaber AP" value="as-ap" apply-on-change="true" />
-</vertical>

@@ -44,13 +44,18 @@ public sealed class LeaderboardSession
         if (!_visible || query == null) return Task.CompletedTask;
         // An unfinished primary load will use the new selection when it starts enrichment.
         if (State.MapMetadataPending || !query.Equals(State.Page?.Query)) return _load;
-        Hide();
-        return ShowAsync(query);
+        return StartLoad(query, false, State.Page, Enrichment, Personal);
     }
 
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
         if (_visible && Equals(_current, query) && !refresh) return _load;
+        return StartLoad(query, refresh);
+    }
+
+    private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
+        EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)
+    {
         Hide();
         _visible = true;
         _current = query;
@@ -63,7 +68,7 @@ public sealed class LeaderboardSession
         }
         var generation = _generation;
         var cts = _cancellation = new CancellationTokenSource();
-        _load = LoadAsync(query, generation, cts, refresh);
+        _load = LoadAsync(query, generation, cts, refresh, retainedPage, retainedEnrichment, retainedPersonal);
         _pending.Add(_load);
         _ = ForgetAsync(_load);
         return _load;
@@ -76,7 +81,8 @@ public sealed class LeaderboardSession
         finally { _pending.Remove(task); }
     }
 
-    private async Task LoadAsync(LeaderboardQuery query, int generation, CancellationTokenSource cts, bool refresh)
+    private async Task LoadAsync(LeaderboardQuery query, int generation, CancellationTokenSource cts, bool refresh,
+        LeaderboardPage? retainedPage, EnrichmentSnapshot? retainedEnrichment, PersonalScoreSnapshot? retainedPersonal)
     {
         var primaryPublished = false;
         try
@@ -99,7 +105,8 @@ public sealed class LeaderboardSession
                 }
             }
             var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
-            if (!fromCache)
+            if (retainedPage != null) page = retainedPage;
+            else if (!fromCache)
             {
                 Publish(new LeaderboardState(LoadStatus.Loading, "Loading " + query.ProviderName + "…"));
                 await Task.Delay(150, cts.Token);
@@ -125,13 +132,13 @@ public sealed class LeaderboardSession
             }
             _cache[query] = page;
             primaryPublished = true;
-            Publish(PageState(page, fromCache));
-            var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts);
+            if (retainedPage == null) Publish(PageState(page, fromCache));
+            var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts, retainedPersonal);
             var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
                 {
                     if (_visible && generation == _generation && !cts.IsCancellationRequested)
                     { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
-                }, refresh, cts.Token, _pointsColumns);
+                }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows);
             await Task.WhenAll(personalTask, enrichmentTask);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
@@ -156,12 +163,17 @@ public sealed class LeaderboardSession
         }
     }
 
-    private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationTokenSource cts)
+    private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationTokenSource cts,
+        PersonalScoreSnapshot? retained)
     {
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
-        Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
-        PersonalChanged?.Invoke(Personal);
-        var result = await _personal!.LoadAsync(page, refresh, cts.Token);
+        var result = retained;
+        if (result == null || result.Status == PersonalStatus.Loading)
+        {
+            Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
+            PersonalChanged?.Invoke(Personal);
+            result = await _personal!.LoadAsync(page, refresh, cts.Token);
+        }
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
         Personal = result;
         PersonalChanged?.Invoke(result);
@@ -181,7 +193,7 @@ public sealed class LeaderboardSession
                 if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 PersonalChanged?.Invoke(Personal);
-            }, refresh, cts.Token, _pointsColumns);
+            }, refresh, cts.Token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary });
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
         catch (Exception error)

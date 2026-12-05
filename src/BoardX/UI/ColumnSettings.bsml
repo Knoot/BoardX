@@ -1,0 +1,10 @@
+<modal id="columns-modal" size-delta-x="54" size-delta-y="36" click-off-closes="true">
+  <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="50" size-delta-y="32" pad="2" spacing="0.5">
+    <text text="Table columns" align="Center" font-size="3" pref-height="4" />
+    <toggle-setting text="BeatLeader PP" value="bl-pp" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="ScoreSaber PP" value="ss-pp" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="AccSaber AP" value="as-ap" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="Score" value="score" min-width="44" pref-width="44" apply-on-change="true" />
+    <button text="Done" on-click="close-columns" min-width="16" pref-width="16" min-height="5" pref-height="5" />
+  </vertical>
+</modal>

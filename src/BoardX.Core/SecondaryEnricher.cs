@@ -27,8 +27,12 @@ public sealed class SecondaryEnricher
             _cache.Remove(key);
     }
 
-    public async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
-        CancellationToken cancellationToken, PointsColumns columns = PointsColumns.All)
+    public Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
+        CancellationToken cancellationToken, PointsColumns columns = PointsColumns.All) =>
+        EnrichAsync(page, changed, refresh, cancellationToken, columns, null);
+
+    internal async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
+        CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
@@ -39,7 +43,12 @@ public sealed class SecondaryEnricher
         var rows = new SecondaryRow[page.Rows.Count];
         var otherCell = InitialCell(other, otherEnabled);
         var asCell = InitialCell(RatingProvider.AccSaberReloaded, asEnabled);
-        for (var i = 0; i < rows.Length; ++i) rows[i] = new SecondaryRow(otherCell, asCell);
+        for (var i = 0; i < rows.Length; ++i)
+        {
+            var retained = retainedRows?[i];
+            rows[i] = new SecondaryRow(RetainCompleted(otherCell, retained?.OtherRating),
+                RetainCompleted(asCell, retained?.AccSaber));
+        }
         cancellationToken.ThrowIfCancellationRequested();
         changed(new EnrichmentSnapshot(page, rows));
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -53,7 +62,8 @@ public sealed class SecondaryEnricher
                 for (var column = 0; column < 2; ++column)
                 {
                     budget.Token.ThrowIfCancellationRequested();
-                    if (column == 0 ? !otherEnabled : !asEnabled) continue;
+                    var cellToLoad = column == 0 ? rows[i].OtherRating : rows[i].AccSaber;
+                    if (cellToLoad.Status != SecondaryStatus.Loading) continue;
                     var provider = column == 0 ? other : RatingProvider.AccSaberReloaded;
                     var primary = page.Rows[i];
                     var query = new SecondaryQuery(provider, page.Map, primary.Player.ProfileId);
@@ -93,6 +103,10 @@ public sealed class SecondaryEnricher
             changed(FailPending(new EnrichmentSnapshot(page, rows), "Secondary time budget exceeded. Refresh to retry."));
         }
     }
+
+    private static SecondaryCell RetainCompleted(SecondaryCell initial, SecondaryCell? previous) =>
+        initial.Status == SecondaryStatus.Loading && previous != null &&
+        previous.Status != SecondaryStatus.Loading && previous.Status != SecondaryStatus.Hidden ? previous : initial;
 
     private async Task<Outcome> LookupAsync(SecondaryQuery query, CancellationToken token)
     {

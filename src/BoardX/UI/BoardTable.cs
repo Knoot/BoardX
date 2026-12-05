@@ -30,6 +30,7 @@ internal sealed class BoardTable : MonoBehaviour
     private LeaderboardState? _state;
     private RatingProvider _provider;
     private PointsColumns _pointsColumns = PointsColumns.All;
+    private bool _scoreVisible = true;
     private int _primaryPointsColumn => _provider == RatingProvider.BeatLeader ? 4 : 5;
     private int _otherPointsColumn => _provider == RatingProvider.BeatLeader ? 5 : 4;
     private Vector2 _bounds;
@@ -130,16 +131,22 @@ internal sealed class BoardTable : MonoBehaviour
     {
         if (_pointsColumns == columns) return;
         _pointsColumns = columns;
-        _secondary = null;
-        for (var i = 0; i < 10; ++i) _cells[i, _otherPointsColumn].text = _cells[i, 6].text = "";
         UpdateOwnRow();
         UpdateStatus();
         SetBounds(_bounds);
         UpdateHints();
     }
 
+    internal void SetScoreVisible(bool visible)
+    {
+        if (_scoreVisible == visible) return;
+        _scoreVisible = visible;
+        SetBounds(_bounds);
+    }
+
     private bool IsColumnVisible(int column) => column switch
     {
+        2 => _scoreVisible,
         4 => (_pointsColumns & PointsColumns.BeatLeader) != 0,
         5 => (_pointsColumns & PointsColumns.ScoreSaber) != 0,
         6 => (_pointsColumns & PointsColumns.AccSaber) != 0,
@@ -293,6 +300,7 @@ internal sealed class BoardTable : MonoBehaviour
             foreach (var row in _secondary.Rows)
                 for (var i = 0; i < 2; ++i)
                 {
+                    if (!IsColumnVisible(i == 0 ? _otherPointsColumn : 6)) continue;
                     var cell = i == 0 ? row.OtherRating : row.AccSaber;
                     if (cell.Status == SecondaryStatus.Loading) ++pending;
                     if (cell.Status == SecondaryStatus.Error) ++errors;

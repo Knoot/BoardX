@@ -3,7 +3,6 @@ using System.Net.Http;
 using BoardX.Core;
 using BoardX.UI;
 using BeatSaberMarkupLanguage;
-using BeatSaberMarkupLanguage.Settings;
 using HMUI;
 using LeaderboardCore.Interfaces;
 using LeaderboardCore.Managers;
@@ -17,7 +16,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
 {
     private readonly CustomLeaderboardManager _manager;
     private readonly BoardConfig _settings;
-    private readonly PointsSettings _pointsSettings;
+    private readonly ColumnSettings _columnSettings;
     private readonly IPA.Logging.Logger _logger;
     private readonly HttpClient _client = new HttpClient();
     private readonly LeaderboardHttpTransport _transport;
@@ -44,7 +43,8 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         [InjectOptional] BeatmapLevelsModel? levels = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
-        _pointsSettings = new PointsSettings(settings, columns => _view?.SetPointsColumns(columns));
+        _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
+            visible => _view?.SetScoreVisible(visible));
         _menu = menu;
         _soloFlow = soloFlow;
         _levels = levels;
@@ -56,7 +56,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, ssStatus),
             enricher: new SecondaryEnricher(secondary, diagnostic: (query, cell) =>
                 _logger.Debug($"BoardX secondary {query.Provider}/{query.Context}/{query.Scope} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode}: {cell.Status}, cache={cell.FromCache}")),
-            personal: new PersonalScoreLoader(_localPlayer, _personalScores), pointsColumns: _pointsSettings.Selection);
+            personal: new PersonalScoreLoader(_localPlayer, _personalScores), pointsColumns: _columnSettings.Selection);
         _localPlayer.Changed += _session.NotifyIdentityChanged;
     }
 
@@ -65,8 +65,10 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _view = BeatSaberUI.CreateViewController<BoardView>();
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
-        _view.SetPointsColumns(_pointsSettings.Selection);
-        BSMLSettings.Instance.AddSettingsMenu("BoardX", "BoardX.UI.PointsSettings.bsml", _pointsSettings);
+        _view.SetPointsColumns(_columnSettings.Selection);
+        _view.SetScoreVisible(_columnSettings.Score);
+        _panel.ColumnSettings = _columnSettings;
+        _panel.SettingsError = message => _logger.Warn("BoardX column settings: " + message);
         _panel.Refresh = () => _view?.Reload();
         _panel.SelectPrimary = SelectPrimary;
         _panel.MovePage = MovePage;
@@ -153,7 +155,7 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     {
         if (_disposed) return;
         _disposed = true;
-        BSMLSettings.Instance.RemoveSettingsMenu(_pointsSettings);
+        _columnSettings.Hide();
         _localPlayer.Changed -= _session.NotifyIdentityChanged;
         _localPlayer.Dispose();
         _session.Hide();

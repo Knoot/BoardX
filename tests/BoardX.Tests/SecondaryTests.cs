@@ -64,6 +64,44 @@ public sealed class SecondaryTests
         Assert.That(enricher.CacheCount, Is.EqualTo(1));
     });
 
+    [Test]
+    public void AddingAccSaberKeepsCompletedScoreSaberCellsUntilRefresh() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var page = Page(count: 2);
+        var now = page.RetrievedAt;
+        var primaryCalls = 0;
+        var calls = new List<RatingProvider>();
+        var enricher = new SecondaryEnricher(new Provider((query, _) =>
+        {
+            calls.Add(query.Provider);
+            var missing = query.Provider == RatingProvider.ScoreSaber && query.PlayerId == page.Rows[1].Player.ProfileId;
+            return Task.FromResult<SecondaryScore?>(missing ? null : Score(query));
+        }), now: () => now);
+        var session = new LeaderboardSession(new Primary((_, _) =>
+        {
+            ++primaryCalls;
+            return Task.FromResult(page);
+        }), now: () => now, enricher: enricher, pointsColumns: PointsColumns.None);
+
+        await session.ShowAsync(page.Query);
+        await session.SetPointsColumnsAsync(PointsColumns.ScoreSaber);
+        var original = session.Enrichment!;
+        Assert.That(original.Rows.Select(row => row.OtherRating.Status),
+            Is.EqualTo(new[] { SecondaryStatus.Available, SecondaryStatus.NotFound }));
+
+        now = now.AddMinutes(3);
+        await session.SetPointsColumnsAsync(PointsColumns.ScoreSaber | PointsColumns.AccSaber);
+        Assert.That(primaryCalls, Is.EqualTo(1));
+        Assert.That(calls, Is.EqualTo(new[] { RatingProvider.ScoreSaber, RatingProvider.ScoreSaber,
+            RatingProvider.AccSaberReloaded, RatingProvider.AccSaberReloaded }));
+        Assert.That(session.Enrichment!.Rows.Select(row => row.OtherRating),
+            Is.EqualTo(original.Rows.Select(row => row.OtherRating)));
+
+        await session.ShowAsync(page.Query, refresh: true);
+        Assert.That(primaryCalls, Is.EqualTo(2));
+        Assert.That(calls.Count(provider => provider == RatingProvider.ScoreSaber), Is.EqualTo(4));
+    });
+
     [TestCase(RatingProvider.BeatLeader, PointsColumns.None, null)]
     [TestCase(RatingProvider.BeatLeader, PointsColumns.BeatLeader, null)]
     [TestCase(RatingProvider.BeatLeader, PointsColumns.ScoreSaber, RatingProvider.ScoreSaber)]

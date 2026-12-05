@@ -23,6 +23,7 @@ public sealed class BoardView : BSMLResourceViewController
     private LeaderboardQuery? _query;
     private RatingProvider _provider;
     private PointsColumns _pointsColumns;
+    private bool _scoreVisible;
     private bool _visible;
     private bool _parsed;
     private CancellationTokenSource? _replayCheck;
@@ -52,6 +53,12 @@ public sealed class BoardView : BSMLResourceViewController
         if (_session != null) _ = ObserveAsync(_session.SetPointsColumnsAsync(columns));
     }
 
+    internal void SetScoreVisible(bool visible)
+    {
+        _scoreVisible = visible;
+        _table?.SetScoreVisible(visible);
+    }
+
     protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
     {
         base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
@@ -60,6 +67,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table = _root.gameObject.AddComponent<BoardTable>();
             _table.Initialize(_root);
             _table.SetPointsColumns(_pointsColumns);
+            _table.SetScoreVisible(_scoreVisible);
             if (ReplayVerifier != null || ScoreSaberReplay != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
             _table.CanStartReplay = ReplayFlow != null;
             _table.HasBeatLeaderReplay = ReplayVerifier != null;
@@ -206,6 +214,8 @@ public sealed class BoardPanel : BSMLResourceViewController
     internal Action<int>? MovePage;
     internal Action? GoToFirstPage;
     internal Action? GoToLastPage;
+    internal ColumnSettings? ColumnSettings { get; set; }
+    internal Action<string>? SettingsError { get; set; }
     internal string IntegrationHint { get; set; } = "";
     private bool _integrationHintInstalled;
     [UIComponent("selection")] private TMP_Text _selection = null!;
@@ -260,7 +270,21 @@ public sealed class BoardPanel : BSMLResourceViewController
     [UIAction("first")] private void FirstPage() => GoToFirstPage?.Invoke();
     [UIAction("last")] private void LastPage() => GoToLastPage?.Invoke();
     [UIAction("next")] private void NextPage() => MovePage?.Invoke(1);
-    protected override void OnDestroy() { Refresh = null; SelectPrimary = null; MovePage = null; GoToFirstPage = null; GoToLastPage = null; base.OnDestroy(); }
+    [UIAction("columns")] private void OpenColumns() => ColumnSettings?.Show(gameObject, message => SettingsError?.Invoke(message));
+    protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
+    {
+        ColumnSettings?.Hide();
+        base.DidDeactivate(removedFromHierarchy, screenSystemDisabling);
+    }
+    private void OnDisable() => ColumnSettings?.Hide();
+    protected override void OnDestroy()
+    {
+        ColumnSettings?.Hide();
+        ColumnSettings = null;
+        SettingsError = null;
+        Refresh = null; SelectPrimary = null; MovePage = null; GoToFirstPage = null; GoToLastPage = null;
+        base.OnDestroy();
+    }
 }
 
 

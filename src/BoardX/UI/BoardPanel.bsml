@@ -1,5 +1,8 @@
 <vertical pad="1" spacing="1" pref-width="80" pref-height="22">
-  <text id="selection" text="BoardX" font-size="2.3" align="Center" pref-height="3" />
+  <horizontal spacing="1" pref-height="5">
+    <text id="selection" text="BoardX" font-size="2.3" align="Center" pref-width="44" pref-height="5" />
+    <button text="Columns" on-click="columns" min-width="19" pref-width="19" min-height="5" pref-height="5" font-size="2.3" />
+  </horizontal>
   <horizontal spacing="1" pref-height="6">
     <button text="Auto" on-click="auto" min-width="18" pref-width="18" min-height="6" pref-height="6" font-size="2.5" />
     <button text="BL" on-click="bl" min-width="18" pref-width="18" min-height="6" pref-height="6" font-size="2.5" />
