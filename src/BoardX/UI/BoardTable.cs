@@ -105,7 +105,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _bounds = size;
         var availableWidth = size.x > 10 ? size.x : BoardStyle.DefaultWidth;
         var availableHeight = size.y > 10 ? size.y : BoardStyle.PreviousHeight;
-        var width = Mathf.Clamp(availableWidth, BoardStyle.MinLayoutWidth, BoardStyle.MaxWidth);
+        var width = Mathf.Max(availableWidth, BoardStyle.MinLayoutWidth);
         // Use the native top edge and keep the prior footer clear of the separate song statistics.
         var usableHeight = (availableHeight + Mathf.Min(availableHeight, BoardStyle.PreviousHeight)) * .5f;
         var height = Mathf.Max(BoardStyle.PreviousHeight, usableHeight);

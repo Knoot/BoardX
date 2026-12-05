@@ -1,0 +1,19 @@
+# Отрисовка BoardX в Beat Saber 1.40.8
+
+## Что подтверждено
+
+- В 0.12.2 в игре текст отобразился в таблице, а белая структура появилась слева. Владение этой структурой по одному скриншоту не установлено. Лог 0.12.2 подтвердил размеры штатной таблицы 76 × 60, но не содержал снимка компонентов. Успешная загрузка 0.12.3 есть в логе, визуальный итог эксперимента с обычным Image по нему не определяется.
+- IL установленной BSML 1.12.5 подтверждает слой UI (5), HMUI.ImageView, NoGlowMat и BlankSprite в ImageTag. В BoardX непрозрачный WhitePixel используется для однотонной заливки. Код получает заимствованные ресурсы перед созданием панелей. При их отсутствии незавершённое собственное представление скрывается и очищается. BoardX не изменяет и не освобождает заимствованные ресурсы. [ImageTag](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Tags/ImageTag.cs) · [ImageResources](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Utilities.cs#L475-L519)
+- BSML BackgroundTag добавляет ContentSizeFitter. BoardX отключает fitter на собственном корне до задания размеров. Из фонового шаблона берётся спрайт, а собственный фон создаётся тем же фабричным методом, что и подложки. Градиент отключён, оба градиентных цвета нейтральны, tint и alpha задаются явно. При отсутствии border применяется Simple. [BackgroundTag](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Tags/BackgroundTag.cs) · [Backgroundable](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Components/Backgroundable.cs#L83-L102)
+- BeatSaberUI.CreateViewController устанавливает TexCoord2 и VRGraphicRaycaster. BoardX наследует этот Canvas и его кривизну. ButtonTag клонирует штатную кнопку. Кнопки BoardX сохраняют собственный Button и графику на совместимом слое, а корректность наведения, нажатия и disabled проверяется в игре. Глобальный патч HMUI не вводился. [BeatSaberUI](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/BeatSaberUI.cs) · [ButtonTag](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Tags/ButtonTag.cs) · [Filled Image Patch](https://github.com/monkeymanboy/BeatSaberMarkupLanguage/blob/b25aac67022343d3982396588294f9a91d66163c/BeatSaberMarkupLanguage/Harmony%20Patches/ImageViewFilledImagePatch.cs)
+
+Отсутствие совместимой конфигурации графики и конкурирующий fitter подтверждены кодом 0.12.2 и API BSML. Влияние каждого отличия на белую структуру, смещение и ввод ещё проверяется в игре.
+
+## Проверка 0.12.4
+
+Снимок BoardX rendering пишется на уровне Debug один раз после первого рассчитанного кадра активной таблицы. В нём есть иерархия, Canvas, слой, координаты, размеры, масштаб, anchors, pivot, материал, shader, спрайт и текстура, градиент, tint, raycast, clipping и видимость. Снимок охватывает фон, скруглённую карточку, однотонную строку, кнопку, PNG-иконки и TMP. Скрытие отменяет ожидающий снимок. В ходе Shadow он не запускается.
+
+1. Войти в BoardX и сверить фон, скругления, однотонные строки, альфа и цвет. Проверить совпадение координат текста, иконок и подложек при движении головы и по краям Canvas.
+2. Проверить ввод и отключённые состояния кнопок, открытие Settings и десять читаемых строк с отдельной строкой You. Сверить общий footer и соседнюю статистику игры.
+3. Проверить звезду во всех трёх карточках. Подсказка AS поясняет отдельную шкалу Complexity. Для BL и SS сохраняется шкала Stars.
+4. Переключиться в BL и SS для проверки штатного заголовка. Если белая структура повторится, сопоставить снимок BoardX с её положением и проверить иерархию активного кадра до вывода о владельце.

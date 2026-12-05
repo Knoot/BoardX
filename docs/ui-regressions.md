@@ -67,3 +67,7 @@
 Actual AP от AS не является сомнительной оценкой. `?` относится только к соответствию **прохождения**, как согласовано в спецификации. В [ScoreService commit b098761](https://github.com/accsaber/accsaber-reloaded-backend/blob/b0987612d31364c663adb64dc7bf876b0039e3bb/src/main/java/com/accsaber/backend/service/score/ScoreService.java) findRecentMatchingPlay использует scoreNoMods и временное окно, после чего backfillExistingScore достраивает поля. Поэтому одно наличие blScoreId/ssScoreId не доказывает тождество физического прохождения. Маркер Unknown сохранён, подсказка теперь прямо говорит: actual points, same play not confirmed. Все ID и происхождение остаются в собственных DTO, без автоматического связывания аккаунтов.
 
 Проверки 0.3.1: 71 offline test case, Release build без warnings/errors, три explicit live tests (SS page/metadata, unranked regression map, personal BL/AS и suppression SS). Геометрия/affinity bindings проверены статически; повторный игровой/VR тест 0.3.1 не выполнялся агентом.
+
+В игровом прогоне 0.12.2 текст был на месте, но подложки и кнопки отрисовались левее белыми, а иконки не были видны. В 0.12.3 собственные панели, иконки и фон используют Unity UI Image. Из шаблона BSML переиспользуется только спрайт скругления. Игровая проверка исправления открыта.
+
+В 0.12.4 графические компоненты приведены к контракту BSML ImageTag. Добавлен однократный снимок Canvas и отрисовки. Прежняя попытка с обычным Unity Image не является окончательным исправлением. [Проверенные свойства и сценарий](ui-rendering.md).

@@ -27,7 +27,6 @@ internal static class BoardStyle
     internal const float FooterHeight = 2.6f;
     internal const float ControlWidth = 5f;
     internal const float ScopeWidth = 15f;
-    internal const float MaxWidth = 90f;
     internal const float DefaultWidth = 80f;
     internal const float PreviousHeight = 46f;
     internal const float MinLayoutWidth = 56f;

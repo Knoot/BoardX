@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Threading;
 using System.Threading.Tasks;
 using BoardX.Core;
@@ -33,6 +34,8 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<int>? PageAction;
     internal Action<LeaderboardScope>? ScopeAction;
     private bool _parsed;
+    private bool _renderingSnapshotCaptured;
+    private Coroutine? _renderingSnapshot;
     private CancellationTokenSource? _replayCheck;
     private bool _discardReplayCheck;
     internal ReplayVerification? ReplayVerifier { get; set; }
@@ -165,7 +168,22 @@ public sealed class BoardView : BSMLResourceViewController
             if (_nativeTable != null)
                 _logger?.Debug("BoardX native table bounds: " + ((RectTransform)_nativeTable.transform).rect.size);
         }
-        if (_nativeTable != null) _table.SetBounds(((RectTransform)_nativeTable.transform).rect.size);
+        if (_nativeTable != null)
+        {
+            _table.SetBounds(((RectTransform)_nativeTable.transform).rect.size);
+            if (!_renderingSnapshotCaptured && _renderingSnapshot == null && isActiveAndEnabled)
+                _renderingSnapshot = StartCoroutine(CaptureRenderingSnapshot());
+        }
+    }
+
+    private IEnumerator CaptureRenderingSnapshot()
+    {
+        yield return new WaitForEndOfFrame();
+        _renderingSnapshot = null;
+        if (!_visible || _nativeTable == null || _table == null || _logger == null) yield break;
+        _renderingSnapshotCaptured = true;
+        try { _table.LogRenderingSnapshot(_logger.Debug); }
+        catch (Exception error) { _logger.Debug("BoardX rendering snapshot: " + error.GetType().Name); }
     }
 
     protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
@@ -175,6 +193,11 @@ public sealed class BoardView : BSMLResourceViewController
     {
         var wasVisible = _visible;
         _visible = false;
+        if (_renderingSnapshot != null)
+        {
+            StopCoroutine(_renderingSnapshot);
+            _renderingSnapshot = null;
+        }
         ReleaseNativeHeaderMask();
         CloseSettings?.Invoke();
         CancelReplayCheck();
