@@ -22,6 +22,8 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     private readonly LeaderboardSession _session;
     private readonly LocalPlayerSource _localPlayer;
     private readonly CompatibilityChecker _compatibility = new();
+    private readonly DiContainer _menu;
+    private readonly SoloFreePlayFlowCoordinator? _soloFlow;
     private BoardView? _view;
     private BoardPanel? _panel;
     private bool _disposed;
@@ -33,10 +35,12 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
     protected override string leaderboardId => "";
 
     [Inject]
-    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger,
-        [InjectOptional] IPlatformUserModel? platformUser = null)
+    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu,
+        [InjectOptional] IPlatformUserModel? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
+        _menu = menu;
+        _soloFlow = soloFlow;
         _transport = new LeaderboardHttpTransport(_client);
         var ssStatus = new ScoreSaberRankingStatus(_transport);
         _localPlayer = new LocalPlayerSource(platformUser);
@@ -58,7 +62,11 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _panel.MovePage = MovePage;
         _panel.GoToFirstPage = GoToFirstPage;
         _panel.GoToLastPage = GoToLastPage;
-        _panel.IntegrationHint = _compatibility.Describe();
+        var replayCheck = _compatibility.CheckReplayNavigator(_menu);
+        _view.ReplayVerifier = _compatibility.ReplayVerification;
+        _view.ReplayFlow = _soloFlow;
+        _logger.Info(replayCheck);
+        _panel.IntegrationHint = _compatibility.Describe() + "\n" + replayCheck;
         _session.Changed += OnStateChanged;
         UpdateContext();
         _manager.Register(this);

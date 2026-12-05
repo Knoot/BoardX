@@ -4,6 +4,7 @@ using BoardX.Core;
 using BeatSaberMarkupLanguage;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 using UnityEngine.UI;
 
@@ -28,6 +29,9 @@ internal sealed class BoardTable : MonoBehaviour
     private EnrichmentSnapshot? _secondary;
     private LeaderboardState? _state;
     private RatingProvider _provider;
+    private string? _replayStatus;
+    internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
+    internal bool CanStartReplay { get; set; }
 
     internal void Initialize(RectTransform root)
     {
@@ -46,6 +50,12 @@ internal sealed class BoardTable : MonoBehaviour
                 {
                     cell.raycastTarget = true;
                     _cellHints[row, column] = CreateHint(cell);
+                    if (column == 4)
+                    {
+                        var click = cell.gameObject.AddComponent<ReplayCheckClick>();
+                        click.Table = this;
+                        click.Row = row;
+                    }
                 }
             }
         }
@@ -226,6 +236,7 @@ internal sealed class BoardTable : MonoBehaviour
 
     private void UpdateStatus()
     {
+        if (_replayStatus != null) { _status.text = _replayStatus; return; }
         if (_page == null) { _status.text = _state?.Message ?? ""; return; }
         var metadata = _page.Metadata;
         var rating = metadata == null ? "" : " · " + metadata.DisplayStatus
@@ -302,13 +313,34 @@ internal sealed class BoardTable : MonoBehaviour
         }
         if (_page == null || row >= _page.Rows.Count) return "";
         if (column == 4)
-            return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
+        {
+            var score = _page.Rows[row];
+            var hint = PrimaryPointsHint(_page, score.Pp, personal: false);
+            if (_page.Query.Provider == RatingProvider.BeatLeader && score.BeatLeaderReplayUri != null)
+                hint += VerifyReplay == null ? "\nBL replay link available"
+                    : CanStartReplay ? "\nClick to watch BL replay" : "\nClick to verify BL replay";
+            return hint;
+        }
         else
         {
             if (_secondary == null) return "";
             var cell = column == 5 ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber;
             return SecondaryHint(cell);
         }
+    }
+
+    internal void CheckReplayAt(int index)
+    {
+        if (_page?.Query.Provider != RatingProvider.BeatLeader || index >= _page.Rows.Count) return;
+        var row = _page.Rows[index];
+        if (row.BeatLeaderReplayUri != null) VerifyReplay?.Invoke(_page, row);
+    }
+
+    internal void SetReplayStatus(string? status)
+    {
+        if (_replayStatus == status) return;
+        _replayStatus = status;
+        UpdateStatus();
     }
 
     private static string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
@@ -397,5 +429,15 @@ internal sealed class BoardTable : MonoBehaviour
     {
         rect.anchorMin = rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
         rect.anchoredPosition = new Vector2(x, -y); rect.sizeDelta = new Vector2(width, height);
+    }
+}
+
+internal sealed class ReplayCheckClick : MonoBehaviour, IPointerClickHandler
+{
+    internal BoardTable Table = null!;
+    internal int Row;
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData.button == PointerEventData.InputButton.Left) Table.CheckReplayAt(Row);
     }
 }

@@ -140,9 +140,19 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             double? pp = token.Value<bool?>("withPp") == true ? token.Value<double?>("pp") : null;
             ScoreJson.Validate(rank, score, accuracy, pp);
             rows.Add(new ScoreRow(new PlayerIdentity("BeatLeader", id, player.Value<string>("platform")), ScoreJson.Id(token["id"]),
-                player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("timeset"), token.Value<string>("modifiers")));
+                player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("timeset"), token.Value<string>("modifiers"),
+                ReplayUri(token["replay"])));
         }
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
+    }
+
+    private static Uri? ReplayUri(JToken? token)
+    {
+        if (token?.Type != JTokenType.String || !Uri.TryCreate(token.Value<string>(), UriKind.Absolute, out var uri))
+            return null;
+        return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
+            && uri.Host == "cdn.replays.beatleader.com" && uri.Fragment.Length == 0
+            && uri.AbsolutePath.EndsWith(".bsor", StringComparison.OrdinalIgnoreCase) ? uri : null;
     }
 
 }

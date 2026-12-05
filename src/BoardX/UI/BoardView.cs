@@ -1,4 +1,6 @@
 using System;
+using System.Threading;
+using System.Threading.Tasks;
 using BoardX.Core;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
@@ -21,6 +23,10 @@ public sealed class BoardView : BSMLResourceViewController
     private RatingProvider _provider;
     private bool _visible;
     private bool _parsed;
+    private CancellationTokenSource? _replayCheck;
+    private bool _discardReplayCheck;
+    internal ReplayVerification? ReplayVerifier { get; set; }
+    internal SoloFreePlayFlowCoordinator? ReplayFlow { get; set; }
 
     internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
     { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; }
@@ -29,7 +35,11 @@ public sealed class BoardView : BSMLResourceViewController
         _logger?.Debug($"BoardX {query.ProviderName}/{query.Context} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode} page={query.PageNumber}: {error.GetType().Name}: {error.Message}");
 
     internal void SetQuery(LeaderboardQuery? query, RatingProvider provider)
-    { _query = query; _provider = provider; if (_visible) StartLoad(false); }
+    {
+        if (!Equals(_query, query)) CancelReplayCheck();
+        _query = query; _provider = provider;
+        if (_visible) StartLoad(false);
+    }
 
     protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
     {
@@ -38,6 +48,8 @@ public sealed class BoardView : BSMLResourceViewController
         {
             _table = _root.gameObject.AddComponent<BoardTable>();
             _table.Initialize(_root);
+            if (ReplayVerifier != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
+            _table.CanStartReplay = ReplayFlow != null;
             _parsed = true;
         }
         UpdateBounds();
@@ -71,8 +83,38 @@ public sealed class BoardView : BSMLResourceViewController
     protected override void DidDeactivate(bool removedFromHierarchy, bool screenSystemDisabling)
     { Hide(); base.DidDeactivate(removedFromHierarchy, screenSystemDisabling); }
     private void OnDisable() => Hide();
-    private void Hide() { _visible = false; _session?.Hide(); _session?.ClearCache(); _table?.HideHint(); }
-    internal void Reload() { if (_visible) StartLoad(true); }
+    private void Hide() { _visible = false; CancelReplayCheck(); _session?.Hide(); _session?.ClearCache(); _table?.HideHint(); }
+    internal void Reload() { if (_visible) { CancelReplayCheck(); StartLoad(true); } }
+
+    private void CancelReplayCheck()
+    {
+        _discardReplayCheck = true;
+        _replayCheck?.Cancel();
+        _table?.SetReplayStatus(null);
+    }
+
+    private async Task VerifyReplayAsync(LeaderboardPage page, ScoreRow row)
+    {
+        if (!_visible || _replayCheck != null || ReplayVerifier == null || !Equals(page.Query, _query)) return;
+        using var check = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _replayCheck = check;
+        _discardReplayCheck = false;
+        _table?.SetReplayStatus("Checking BL replay…");
+        string result;
+        try { result = await ReplayVerifier.CheckAsync(row, page.Map, ReplayFlow, check.Token); }
+        catch (OperationCanceledException) { result = "Replay check timed out"; }
+        catch (Exception error)
+        {
+            _logger?.Warn("BL replay check: " + error.GetBaseException().GetType().Name);
+            result = "Replay check failed";
+        }
+        finally { _replayCheck = null; }
+        if (_visible && !_discardReplayCheck && Equals(page.Query, _query))
+        {
+            _table?.SetReplayStatus(result);
+            _logger?.Info("BL replay check: " + result);
+        }
+    }
     private void StartLoad(bool refresh)
     {
         if (_session == null || !_parsed) return;
