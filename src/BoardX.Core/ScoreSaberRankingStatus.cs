@@ -64,9 +64,10 @@ public sealed class ScoreSaberRankingStatus
 
     public static RankingStatus Parse(MapContext map, string json) => ParseMetadata(map, json).Ranking;
 
-    public static ScoreSaberMapMetadata ParseMetadata(MapContext map, string json)
+    public static ScoreSaberMapMetadata ParseMetadata(MapContext map, string json) => ParseMetadata(map, ScoreJson.Read(json));
+
+    internal static ScoreSaberMapMetadata ParseMetadata(MapContext map, JObject root)
     {
-        var root = ScoreJson.Read(json);
         if (!StringComparer.OrdinalIgnoreCase.Equals(root["map"]?.Value<string>("hash"), map.Hash)
             || root["difficulty"]?.Value<int?>("difficulty") != ScoreSaberProvider.DifficultyValue(map)
             || root["difficulty"]?.Value<string>("gameMode") != "SoloStandard") throw new JsonException("ScoreSaber metadata belongs to another map.");

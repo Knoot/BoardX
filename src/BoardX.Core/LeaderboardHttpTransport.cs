@@ -12,16 +12,18 @@ public sealed class LeaderboardHttpTransport : IDisposable
     private const int MaxResponseBytes = 2 * 1024 * 1024;
     private readonly HttpClient _client;
     private readonly Action<string>? _diagnostic;
-    private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim _scoreGate = new SemaphoreSlim(1, 1);
+    private readonly SemaphoreSlim[] _metadataGates = { new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1) };
     private readonly object _backoffLock = new object();
     private readonly DateTimeOffset[] _retryAt = new DateTimeOffset[3];
     // The caller owns the client; one client is reused for the entire menu scope.
     public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null)
     { _client = client; _diagnostic = diagnostic; }
 
-    public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken)
+    public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata = false)
     {
-        try { await _gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
+        var gate = metadata ? _metadataGates[(int)provider] : _scoreGate;
+        try { await gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException)
         {
             _diagnostic?.Invoke(provider + " HTTP cancelled in queue");
@@ -37,7 +39,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.9.16");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.10.0");
                 using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode)
                 {
@@ -75,9 +77,13 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 throw;
             }
         }
-        finally { _gate.Release(); }
+        finally { gate.Release(); }
     }
 
-    public void Dispose() => _gate.Dispose();
+    public void Dispose()
+    {
+        _scoreGate.Dispose();
+        foreach (var gate in _metadataGates) gate.Dispose();
+    }
 }
 

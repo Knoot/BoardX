@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -17,11 +18,52 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 {
     private readonly LeaderboardHttpTransport _transport;
     private readonly ScoreSaberRankingStatus _ssStatus;
-    public RestSecondaryProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? ssStatus = null)
-    { _transport = transport; _ssStatus = ssStatus ?? new ScoreSaberRankingStatus(transport); }
+    private readonly bool _checkScoreSaberMetadata;
+    public RestSecondaryProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? ssStatus = null,
+        bool checkScoreSaberMetadata = true)
+    { _transport = transport; _ssStatus = ssStatus ?? new ScoreSaberRankingStatus(transport); _checkScoreSaberMetadata = checkScoreSaberMetadata; }
 
     public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, true, cancellationToken);
     internal Task<SecondaryScore?> LoadPersonalAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, false, cancellationToken);
+
+    internal async Task<SecondaryTopPage> LoadTopAsync(RatingMapMetadata metadata, CancellationToken token)
+    {
+        var key = metadata.Key;
+        var scores = new Dictionary<string, SecondaryScore>(StringComparer.Ordinal);
+        if (key.Provider == RatingProvider.AccSaberReloaded)
+        {
+            if (metadata.LeaderboardId == null) return new SecondaryTopPage(scores, null);
+            var json = await _transport.GetAsync(key.Provider, "https://api.accsaber.com/v1/maps/difficulties/"
+                + metadata.LeaderboardId + "/scores?page=0&size=100&sort=score,desc", token).ConfigureAwait(false);
+            var root = ScoreJson.Read(json);
+            var data = root["content"] as JArray ?? throw new JsonException("Missing AS score page.");
+            var total = root.Value<int?>("totalElements");
+            if (root.Value<int?>("number") != 0 || root.Value<int?>("size") != 100 || data.Count > 100
+                || !total.HasValue || total.Value < data.Count)
+                throw new JsonException("Unexpected AS score pagination.");
+            foreach (var row in data)
+            {
+                if (row.Value<bool?>("active") != true || row.Value<bool?>("partial") != false) continue;
+                var player = ScoreJson.Id(row["userId"]);
+                var query = new SecondaryQuery(key.Provider, key.Map, player);
+                var score = Parse(query, row.ToString(Formatting.None));
+                if (score.Points.HasValue && !scores.ContainsKey(player)) scores.Add(player, score);
+            }
+            return new SecondaryTopPage(scores, total);
+        }
+        ILeaderboardProvider provider = key.Provider == RatingProvider.BeatLeader
+            ? new BeatLeaderProvider(_transport) : new ScoreSaberProvider(_transport, loadMetadata: false);
+        var page = await provider.LoadAsync(new LeaderboardQuery(key.Provider, key.Map, 1, 100), token).ConfigureAwait(false);
+        foreach (var row in page.Rows)
+        {
+            var player = row.Player.ProfileId;
+            if (!row.Pp.HasValue || scores.ContainsKey(player)) continue;
+            var query = new SecondaryQuery(key.Provider, key.Map, player);
+            scores.Add(player, new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp,
+                row.Timeset, row.Modifiers, rank: row.Rank));
+        }
+        return new SecondaryTopPage(scores, page.Total);
+    }
 
     private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken)
     {
@@ -29,7 +71,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         var ranking = RankingStatus.Unknown;
         try
         {
-            if (query.Provider == RatingProvider.ScoreSaber)
+            if (_checkScoreSaberMetadata && query.Provider == RatingProvider.ScoreSaber)
             {
                 try { ranking = await _ssStatus.LoadAsync(query.Map, cancellationToken).ConfigureAwait(false); }
                 catch (Exception error) when (!requirePoints && (error is ProviderException || error is System.Net.Http.HttpRequestException || error is JsonException)) { }
@@ -38,7 +80,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             }
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
             var score = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
-            return query.Provider == RatingProvider.ScoreSaber && ranking != RankingStatus.Ranked ? score.WithPoints(null) : score;
+            return _checkScoreSaberMetadata && query.Provider == RatingProvider.ScoreSaber && ranking != RankingStatus.Ranked
+                ? score.WithPoints(null) : score;
         }
         catch (ProviderException ex) when (ex.StatusCode == 404) { return null; }
     }
@@ -62,7 +105,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         return "https://api.accsaber.com/v1/users/" + id + "/scores/by-hash/" + hash + "?difficulty=" + AsDifficulty(difficulty) + "&characteristic=" + mode;
     }
 
-    private static string AsDifficulty(string difficulty) => difficulty == "ExpertPlus" ? "EXPERT_PLUS" : difficulty.ToUpperInvariant();
+    internal static string AsDifficulty(string difficulty) => difficulty == "ExpertPlus" ? "EXPERT_PLUS" : difficulty.ToUpperInvariant();
 
     public static SecondaryScore Parse(SecondaryQuery query, string json)
     {
@@ -109,3 +152,5 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     private static string? OptionalId(JToken? value) => value == null || value.Type == JTokenType.Null ? null : ScoreJson.Id(value);
 }
+
+internal sealed record SecondaryTopPage(IReadOnlyDictionary<string, SecondaryScore> Scores, int? Total);

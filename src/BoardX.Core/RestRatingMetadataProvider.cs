@@ -1,0 +1,82 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+
+namespace BoardX.Core;
+
+public sealed class RestRatingMetadataProvider
+{
+    private readonly LeaderboardHttpTransport _transport;
+    public RestRatingMetadataProvider(LeaderboardHttpTransport transport) => _transport = transport;
+
+    public async Task<RatingMapMetadata?> LoadAsync(RatingMapKey key, CancellationToken token)
+    {
+        var map = key.Map;
+        if (key.Provider == RatingProvider.ScoreSaber && map.Mode != "Standard") return null;
+        var url = key.Provider switch
+        {
+            RatingProvider.BeatLeader => "https://api.beatleader.com/leaderboard/" + map.Hash + "/" +
+                Uri.EscapeDataString(map.Difficulty) + "/" + Uri.EscapeDataString(map.Mode),
+            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash +
+                "/SoloStandard/" + ScoreSaberProvider.DifficultyValue(map).ToString(CultureInfo.InvariantCulture),
+            _ => "https://api.accsaber.com/v1/maps/hash/" + map.Hash + "?difficulty=" + RestSecondaryProvider.AsDifficulty(map.Difficulty)
+        };
+        try
+        {
+            var json = await _transport.GetAsync(key.Provider, url, token, metadata: true).ConfigureAwait(false);
+            return Parse(key, json);
+        }
+        catch (ProviderException error) when (error.StatusCode == 404)
+        { return new RatingMapMetadata(key, MapRanking.Unavailable, "Unavailable", null, false, default); }
+    }
+
+    internal static RatingMapMetadata? Parse(RatingMapKey key, string json)
+    {
+        var map = key.Map;
+        if (key.Provider == RatingProvider.BeatLeader)
+        {
+            var (stars, status) = BeatLeaderProvider.ParseMetadata(map, json);
+            if (status is not (>= 0 and <= 7)) return null;
+            var labels = new[] { "Unranked", "Nominated", "Qualified", "Ranked", "Unrankable", "Outdated", "Event", "OST" };
+            return new RatingMapMetadata(key, status is 2 or 3 ? MapRanking.Ranked : MapRanking.Unranked,
+                labels[status.Value], stars, status is 1 or 2, default);
+        }
+        if (key.Provider == RatingProvider.ScoreSaber)
+        {
+            var scoreSaber = ScoreJson.Read(json);
+            var metadata = ScoreSaberRankingStatus.ParseMetadata(map, scoreSaber);
+            if (metadata.Ranking == RankingStatus.Unknown) return null;
+            return new RatingMapMetadata(key, metadata.Ranking == RankingStatus.Ranked ? MapRanking.Ranked : MapRanking.Unranked,
+                metadata.DisplayStatus, metadata.Stars, metadata.RawStatus == "QUALIFIED", default);
+        }
+        var root = ScoreJson.Read(json);
+        if (!StringComparer.OrdinalIgnoreCase.Equals(root.Value<string>("songHash"), map.Hash)) return null;
+        if (root["difficulties"] is not JArray difficulties) return null;
+        JObject? match = null;
+        foreach (var difficulty in difficulties.OfType<JObject>())
+        {
+            if (difficulty.Value<string>("difficulty") != RestSecondaryProvider.AsDifficulty(map.Difficulty)
+                || difficulty.Value<string>("characteristic") != map.Mode) continue;
+            if (match != null) return null;
+            match = difficulty;
+        }
+        if (match == null) return new RatingMapMetadata(key, MapRanking.Unavailable, "Unavailable", null, false, default);
+        var rankedAt = match["rankedAt"];
+        if (rankedAt == null) return null;
+        if (rankedAt.Type == JTokenType.Null)
+            return new RatingMapMetadata(key, MapRanking.Unranked, "Unranked", null, false, default);
+        if (!DateTimeOffset.TryParse(rankedAt.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)) return null;
+        var complexity = match["complexity"];
+        var value = complexity?.Type is JTokenType.Integer or JTokenType.Float ? complexity.Value<double>() : double.NaN;
+        return new RatingMapMetadata(key, MapRanking.Ranked, "Ranked",
+            value >= 0 && !double.IsInfinity(value) ? value : null, false, default,
+            Guid.TryParse(match.Value<string>("id"), out var id) ? id.ToString() : null,
+            ReadCount(match["statistics"]?["totalScores"]));
+    }
+
+    private static int? ReadCount(JToken? value) => value?.Type == JTokenType.Integer
+        && int.TryParse(value.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var count) ? count : null;
+}

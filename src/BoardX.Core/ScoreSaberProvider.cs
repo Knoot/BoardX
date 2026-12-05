@@ -13,8 +13,9 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
 {
     private readonly LeaderboardHttpTransport _transport;
     private readonly ScoreSaberRankingStatus _status;
-    public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
-    { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); }
+    private readonly bool _loadMetadata;
+    public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true)
+    { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); _loadMetadata = loadMetadata; }
     internal void ClearMetadata(MapContext map) => _status.ClearCache(map);
 
     public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
@@ -23,11 +24,12 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var difficulty = DifficultyValue(query.Map);
         var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + query.Map.Hash + "/SoloStandard/"
             + difficulty.ToString(CultureInfo.InvariantCulture) + "/scores?page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
-            + "&limit=10&sort=score&sortDirection=desc";
+            + "&limit=" + query.PageSize.ToString(CultureInfo.InvariantCulture) + "&sort=score&sortDirection=desc";
         try
         {
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
             var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
+            if (!_loadMetadata) return page;
             ScoreSaberMapMetadata? metadata;
             try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is ProviderException || ex is System.Net.Http.HttpRequestException || ex is JsonException)
@@ -93,8 +95,8 @@ public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
 {
     private readonly BeatLeaderProvider _beatLeader;
     private readonly ScoreSaberProvider _scoreSaber;
-    public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null)
-    { _beatLeader = new BeatLeaderProvider(transport, loadStars: true); _scoreSaber = new ScoreSaberProvider(transport, status); }
+    public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true)
+    { _beatLeader = new BeatLeaderProvider(transport, loadStars: loadMetadata); _scoreSaber = new ScoreSaberProvider(transport, status, loadMetadata); }
     internal void ClearBeatLeaderMetadata(MapContext map) => _beatLeader.ClearMetadata(map);
     internal void ClearScoreSaberMetadata(MapContext map) => _scoreSaber.ClearMetadata(map);
     internal Task<LeaderboardPage> LoadBeatLeaderAsync(LeaderboardQuery query, CancellationToken token,

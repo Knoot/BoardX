@@ -37,16 +37,19 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     public RatingProvider Provider { get; }
     public MapContext Map { get; }
     public int PageNumber { get; }
-    public int PageSize => 10;
+    public int PageSize { get; }
     public string Context => Provider == RatingProvider.BeatLeader ? "general" : "active-realm";
     public string Scope => "global";
     public string? PlayerId => null;
     public string ProviderName => Provider.ToString();
     public LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber = 1)
+        : this(provider, map, pageNumber, 10) { }
+
+    internal LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber, int pageSize)
     {
         if (provider != RatingProvider.BeatLeader && provider != RatingProvider.ScoreSaber) throw new ArgumentOutOfRangeException(nameof(provider));
         if (pageNumber < 1) throw new ArgumentOutOfRangeException(nameof(pageNumber));
-        Provider = provider; Map = map ?? throw new ArgumentNullException(nameof(map)); PageNumber = pageNumber;
+        Provider = provider; Map = map ?? throw new ArgumentNullException(nameof(map)); PageNumber = pageNumber; PageSize = pageSize;
     }
     public bool Equals(LeaderboardQuery? other) => other != null && Provider == other.Provider && Map.Equals(other.Map)
         && PageNumber == other.PageNumber && PageSize == other.PageSize && Context == other.Context && Scope == other.Scope && PlayerId == other.PlayerId;

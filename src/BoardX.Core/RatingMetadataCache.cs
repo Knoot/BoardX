@@ -1,0 +1,156 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+
+namespace BoardX.Core;
+
+public enum MapRanking { Unknown, Ranked, Unranked, Unavailable }
+
+public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, string Context)
+{
+    public static RatingMapKey For(RatingProvider provider, MapContext map) => new RatingMapKey(provider, map,
+        provider == RatingProvider.BeatLeader ? "general" : provider == RatingProvider.ScoreSaber ? "active-realm" : "ranked");
+}
+
+public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
+    bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
+    [property: JsonIgnore] int? GlobalTotal = null);
+
+internal static class RatingMetadataPolicy
+{
+    internal const int Capacity = 1024;
+    internal static readonly TimeSpan Ranked = TimeSpan.FromDays(7);
+    internal static readonly TimeSpan Negative = TimeSpan.FromDays(1);
+    internal static readonly TimeSpan Intermediate = TimeSpan.FromHours(1);
+    internal static readonly TimeSpan Count = TimeSpan.FromMinutes(2);
+}
+
+// Owner-thread cache. An operation belongs to the active map, not the page or column that awaits it.
+public sealed class RatingMetadataCache
+{
+    private readonly Dictionary<RatingMapKey, RatingMapMetadata> _entries = new();
+    private readonly Dictionary<RatingMapKey, (int Total, DateTimeOffset At)> _totals = new();
+    private readonly Dictionary<RatingMapKey, Task<RatingMapMetadata?>> _pending = new();
+    private readonly Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> _load;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly string? _path;
+    private readonly Task<RatingMapMetadata[]> _disk;
+    private Task _save = Task.CompletedTask;
+    private bool _restored;
+
+    public RatingMetadataCache(Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> load,
+        string? path = null, Func<DateTimeOffset>? now = null)
+    {
+        _load = load;
+        _path = path;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        _disk = path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(path));
+    }
+
+    public async Task<RatingMapMetadata?> ResolveAsync(RatingMapKey key, bool refresh,
+        Action<RatingMapMetadata> display, CancellationToken token)
+    {
+        var saved = await _disk;
+        token.ThrowIfCancellationRequested();
+        if (!_restored)
+        {
+            foreach (var entry in saved) _entries[entry.Key] = entry;
+            _restored = true;
+        }
+        if (_entries.TryGetValue(key, out var cached))
+        {
+            display(cached);
+            if (!refresh && IsFresh(cached)) return cached;
+        }
+        if (!_pending.TryGetValue(key, out var task))
+        {
+            task = LoadAsync(key, token);
+            _pending.Add(key, task);
+        }
+        RatingMapMetadata? current;
+        try { current = await task; }
+        finally
+        {
+            if (_pending.TryGetValue(key, out var pending) && ReferenceEquals(pending, task))
+                _pending.Remove(key);
+        }
+        if (current != null && !token.IsCancellationRequested) display(current);
+        return current;
+    }
+
+    private bool IsFresh(RatingMapMetadata metadata)
+    {
+        var ttl = metadata.Intermediate ? RatingMetadataPolicy.Intermediate
+            : metadata.Ranking == MapRanking.Ranked ? RatingMetadataPolicy.Ranked : RatingMetadataPolicy.Negative;
+        return metadata.ConfirmedAt <= _now() && _now() - metadata.ConfirmedAt < ttl;
+    }
+
+    internal void CancelPending() => _pending.Clear();
+    public Task FlushAsync() => _save;
+    public int? GetGlobalTotal(RatingMapKey key) =>
+        _totals.TryGetValue(key, out var total) && _now() - total.At < RatingMetadataPolicy.Count ? total.Total : null;
+
+    public void RecordGlobalTotal(RatingMapKey key, int total)
+    {
+        if (total < 0) return;
+        if (_totals.Count >= RatingMetadataPolicy.Capacity && !_totals.ContainsKey(key))
+            _totals.Remove(_totals.OrderBy(item => item.Value.At).First().Key);
+        _totals[key] = (total, _now());
+    }
+
+    private async Task<RatingMapMetadata?> LoadAsync(RatingMapKey key, CancellationToken token)
+    {
+        try
+        {
+            var result = await _load(key, token);
+            token.ThrowIfCancellationRequested();
+            if (result == null || result.Key != key || result.Ranking == MapRanking.Unknown) return null;
+            if (result.GlobalTotal is int total) RecordGlobalTotal(key, total);
+            result = result with { ConfirmedAt = _now() };
+            if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))
+                _entries.Remove(_entries.Values.OrderBy(entry => entry.ConfirmedAt).First().Key);
+            _entries[key] = result;
+            if (_path != null) _save = SaveAfterAsync(_save, _path, _entries.Values.ToArray());
+            return result;
+        }
+        catch (Exception error) when (error is ProviderException || error is HttpRequestException ||
+            error is JsonException || error is FormatException || error is InvalidCastException ||
+            error is OverflowException || error is OperationCanceledException)
+        { return null; }
+    }
+
+    private static RatingMapMetadata[] Read(string path)
+    {
+        try
+        {
+            if (!File.Exists(path) || new FileInfo(path).Length > 2 * 1024 * 1024) return Array.Empty<RatingMapMetadata>();
+            return (JsonConvert.DeserializeObject<RatingMapMetadata[]>(File.ReadAllText(path)) ?? Array.Empty<RatingMapMetadata>())
+                .Where(entry => entry?.Key?.Map != null && entry.Ranking is MapRanking.Ranked or MapRanking.Unranked or MapRanking.Unavailable)
+                .Take(RatingMetadataPolicy.Capacity).ToArray();
+        }
+        catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is ArgumentException)
+        { return Array.Empty<RatingMapMetadata>(); }
+    }
+
+    private static async Task SaveAfterAsync(Task previous, string path, RatingMapMetadata[] entries)
+    {
+        await previous.ConfigureAwait(false);
+        await Task.Run(() =>
+        {
+            try
+            {
+                var temp = path + ".tmp";
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                File.WriteAllText(temp, JsonConvert.SerializeObject(entries));
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+            catch (Exception error) when (error is IOException || error is UnauthorizedAccessException) { }
+        }).ConfigureAwait(false);
+    }
+}

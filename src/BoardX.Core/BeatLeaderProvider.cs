@@ -49,7 +49,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         if (query.Provider != RatingProvider.BeatLeader) throw new ArgumentException("Expected a BeatLeader query.", nameof(query));
         var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
             + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/global/page?player=&page="
-            + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=10";
+            + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
         var json = await _transport.GetAsync(query.Provider, url, cancellationToken).ConfigureAwait(false);
         var page = await Task.Run(() => Parse(query, json), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;
@@ -124,7 +124,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         var root = ScoreJson.Read(json);
         var data = root["data"] as JArray ?? throw new JsonException("Missing data array.");
         var metadata = root["metadata"] as JObject ?? throw new JsonException("Missing metadata.");
-        if (metadata.Value<int?>("page") != query.PageNumber || metadata.Value<int?>("itemsPerPage") != 10 || data.Count > 10)
+        if (metadata.Value<int?>("page") != query.PageNumber || metadata.Value<int?>("itemsPerPage") != query.PageSize || data.Count > query.PageSize)
             throw new JsonException("Unexpected pagination.");
         var total = metadata.Value<int?>("total") ?? throw new JsonException("Missing total.");
         if (total < data.Count) throw new JsonException("Invalid total.");

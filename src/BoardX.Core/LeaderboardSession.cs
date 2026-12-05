@@ -12,6 +12,11 @@ public sealed class LeaderboardSession
     private readonly ILeaderboardProvider _provider;
     private readonly SecondaryEnricher? _enricher;
     private readonly PersonalScoreLoader? _personal;
+    private readonly RatingMetadataCache? _metadata;
+    private readonly Dictionary<RatingProvider, Task<RatingMapMetadata?>> _ratingLoads = new();
+    private readonly Dictionary<RatingProvider, RatingMapMetadata> _ratings = new();
+    private CancellationTokenSource? _ratingCancellation;
+    private MapContext? _ratingMap;
     private PointsColumns _pointsColumns;
     private readonly Func<DateTimeOffset> _now;
     private readonly Dictionary<LeaderboardQuery, LeaderboardPage> _cache = new Dictionary<LeaderboardQuery, LeaderboardPage>();
@@ -30,11 +35,13 @@ public sealed class LeaderboardSession
     public event Action<EnrichmentSnapshot>? EnrichmentChanged;
     public PersonalScoreSnapshot? Personal { get; private set; }
     public event Action<PersonalScoreSnapshot>? PersonalChanged;
+    public event Action? RatingsChanged;
+    public IReadOnlyDictionary<RatingProvider, RatingMapMetadata> Ratings => _ratings;
 
     public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
-        PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All)
+        PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All, RatingMetadataCache? metadata = null)
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
-      _pointsColumns = pointsColumns; }
+      _pointsColumns = pointsColumns; _metadata = metadata; }
 
     public Task SetPointsColumnsAsync(PointsColumns columns)
     {
@@ -56,22 +63,61 @@ public sealed class LeaderboardSession
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
         EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)
     {
-        Hide();
+        CancelLoad();
         _visible = true;
         _current = query;
         Enrichment = null;
         Personal = null;
         if (query == null)
         {
+            CancelRatings();
             Publish(new LeaderboardState(LoadStatus.Unsupported, "Select a published custom map (WIP and official maps are not supported in this slice)."));
             return Task.CompletedTask;
         }
+        if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh);
         var generation = _generation;
         var cts = _cancellation = new CancellationTokenSource();
         _load = LoadAsync(query, generation, cts, refresh, retainedPage, retainedEnrichment, retainedPersonal);
         _pending.Add(_load);
         _ = ForgetAsync(_load);
         return _load;
+    }
+
+    private void StartRatings(MapContext map, bool refresh)
+    {
+        if (!map.Equals(_ratingMap) || refresh)
+        {
+            CancelRatings(keepDisplay: map.Equals(_ratingMap));
+            _ratingMap = map;
+            _ratingCancellation = new CancellationTokenSource();
+        }
+        var token = _ratingCancellation!.Token;
+        foreach (RatingProvider provider in Enum.GetValues(typeof(RatingProvider)))
+        {
+            if (_ratingLoads.TryGetValue(provider, out var active) && !active.IsCompleted) continue;
+            var task = _metadata!.ResolveAsync(RatingMapKey.For(provider, map), refresh, value =>
+            {
+                if (token.IsCancellationRequested) return;
+                _ratings[provider] = value;
+                RatingsChanged?.Invoke();
+            }, token);
+            _ratingLoads[provider] = task;
+            _pending.Add(task);
+            _ = ForgetAsync(task);
+        }
+    }
+
+    private void CancelRatings(bool keepDisplay = false)
+    {
+        _ratingCancellation?.Cancel();
+        _ratingCancellation?.Dispose();
+        _ratingCancellation = null;
+        _metadata?.CancelPending();
+        _ratingLoads.Clear();
+        _ratingMap = null;
+        if (keepDisplay || _ratings.Count == 0) return;
+        _ratings.Clear();
+        RatingsChanged?.Invoke();
     }
 
     private async Task ForgetAsync(Task task)
@@ -90,6 +136,7 @@ public sealed class LeaderboardSession
             if (refresh)
             {
                 _cache.Remove(query);
+                _enricher?.ClearTop(query.Map);
                 if (_provider is PrimaryLeaderboardProvider primary)
                 {
                     if (query.Provider == RatingProvider.BeatLeader) primary.ClearBeatLeaderMetadata(query.Map);
@@ -131,6 +178,8 @@ public sealed class LeaderboardSession
                 if (oldest != null) _cache.Remove(oldest);
             }
             _cache[query] = page;
+            if (!fromCache && retainedPage == null && page.Scope == "global")
+                _metadata?.RecordGlobalTotal(RatingMapKey.For(query.Provider, page.Map), page.Total);
             primaryPublished = true;
             if (retainedPage == null) Publish(PageState(page, fromCache));
             var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts, retainedPersonal);
@@ -138,7 +187,7 @@ public sealed class LeaderboardSession
                 {
                     if (_visible && generation == _generation && !cts.IsCancellationRequested)
                     { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
-                }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows);
+                }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows, _metadata == null ? null : _ratingLoads);
             await Task.WhenAll(personalTask, enrichmentTask);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { }
@@ -193,7 +242,8 @@ public sealed class LeaderboardSession
                 if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 PersonalChanged?.Invoke(Personal);
-            }, refresh, cts.Token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary });
+            }, refresh, cts.Token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary },
+                _metadata == null ? null : _ratingLoads);
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
         catch (Exception error)
@@ -216,6 +266,12 @@ public sealed class LeaderboardSession
 
     public void Hide()
     {
+        CancelLoad();
+        CancelRatings();
+    }
+
+    private void CancelLoad()
+    {
         _visible = false;
         ++_generation;
         _cancellation?.Cancel();
@@ -223,7 +279,12 @@ public sealed class LeaderboardSession
         _current = null;
     }
 
-    public Task DrainAsync() => Task.WhenAll(new List<Task>(_pending));
+    public async Task DrainAsync()
+    {
+        try { await Task.WhenAll(new List<Task>(_pending)); }
+        catch (OperationCanceledException) { }
+        finally { if (_metadata != null) await _metadata.FlushAsync(); }
+    }
     public void ClearCache() { _cache.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
     public void NotifyIdentityChanged()
     {
@@ -231,8 +292,7 @@ public sealed class LeaderboardSession
         Personal = null;
         if (!_visible || _current == null) return;
         var query = _current;
-        Hide();
-        _ = ShowAsync(query);
+        _ = StartLoad(query, false);
     }
 }
 

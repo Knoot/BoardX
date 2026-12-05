@@ -13,14 +13,22 @@ public sealed class SecondaryEnricher
     private readonly ISecondaryScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CacheEntry> _cache = new Dictionary<SecondaryQuery, CacheEntry>();
+    private readonly Dictionary<RatingMapKey, (DateTimeOffset Time, Task<SecondaryTopPage> Page,
+        CancellationToken Token)> _top = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeSpan _budget;
     private readonly Action<SecondaryQuery, SecondaryCell>? _diagnostic;
+    private readonly Action<RatingMapKey, int>? _recordTotal;
     public int CacheCount => _cache.Count;
     public SecondaryEnricher(ISecondaryScoreProvider provider, Func<DateTimeOffset>? now = null, TimeSpan? budget = null,
-        Action<SecondaryQuery, SecondaryCell>? diagnostic = null)
-    { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _budget = budget ?? TimeSpan.FromSeconds(30); _diagnostic = diagnostic; }
-    public void ClearCache() => _cache.Clear();
+        Action<SecondaryQuery, SecondaryCell>? diagnostic = null, Action<RatingMapKey, int>? recordTotal = null)
+    { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _budget = budget ?? TimeSpan.FromSeconds(30);
+      _diagnostic = diagnostic; _recordTotal = recordTotal; }
+    public void ClearCache() { _cache.Clear(); _top.Clear(); }
+    internal void ClearTop(MapContext map)
+    {
+        foreach (var key in _top.Keys.Where(key => key.Map.Equals(map)).ToArray()) _top.Remove(key);
+    }
     internal void ClearScoreSaberCache(MapContext map)
     {
         foreach (var key in _cache.Keys.Where(key => key.Provider == RatingProvider.ScoreSaber && key.Map.Equals(map)).ToArray())
@@ -32,7 +40,8 @@ public sealed class SecondaryEnricher
         EnrichAsync(page, changed, refresh, cancellationToken, columns, null);
 
     internal async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
-        CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows)
+        CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows,
+        IReadOnlyDictionary<RatingProvider, Task<RatingMapMetadata?>>? ratings = null, RatingMapMetadata? rankedMap = null)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
@@ -51,11 +60,52 @@ public sealed class SecondaryEnricher
         }
         cancellationToken.ThrowIfCancellationRequested();
         changed(new EnrichmentSnapshot(page, rows));
+        if (ratings != null)
+        {
+            await Task.WhenAll(LoadColumnAsync(other, otherEnabled, true), LoadColumnAsync(RatingProvider.AccSaberReloaded, asEnabled, false));
+            return;
+        }
+
+        async Task LoadColumnAsync(RatingProvider provider, bool enabled, bool first)
+        {
+            if (!enabled || rows.All(row => (first ? row.OtherRating : row.AccSaber).Status != SecondaryStatus.Loading)) return;
+            var metadata = await ratings![provider];
+            cancellationToken.ThrowIfCancellationRequested();
+            if (metadata?.Ranking != MapRanking.Ranked)
+            {
+                var cell = metadata?.Ranking switch
+                {
+                    MapRanking.Unranked => new SecondaryCell(provider, SecondaryStatus.Unranked, "This map does not award PP/AP."),
+                    MapRanking.Unavailable => new SecondaryCell(provider, SecondaryStatus.Unsupported, "Map unavailable from this provider."),
+                    _ => new SecondaryCell(provider, SecondaryStatus.UnknownMetric, "Ranking status unknown. Refresh to retry.")
+                };
+                for (var i = 0; i < rows.Length; ++i)
+                    rows[i] = first ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
+                changed(new EnrichmentSnapshot(page, rows));
+                return;
+            }
+            var selection = provider switch
+            {
+                RatingProvider.BeatLeader => PointsColumns.BeatLeader,
+                RatingProvider.ScoreSaber => PointsColumns.ScoreSaber,
+                _ => PointsColumns.AccSaber
+            };
+            await EnrichAsync(page, snapshot =>
+            {
+                for (var i = 0; i < rows.Length; ++i)
+                    rows[i] = first ? new SecondaryRow(snapshot.Rows[i].OtherRating, rows[i].AccSaber)
+                        : new SecondaryRow(rows[i].OtherRating, snapshot.Rows[i].AccSaber);
+                changed(new EnrichmentSnapshot(page, rows));
+            }, refresh, cancellationToken, selection, rows, rankedMap: metadata);
+        }
+
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(_budget);
         var completed = new Dictionary<SecondaryQuery, Outcome>();
         var unavailable = new Dictionary<RatingProvider, Outcome>();
         var dirty = false;
+        IReadOnlyDictionary<string, SecondaryScore>? top = null;
+        var checkedTop = false;
         try
         {
             for (var i = 0; i < rows.Length; ++i)
@@ -77,8 +127,19 @@ public sealed class SecondaryEnricher
                         else if (!unavailable.TryGetValue(provider, out result!))
                         {
                             if (dirty) { changed(new EnrichmentSnapshot(page, rows)); dirty = false; }
-                            lookedUp = true;
-                            result = await LookupAsync(query, budget.Token);
+                            if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
+                            {
+                                checkedTop = true;
+                                top = await LoadTopAsync(rest, rankedMap, cancellationToken);
+                            }
+                            if (top != null && top.TryGetValue(query.PlayerId, out var candidate)
+                                && _identity.Match(primary.Player, candidate.Player).Status == IdentityMatch.ExactMatch)
+                                result = new Outcome(SecondaryStatus.Available, "Actual REST leaderboard result; play correspondence unknown.", candidate);
+                            else
+                            {
+                                lookedUp = true;
+                                result = await LookupAsync(query, budget.Token);
+                            }
                             budget.Token.ThrowIfCancellationRequested();
                             if (result.Score != null)
                             {
@@ -102,6 +163,36 @@ public sealed class SecondaryEnricher
         {
             changed(FailPending(new EnrichmentSnapshot(page, rows), "Secondary time budget exceeded. Refresh to retry."));
         }
+    }
+
+    private async Task<IReadOnlyDictionary<string, SecondaryScore>?> LoadTopAsync(RestSecondaryProvider provider,
+        RatingMapMetadata metadata, CancellationToken token)
+    {
+        var key = metadata.Key;
+        if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2))
+        {
+            if (_top.Count >= 12 && !_top.ContainsKey(key))
+                _top.Remove(_top.OrderBy(item => item.Value.Time).First().Key);
+            entry = (_now(), FetchTopAsync(provider, metadata, token), token);
+            _top[key] = entry;
+        }
+        try
+        {
+            var page = await entry.Page;
+            token.ThrowIfCancellationRequested();
+            return page.Scores;
+        }
+        catch (Exception error) when (error is ProviderException || error is HttpRequestException
+            || error is Newtonsoft.Json.JsonException || error is FormatException || error is InvalidCastException || error is OverflowException)
+        { return null; }
+    }
+
+    private async Task<SecondaryTopPage> FetchTopAsync(RestSecondaryProvider provider, RatingMapMetadata metadata, CancellationToken token)
+    {
+        var page = await provider.LoadTopAsync(metadata, token);
+        token.ThrowIfCancellationRequested();
+        if (page.Total is int total) _recordTotal?.Invoke(metadata.Key, total);
+        return page;
     }
 
     private static SecondaryCell RetainCompleted(SecondaryCell initial, SecondaryCell? previous) =>
