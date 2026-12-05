@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using HMUI;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BoardX.UI;
+
+internal static class BoardStyle
+{
+    internal static readonly Color32 Background = new(22, 27, 34, 255);
+    internal static readonly Color32 Surface = new(34, 41, 51, 255);
+    internal static readonly Color32 Alternate = new(27, 33, 41, 255);
+    internal static readonly Color32 Text = new(238, 242, 246, 255);
+    internal static readonly Color32 Secondary = new(141, 153, 168, 255);
+    internal static readonly Color32 Accent = new(69, 188, 203, 255);
+    internal static readonly Color32 You = new(35, 71, 80, 255);
+    internal const float Padding = 1f;
+    internal const float Gap = .35f;
+    internal const float HeaderHeight = 3.8f;
+    internal const float InformationHeight = 8.6f;
+    internal const float ColumnHeaderHeight = 2.8f;
+    internal const float YouHeight = 3f;
+    internal const float NavigationHeight = 3.3f;
+    internal const float FooterHeight = 2.6f;
+    internal const float ControlWidth = 5f;
+    internal const float ScopeWidth = 15f;
+    internal const float MaxWidth = 90f;
+    internal const float MaxHeight = 46f;
+    internal const float BodyFont = 2.25f;
+    internal const float LabelFont = 2.05f;
+
+    internal static Image Panel(RectTransform parent, Sprite? rounded, Color color, bool input = false)
+    {
+        var image = new GameObject("BoardX panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(ImageView))
+            .GetComponent<ImageView>();
+        image.rectTransform.SetParent(parent, false);
+        image.sprite = rounded;
+        image.type = rounded == null ? Image.Type.Simple : Image.Type.Sliced;
+        image.color = color;
+        image.raycastTarget = input;
+        return image;
+    }
+}
+
+internal sealed class BoardIcons : IDisposable
+{
+    private readonly Dictionary<string, Sprite> _sprites = new(StringComparer.Ordinal);
+
+    internal Sprite Get(string name)
+    {
+        if (_sprites.TryGetValue(name, out var saved)) return saved;
+        using var resource = typeof(BoardIcons).Assembly.GetManifestResourceStream("BoardX.UI.Icons." + name + ".png")
+            ?? throw new InvalidOperationException("Missing BoardX icon " + name);
+        using var bytes = new MemoryStream();
+        resource.CopyTo(bytes);
+        var texture = new Texture2D(2, 2, TextureFormat.RGBA32, false)
+            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        if (!ImageConversion.LoadImage(texture, bytes.ToArray(), true))
+        {
+            UnityEngine.Object.Destroy(texture);
+            throw new InvalidOperationException("Invalid BoardX icon " + name);
+        }
+        var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * .5f);
+        _sprites.Add(name, sprite);
+        return sprite;
+    }
+
+    public void Dispose()
+    {
+        foreach (var sprite in _sprites.Values)
+        {
+            UnityEngine.Object.Destroy(sprite.texture);
+            UnityEngine.Object.Destroy(sprite);
+        }
+        _sprites.Clear();
+    }
+}

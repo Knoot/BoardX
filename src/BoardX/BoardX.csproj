@@ -9,9 +9,9 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BoardX.Core/BoardX.Core.csproj" />
-    <EmbeddedResource Include="UI/*.bsml" />
+    <EmbeddedResource Include="UI/*.bsml;UI/Icons/*.png" />
     <EmbeddedResource Include="manifest.json" LogicalName="BoardX.manifest.json" />
-    <Reference Include="$(Managed)/PlatformUserModel.dll;$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
+    <Reference Include="$(Managed)/PlatformUserModel.dll;$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
   <Target Name="CheckGameRoot" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="!Exists('$(Managed)/IPA.Loader.dll')" Text="Set BOARDX_GAME_ROOT or -p:GameRoot to a modded Beat Saber 1.40.8 installation." />
