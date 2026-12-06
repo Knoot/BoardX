@@ -11,7 +11,7 @@ public sealed class LeaderboardBlockCache
 {
     internal const int BlockSize = 100;
     private const int Capacity = 16;
-    private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
+    internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
     private readonly Dictionary<LeaderboardQuery, Block> _blocks = new();
     private readonly Dictionary<LeaderboardQuery, (Task<Block> Load, CancellationToken Token)> _pending = new();
     private readonly DiagnosticJournal? _journal;
@@ -93,6 +93,19 @@ public sealed class LeaderboardBlockCache
         }
         Record("cache", row == null ? "blockPlayer:miss" : "blockPlayer:hit", query.Provider);
         return row;
+    }
+
+    internal (ScoreRow Row, DateTimeOffset RetrievedAt)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
+    {
+        (ScoreRow Row, DateTimeOffset RetrievedAt)? match = null;
+        foreach (var key in _blocks.Keys.Where(selection.SameSelection).ToArray())
+        {
+            var block = GetFresh(key);
+            if (block == null || !block.Players.TryGetValue(playerId, out var candidate)) continue;
+            if (match == null || block.Page.RetrievedAt > match.Value.RetrievedAt)
+                match = (candidate, block.Page.RetrievedAt);
+        }
+        return match;
     }
 
     public void Clear(MapContext? map = null)

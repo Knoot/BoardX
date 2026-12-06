@@ -181,6 +181,7 @@ public sealed class LeaderboardSession
                     _journal?.Record(mode, "cacheEvict", "primary:refresh", query.Provider);
                 _enricher?.ClearTop(query.Map);
                 _blocks?.Clear(query.Map);
+                _personal?.ClearRanks(query.Map);
                 if (_blocks != null)
                     foreach (var key in new List<LeaderboardQuery>(_cache.Keys))
                         if (key.Map.Equals(query.Map)) _cache.Remove(key);
@@ -296,7 +297,8 @@ public sealed class LeaderboardSession
         {
             Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
             PersonalChanged?.Invoke(Personal);
-            if (_personalLoad == null || (_personalLoad.IsCompleted && _now() - _personalStarted >= TimeSpan.FromMinutes(2)))
+            var reuse = _personalLoad != null && (!_personalLoad.IsCompleted || _now() - _personalStarted < TimeSpan.FromMinutes(2));
+            if (!reuse)
             {
                 CancelPersonal("ttl");
                 var owner = _personalCancellation = new CancellationTokenSource();
@@ -307,10 +309,10 @@ public sealed class LeaderboardSession
                 _pending.Add(_personalLoad);
                 _ = ForgetAsync(_personalLoad);
             }
-            else _journal?.Record(_loadMode, "cache", _personalLoad.IsCompleted ? "personal:pageReuse" : "personal:deduplicated",
+            else _journal?.Record(_loadMode, "cache", _personalLoad!.IsCompleted ? "personal:pageReuse" : "personal:deduplicated",
                 page.Query.Provider);
-            result = await _personalLoad;
-            if (!ReferenceEquals(page, result.Page)) result = _personal!.Rebase(page, result);
+            result = await _personalLoad!;
+            if (reuse || !ReferenceEquals(page, result.Page)) result = _personal!.Rebase(page, result);
         }
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
         Personal = result;

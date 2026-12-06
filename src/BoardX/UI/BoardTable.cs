@@ -352,8 +352,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         }
         _ownStatus.text = "";
         var score = _personal.Score;
-        _ownCells[0].text = score.Rank > 0 && (_personal.FromPage || _personal.Page.Query.Selection == LeaderboardScope.Global)
-            ? score.Rank.Value.ToString(CultureInfo.InvariantCulture) : "—";
+        _ownCells[0].text = _personal.ScopeRank?.Position.ToString(CultureInfo.InvariantCulture) ?? "\u2014";
         _ownCells[1].text = "You";
         _ownCells[2].text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
         _ownCells[3].text = (score.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%";

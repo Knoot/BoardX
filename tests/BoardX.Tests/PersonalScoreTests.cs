@@ -116,6 +116,198 @@ public sealed class PersonalScoreTests
         Assert.That(session.PendingCount, Is.Zero);
     });
 
+    [TestCase(RatingProvider.BeatLeader, LeaderboardScope.Country)]
+    [TestCase(RatingProvider.BeatLeader, LeaderboardScope.Following)]
+    [TestCase(RatingProvider.ScoreSaber, LeaderboardScope.Country)]
+    public void YouKeepsScopedPositionThroughFourVisualPagesWithOneHttpRequest(RatingProvider rating, LeaderboardScope scope) =>
+        CoreTests.OwnerThread.Run(async () =>
+    {
+        var calls = 0;
+        using var client = new HttpClient(new Handler(request =>
+        {
+            ++calls;
+            Assert.That(request.RequestUri!.Query, Does.Contain(rating == RatingProvider.BeatLeader ? "count=100" : "limit=100"));
+            return WireBlock(rating);
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var blocks = new LeaderboardBlockCache();
+        var personal = new Provider();
+        var session = new LeaderboardSession(new PrimaryLeaderboardProvider(transport, loadMetadata: false),
+            personal: new PersonalScoreLoader(new Local(), personal, blocks: blocks), blocks: blocks);
+        foreach (var page in new[] { 1, 2, 3, 4, 1 })
+        {
+            await session.ShowAsync(Scoped(rating, scope, page));
+            Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(13), $"page {page}");
+            Assert.That(session.Personal?.FromPage, Is.EqualTo(page == 2));
+            Assert.That(session.Personal?.ScopeRank?.Source,
+                Is.EqualTo(page == 2 ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock));
+        }
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(personal.Calls, Is.Zero);
+    });
+
+    [TestCase(LeaderboardScope.Global, LeaderboardScope.Country)]
+    [TestCase(LeaderboardScope.Country, LeaderboardScope.Following)]
+    public async Task AScoreFromAnotherScopeDoesNotProveItsPosition(LeaderboardScope stored, LeaderboardScope active)
+    {
+        var provider = new Provider();
+        var blocks = new LeaderboardBlockCache();
+        var loader = new PersonalScoreLoader(new Local(), provider, blocks: blocks);
+        await blocks.LoadAsync(Scoped(RatingProvider.BeatLeader, stored, size: 100),
+            new ScopedPrimary(q => ScopedPage(q, DateTimeOffset.UtcNow, Row())), CancellationToken.None);
+        var result = await loader.LoadAsync(ScopedPage(Scoped(RatingProvider.BeatLeader, active), DateTimeOffset.UtcNow),
+            false, CancellationToken.None);
+        Assert.That(result.Score?.ScoreId, Is.EqualTo("score"));
+        Assert.That(result.ScopeRank, Is.Null);
+        Assert.That(provider.Calls, Is.Zero);
+    }
+
+    [Test]
+    public async Task ScopedRankComesFromAnotherBlockAndSurvivesEvictionUntilItsOriginalExpiry()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var provider = new Provider();
+        var loader = new PersonalScoreLoader(new Local(), provider, () => now, blocks: blocks);
+        var query = Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country);
+        await blocks.LoadAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country, 2, size: 100),
+            new ScopedPrimary(q => ScopedPage(q, now, RankedRow(113))), CancellationToken.None);
+        var result = await loader.LoadAsync(ScopedPage(query, now), false, CancellationToken.None);
+        Assert.That(result.ScopeRank?.Position, Is.EqualTo(113));
+        Assert.That(result.ScopeRank?.Source, Is.EqualTo(ScopeRankSource.CachedBlock));
+        blocks.Clear();
+        now = now.AddSeconds(119);
+        Assert.That(loader.Rebase(ScopedPage(query, now), result).ScopeRank?.Position, Is.EqualTo(113));
+        now = now.AddSeconds(1);
+        Assert.That(loader.Rebase(ScopedPage(query, now), result).ScopeRank, Is.Null);
+        Assert.That(provider.Calls, Is.Zero);
+    }
+
+    [Test]
+    public async Task NewerCompatibleBlockReplacesRememberedPositionOnRebase()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var personal = new Provider();
+        var loader = new PersonalScoreLoader(new Local(), personal, () => now, blocks: blocks);
+        var query = Scoped(RatingProvider.BeatLeader, LeaderboardScope.Following);
+        await blocks.LoadAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Following, 2, size: 100),
+            new ScopedPrimary(q => ScopedPage(q, now, RankedRow(111))), CancellationToken.None);
+        var previous = await loader.LoadAsync(ScopedPage(query, now), false, CancellationToken.None);
+        now = now.AddSeconds(1);
+        await blocks.LoadAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Following, size: 100),
+            new ScopedPrimary(q => ScopedPage(q, now, RankedRow(13))), CancellationToken.None);
+        var rebased = loader.Rebase(ScopedPage(query, now), previous);
+        Assert.That(rebased.ScopeRank?.Position, Is.EqualTo(13));
+        Assert.That(rebased.Score?.ScoreId, Is.EqualTo("score13"));
+        Assert.That(personal.Calls, Is.Zero);
+    }
+
+    [TestCase("country")]
+    [TestCase("owner")]
+    [TestCase("map")]
+    [TestCase("difficulty")]
+    [TestCase("characteristic")]
+    [TestCase("provider")]
+    public async Task PriorRankIsIsolatedBySelection(string changed)
+    {
+        var provider = new Provider();
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache();
+        var loader = new PersonalScoreLoader(new Local(), provider, blocks: blocks);
+        var original = Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country);
+        await blocks.LoadAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country, size: 100),
+            new ScopedPrimary(q => ScopedPage(q, now, RankedRow(13))), CancellationToken.None);
+        await loader.LoadAsync(ScopedPage(original, now), false, CancellationToken.None);
+        var map = changed switch
+        {
+            "map" => Map(2),
+            "difficulty" => new MapContext(Map().Hash, "Hard", "Standard"),
+            "characteristic" => new MapContext(Map().Hash, "ExpertPlus", "OneSaber"),
+            _ => Map()
+        };
+        var selection = new LeaderboardQuery(changed == "provider" ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader, map, 1,
+            LeaderboardScope.Country, changed == "country" ? "GB" : "US", changed == "owner" ? "other" : Id);
+        var result = await loader.LoadAsync(ScopedPage(selection, now), false, CancellationToken.None);
+        Assert.That(result.ScopeRank, Is.Null);
+        Assert.That(result.Status, Is.EqualTo(PersonalStatus.Available));
+    }
+
+    [Test]
+    public void RefreshRemovesOldRankAndNewPlayUpdatesItEvenWhenRevisitingACachedPage() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var personal = new Provider();
+        var includePlay = true;
+        var rank = 13;
+        var primary = new ScopedPrimary(q => ScopedPage(q, now, Enumerable.Range(1, 40)
+            .Select(i => RankedRow(i, includePlay && i == rank ? Id : $"other{i}")).ToArray()));
+        var session = new LeaderboardSession(primary, () => now,
+            personal: new PersonalScoreLoader(new Local(), personal, () => now, blocks: blocks), blocks: blocks);
+        var first = Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country);
+        await session.ShowAsync(first);
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(13));
+        includePlay = false;
+        now = now.AddSeconds(1);
+        await session.ShowAsync(first, refresh: true);
+        Assert.That(session.Personal?.ScopeRank, Is.Null);
+        rank = 9;
+        includePlay = true;
+        now = now.AddSeconds(1);
+        await session.ShowAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country, 2), refresh: true);
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(9));
+        await session.ShowAsync(first);
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(9));
+        await session.ShowAsync(Scoped(RatingProvider.BeatLeader, LeaderboardScope.Country, 2));
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(9));
+        Assert.That(primary.Calls, Is.EqualTo(3));
+        Assert.That(personal.Calls, Is.EqualTo(1));
+    });
+
+    private static LeaderboardQuery Scoped(RatingProvider provider, LeaderboardScope scope, int page = 1, int size = 10) =>
+        new(provider, Map(), page, scope, "US", Id, size);
+
+    private static LeaderboardPage ScopedPage(LeaderboardQuery query, DateTimeOffset now, params ScoreRow[] rows) =>
+        new(query, rows, 120, now);
+
+    private static ScoreRow RankedRow(int rank, string id = Id) =>
+        new(new PlayerIdentity("BeatLeader", id, "steam"), $"score{rank}", id, rank, 95000, .95, null, null, null);
+
+    private sealed class ScopedPrimary(Func<LeaderboardQuery, LeaderboardPage> load) : ILeaderboardProvider
+    {
+        public int Calls;
+        public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken token)
+        {
+            ++Calls;
+            return Task.FromResult(load(query));
+        }
+    }
+
+    private static string WireBlock(RatingProvider provider)
+    {
+        var data = new JArray();
+        for (var rank = 1; rank <= 40; rank++)
+        {
+            var id = rank == 13 ? Id : $"other{rank}";
+            data.Add(new JObject
+            {
+                ["id"] = rank,
+                ["rank"] = provider == RatingProvider.BeatLeader ? rank : rank + 700,
+                ["playerId"] = id,
+                ["player"] = new JObject { ["id"] = id, ["country"] = "US", ["name"] = "Player" },
+                ["modifiedScore"] = 95000,
+                ["accuracy"] = .95,
+                ["pp"] = 0
+            });
+        }
+        return new JObject
+        {
+            ["data"] = data,
+            ["metadata"] = new JObject { ["page"] = 1, ["itemsPerPage"] = 100, ["total"] = 40, ["totalItems"] = 40, ["totalPages"] = 1 }
+        }.ToString();
+    }
+
     private sealed class Primary : ILeaderboardProvider
     {
         public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken token) => Task.FromResult(Page());
