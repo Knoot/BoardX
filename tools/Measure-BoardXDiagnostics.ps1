@@ -119,4 +119,16 @@ $comparison = $events | Where-Object kind -eq 'comparison' | Group-Object {
 $behavior = $events | Where-Object kind -eq 'behavior' | Group-Object game, boardx, provider, detail | ForEach-Object {
     [ordered]@{ profile = $_.Name; events = $_.Count }
 }
-[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result); comparisons = @($comparison); behavior = @($behavior) } | ConvertTo-Json -Depth 10
+$handoffs = $events | Where-Object kind -eq 'handoff' | Group-Object game, boardx, provider, detail | ForEach-Object {
+    $rows = $_.Group
+    [ordered]@{
+        profile = $_.Name; events = $_.Count
+        ready = @($rows | Where-Object { $_.data.ready -eq $true }).Count
+        inFlight = @($rows | Where-Object { $_.data.inFlight -eq $true }).Count
+        reusedYou = @($rows | Where-Object { $_.data.reusedYou -eq $true }).Count
+        reusedSecondary = @($rows | Where-Object { $_.data.reusedSecondary -eq $true }).Count
+        newHttp = Get-Distribution @($rows | Where-Object { $null -ne $_.data.newHttp } | ForEach-Object { $_.data.newHttp })
+        primaryMs = Get-Distribution @($rows | Where-Object { $null -ne $_.data.primaryMs } | ForEach-Object { $_.data.primaryMs })
+    }
+}
+[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result); comparisons = @($comparison); behavior = @($behavior); handoffs = @($handoffs) } | ConvertTo-Json -Depth 10

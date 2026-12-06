@@ -51,3 +51,9 @@ Shadow открывает первую страницу Global той же `Lead
 ## Роли HTTP в 0.11.4
 
 Схема 3 сохраняет прежнюю структуру. В 0.11.4 поле detail для HTTP разделяет primaryBlock, metadata, primaryPersonal, secondaryTop100, secondaryPercentileRelative100, aroundPlayer100 и personalFallback. В 0.11.3 top100 мог означать и первичный сетевой блок. Старые строки не переклассифицируются. Появились negative:hit/miss, personal:pageReuse, personal:deduplicated, personal:sharedBlock, исходы secondaryResult и отсутствие totals для Percentile Relative. Задержка fallback выключена, поэтому метрика её отмены появится только при включении эксперимента. Локальные исходные файлы baseline лежат раздельно в .local/diagnostics-baseline/0.11.0 и .local/diagnostics-baseline/0.11.3.
+
+## Навигация и Handoff в 0.12.11
+
+В JSONL добавлена категория handoff с attempted, completed, partiallyReused и rejected. Записи включают исходного и целевого провайдера, Scope, страницу, совместимость, возраст готовой страницы, reuse готовой или выполняющейся загрузки, You и вторичных данных, elapsed primaryMs и newHttp. newHttp учитывает только операции Normal, отправленные после начала перехода. Уже начатые в Shadow HTTP сохраняют исходный режим. Поле originalPublished отделяет точную публикацию BL от наблюдения запроса. originalRepeatedRequest показывает повтор контекста с неизвестной причиной. URI, токены и ID в записи не входят.
+
+Формат прежних событий и версия схемы не изменены. Measure-BoardXDiagnostics.ps1 группирует handoff по версии, провайдеру и исходу, включая распределения новых HTTP и времени первичной готовности.

@@ -12,7 +12,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
 {
     private const string Owner = "BoardX.Shadow.BeatLeader";
     private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
-    private static BeatLeaderObserver? _active;
+    private static volatile BeatLeaderObserver? _active;
     private readonly Harmony _harmony = new(Owner);
     private readonly List<MethodInfo> _targets = new();
     private readonly SynchronizationContext _main;
@@ -22,7 +22,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private readonly object _gate = new();
     private Action? _pending;
     private bool _queued;
-    private bool _disposed;
+    private volatile bool _disposed;
     private FieldInfo _type = null!;
     private FieldInfo _map = null!;
     private FieldInfo _page = null!;

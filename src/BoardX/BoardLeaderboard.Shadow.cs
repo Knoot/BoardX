@@ -19,6 +19,9 @@ internal sealed partial class BoardLeaderboard
     private RatingProvider? _runtimeProvider;
     private LeaderboardScope? _runtimeScope;
     private bool _handoffPending;
+    private bool _shadowScheduled;
+    private (ShadowNavigation Navigation, bool Reopened)? _normalExitNavigation;
+    private bool _normalExitScheduled;
 
     private sealed class Handoff(LeaderboardQuery source, long started, long requests)
     {
@@ -64,15 +67,35 @@ internal sealed partial class BoardLeaderboard
 
     private void ObserveBeatLeader(BeatmapKey key, string? owner, string context, string scope, int page, bool reopened)
     {
-        if (!AcceptSelection || !_settings.ShadowMode || _view?.Visible == true) return;
+        if (!AcceptSelection || !_settings.ShadowMode) return;
         var map = ToMap(key);
         var navigation = map == null ? null : ShadowNavigation.FromBeatLeader(map, owner, context, scope, page);
+        if (_view?.Visible == true)
+        {
+            _normalExitNavigation = navigation == null ? null : (navigation, reopened);
+            if (!_normalExitScheduled)
+            {
+                _normalExitScheduled = true;
+                _ = AcceptAfterNormalExitAsync();
+            }
+            return;
+        }
         if (navigation == null)
         {
             StopShadowNavigation("unsupportedOriginalContext");
             return;
         }
         AcceptShadowNavigation(navigation, reopened);
+    }
+
+    private async Task AcceptAfterNormalExitAsync()
+    {
+        await Task.Yield();
+        _normalExitScheduled = false;
+        var pending = _normalExitNavigation;
+        _normalExitNavigation = null;
+        if (pending is { } intent && CanObserve && intent.Navigation.Query.Map.Equals(_map) && _shadowNavigation == null)
+            AcceptShadowNavigation(intent.Navigation, intent.Reopened);
     }
 
     private void ObserveBeatLeaderPublication(ShadowNavigation navigation, IReadOnlyList<SnapshotRow> rows)
@@ -83,6 +106,7 @@ internal sealed partial class BoardLeaderboard
 
     private async Task CompareBeatLeaderPublicationAsync(ShadowNavigation navigation, IReadOnlyList<SnapshotRow> rows, DateTimeOffset publishedAt, int epoch)
     {
+        await Task.Yield();
         var load = _shadowLoad;
         if (load != null) await load;
         if (!CanObserve || _shadowEpoch != epoch || _shadowNavigation != navigation || _shadowQuery is not { } query) return;
@@ -110,7 +134,23 @@ internal sealed partial class BoardLeaderboard
             _shadowNavigation = navigation;
         }
         else ++_shadowEpoch; // A reopen invalidates the pending close of the same context.
-        if (navigation.Query.Map.Equals(_map)) StartShadowNavigation();
+        ScheduleShadowNavigation();
+    }
+
+    private void ScheduleShadowNavigation()
+    {
+        if (_shadowScheduled) return;
+        _shadowScheduled = true;
+        _ = RunScheduledNavigationAsync();
+    }
+
+    private async Task RunScheduledNavigationAsync()
+    {
+        // Never start REST work inside the original mod's Harmony callback.
+        await Task.Yield();
+        _shadowScheduled = false;
+        if (!CanObserve || _shadowNavigation == null) return;
+        if (_shadowNavigation.Query.Map.Equals(_map)) StartShadowNavigation();
         else _session.Hide("shadowMapPending");
     }
 
@@ -179,6 +219,7 @@ internal sealed partial class BoardLeaderboard
         _shadowResolution = null;
         _shadowQuery = null;
         _shadowLoad = null;
+        _normalExitNavigation = null;
         _handoffPending = false;
         _handoff = null;
     }
@@ -197,8 +238,14 @@ internal sealed partial class BoardLeaderboard
 
     private bool BeginHandoff()
     {
-        if (!_settings.ShadowMode || _shadowNavigation is not { } navigation || _map is not { } map
-            || !navigation.Query.Map.Equals(map)) return false;
+        if (!_settings.ShadowMode || _shadowNavigation is not { } navigation) return false;
+        if (_map is not { } map || !navigation.Query.Map.Equals(map))
+        {
+            _journal.Record(BoardRunMode.Normal, "handoff", "rejected", navigation.Query.Provider,
+                data: new { reason = "mapChanged", sourceScope = navigation.Query.Scope, sourcePage = navigation.Query.PageNumber });
+            ResetShadowNavigation();
+            return false;
+        }
         ++_shadowEpoch;
         _handoffPending = true;
         var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent);

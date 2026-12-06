@@ -282,6 +282,15 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             }
             return;
         }
+        _scopeResolution?.Cancel();
+        _scopeResolution = null;
+        if (_handoff != null)
+        {
+            var nextOriginal = _normalExitNavigation;
+            ResetShadowNavigation();
+            _normalExitNavigation = nextOriginal;
+        }
+        if (_shadowNavigation == null) _session.Hide("normalHidden");
         ReconcileMode();
     }
 
@@ -302,7 +311,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         else if (mode == BoardRunMode.Shadow)
         {
-            if (_shadowNavigation?.Query.Map.Equals(_map) == true) StartShadowNavigation();
+            if (_shadowNavigation?.Query.Map.Equals(_map) == true) ScheduleShadowNavigation();
             else if (_shadowResolution != null) StopShadowNavigation("mapChanged", keepNavigation: true);
         }
     }
@@ -368,6 +377,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private async Task CompareShadowAsync(ShadowSnapshot snapshot)
     {
+        await Task.Yield();
         var load = _shadowLoad;
         if (load == null) return;
         await load;
