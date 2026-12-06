@@ -7,6 +7,7 @@ using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BeatSaberMarkupLanguage.ViewControllers;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace BoardX.UI;
 
@@ -175,41 +176,62 @@ public sealed class BoardView : BSMLResourceViewController
         var native = _nativeTable != null ? _nativeTable.transform as RectTransform : null;
         var area = BoardTable.RelativeRect(controller, layoutParent) ?? default;
         var results = BoardTable.RelativeRect(container ?? native, layoutParent);
-        var canvasBounds = BoardTable.RelativeRect(canvas != null ? canvas.transform as RectTransform : null, layoutParent);
         var statsBounds = BoardTable.RelativeRect(stats, layoutParent);
-        var headerBounds = BoardTable.RelativeRect(header, layoutParent);
-        // LeaderboardCore moves the vanilla Container off-screen for custom boards.
-        // Its width still describes the results lane, but its position does not.
         var laneWidth = results is { width: > 0 } measuredResults ? measuredResults.width : area.width;
-        var width = Mathf.Min(area.width, laneWidth);
+        if (area.width <= 0 || transform is not RectTransform boardCanvas) return;
+
+        // LeaderboardCore can move the vanilla results lane. Only its width is relevant.
+        var width = Mathf.Min(area.width, laneWidth, BoardStyle.DefaultWidth);
+        var bottom = (statsBounds is { height: > 0 } measuredStats
+            ? measuredStats.yMax : area.yMin + BoardStyle.StockStatsHeight) + BoardStyle.Padding;
+        var top = bottom + BoardStyle.ContentHeight;
         var left = area.center.x - width / 2;
         var right = area.center.x + width / 2;
-        var top = Mathf.Min(area.yMax, headerBounds?.yMax ?? area.yMax);
-        // LeaderboardCore owns the separate floating navigation canvas above the board.
-        // Keep BoardX's header hit targets outside its lower edge.
-        if (BoardTable.RelativeRect(navigation, layoutParent) is { height: > 0 } nav
-            && nav.yMin > area.center.y && nav.xMin < right && nav.xMax > left)
-            top = Mathf.Min(top, nav.yMin);
-        // The stock statistics are eight UI units tall in the target scene.
-        var bottom = (statsBounds is { height: > 0 } measuredStats
-            ? Mathf.Max(area.yMin, measuredStats.yMax)
-            : area.yMin + BoardStyle.StockStatsHeight) + BoardStyle.Padding;
-        if (canvasBounds is { width: > 0, height: > 0 } visibleCanvas)
+        var navigationButtons = navigation == null ? Array.Empty<Button>() : navigation.GetComponentsInChildren<Button>();
+        foreach (var button in navigationButtons)
         {
-            left = Mathf.Max(left, visibleCanvas.xMin);
-            right = Mathf.Min(right, visibleCanvas.xMax);
-            bottom = Mathf.Max(bottom, visibleCanvas.yMin);
-            top = Mathf.Min(top, visibleCanvas.yMax);
+            var hitTarget = button.targetGraphic != null ? button.targetGraphic.rectTransform : button.transform as RectTransform;
+            var hit = BoardTable.RelativeRect(hitTarget, layoutParent);
+            if (!button.isActiveAndEnabled || hit is not { width: > 0, height: > 0 } bounds
+                || bounds.yMin >= top || bounds.yMax <= bottom || bounds.xMin >= right || bounds.xMax <= left)
+                continue;
+            // The two LeaderboardCore arrows sit on the sides of the ranking. Leave their hit targets clear.
+            if (bounds.center.x < area.center.x) left = Mathf.Max(left, bounds.xMax + BoardStyle.Gap);
+            else right = Mathf.Min(right, bounds.xMin - BoardStyle.Gap);
         }
-        var available = Rect.MinMaxRect(left, bottom, right, top);
+
+        var lowerLeft = layoutParent.TransformPoint(new Vector3(left, bottom, 0));
+        var upperRight = layoutParent.TransformPoint(new Vector3(right, top, 0));
+        // VRGraphicRaycaster tests its own Canvas rect before testing child hit targets.
+        // Grow only BoardView's upper edge. The game screen's rect is not a clipping mask.
+        var extension = boardCanvas.InverseTransformPoint(upperRight).y - boardCanvas.rect.yMax;
+        if (extension > .01f)
+        {
+            boardCanvas.offsetMax += Vector2.up * extension;
+            boardCanvas.ForceUpdateRectTransforms();
+            layoutParent.ForceUpdateRectTransforms();
+        }
+        var min = layoutParent.InverseTransformPoint(lowerLeft);
+        var max = layoutParent.InverseTransformPoint(upperRight);
+        var available = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         _table.SetMeasuredBounds(available, layoutParent.rect.center);
 
         if (!logGeometry || _logger == null) return;
         _logger.Debug($"BoardX rendering layout area={available} layoutParent={layoutParent.rect} navigationLane={results}");
+        BoardTable.DescribeRect("right screen", controller.parent as RectTransform, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("platform", controller, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("parent canvas", canvas != null ? canvas.transform as RectTransform : null, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("HeaderPanel", header, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("LeaderboardCore navigation", navigation, layoutParent, _logger.Debug);
+        foreach (var button in navigationButtons)
+            BoardTable.DescribeRect("LeaderboardCore button", button.targetGraphic != null
+                ? button.targetGraphic.rectTransform : button.transform as RectTransform, layoutParent, _logger.Debug);
+        foreach (var clip in _root.GetComponentsInParent<RectMask2D>())
+            if (clip.isActiveAndEnabled)
+                BoardTable.DescribeRect("active rect mask", clip.rectTransform, layoutParent, _logger.Debug);
+        foreach (var clip in _root.GetComponentsInParent<Mask>())
+            if (clip.isActiveAndEnabled)
+                BoardTable.DescribeRect("active stencil mask", clip.rectTransform, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("native table", native, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("LevelStatsView", stats, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("BoardView", transform as RectTransform, layoutParent, _logger.Debug);

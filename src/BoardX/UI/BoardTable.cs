@@ -14,7 +14,7 @@ namespace BoardX.UI;
 // Fixed, clipped viewport. No preferred-size layout and no shared HMUI tooltip objects.
 internal sealed partial class BoardTable : MonoBehaviour
 {
-    private readonly TMP_Text[,] _cells = new TMP_Text[10, 7];
+    private readonly TMP_Text[,] _cells = new TMP_Text[BoardStyle.RowCount, 7];
     private readonly TMP_Text[] _headers = new TMP_Text[7];
     private readonly TMP_Text[] _ownCells = new TMP_Text[7];
     private TMP_Text _ownStatus = null!;
@@ -27,7 +27,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     private readonly TMP_Text[] _ratingLabels = new TMP_Text[3];
     private readonly HMUI.HoverHint?[] _ratingHints = new HMUI.HoverHint?[3];
     private bool _scoreSaberAwardsPoints;
-    private readonly HMUI.HoverHint?[,] _cellHints = new HMUI.HoverHint?[10, 7];
+    private readonly HMUI.HoverHint?[,] _cellHints = new HMUI.HoverHint?[BoardStyle.RowCount, 7];
     private readonly HMUI.HoverHint?[] _ownHints = new HMUI.HoverHint?[7];
     private HMUI.HoverHint? _statusHint;
     private LeaderboardPage? _page;
@@ -63,7 +63,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         {
             _headers[column] = CreateText(root, labels[column]);
             _headers[column].color = BoardStyle.Secondary;
-            for (var row = 0; row < 10; ++row)
+            for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column] = CreateText(root, "");
                 if (column == 1 || column >= 4)
@@ -117,19 +117,16 @@ internal sealed partial class BoardTable : MonoBehaviour
         const float header = BoardStyle.ColumnHeaderHeight;
         const float footer = BoardStyle.FooterHeight;
         const float gap = BoardStyle.Gap;
-        var headerY = padding + BoardStyle.HeaderHeight + BoardStyle.InformationHeight + 2 * gap;
-        var chromeHeight = headerY + header + 3 * gap + BoardStyle.NavigationHeight + footer + padding;
+        const float headerY = BoardStyle.TableHeaderTop;
+        const float height = BoardStyle.ContentHeight;
+        const float rowHeight = BoardStyle.RowHeight;
+        const float personalHeight = BoardStyle.YouHeight;
+        const float bodyFont = BoardStyle.BodyFont;
         _bounds = area;
-        // During screen attachment a stretched parent may briefly report a zero rect.
-        _root.gameObject.SetActive(area.width > 2 * padding && area.height > chromeHeight);
+        // The first view activation can precede attachment to the game screen.
+        _root.gameObject.SetActive(area.width > 2 * padding);
         if (!_root.gameObject.activeSelf) return;
-        var height = Mathf.Min(area.height, chromeHeight + BoardStyle.YouHeight + 10 * BoardStyle.RowHeight);
         var width = Mathf.Min(area.width, BoardStyle.DefaultWidth);
-        var rowHeight = (height - chromeHeight) / (10 + BoardStyle.YouHeight / BoardStyle.RowHeight);
-        var personalHeight = rowHeight * BoardStyle.YouHeight / BoardStyle.RowHeight;
-        // A compact row still fits the visible glyphs. The TMP line box is taller than the glyph ink.
-        const float compactRowHeight = 4f;
-        var bodyFont = BoardStyle.BodyFont * Mathf.Min(1, rowHeight / Mathf.Max(compactRowHeight, .01f));
         _root.localScale = Vector3.one;
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
         _root.sizeDelta = new Vector2(width, height);
@@ -149,12 +146,12 @@ internal sealed partial class BoardTable : MonoBehaviour
             var visible = IsColumnVisible(column);
             _headers[column].gameObject.SetActive(visible);
             _ownCells[column].gameObject.SetActive(visible);
-            for (var row = 0; row < 10; ++row) _cells[row, column].gameObject.SetActive(visible);
+            for (var row = 0; row < BoardStyle.RowCount; ++row) _cells[row, column].gameObject.SetActive(visible);
             if (!visible) continue;
             var cellWidth = column == PlayerColumn ? playerWidth : _columnWidths[column] * numericScale;
             LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
             LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
-            for (var row = 0; row < 10; ++row)
+            for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column];
                 LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
@@ -272,7 +269,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _provider = provider;
         _state = state; _page = state.Page; _secondary = null; _personal = null;
         HideHint();
-        for (var i = 0; i < 10; ++i)
+        for (var i = 0; i < BoardStyle.RowCount; ++i)
         {
             var row = _page != null && i < _page.Rows.Count ? _page.Rows[i] : null;
             _cells[i, 0].text = row?.Rank.ToString(CultureInfo.InvariantCulture) ?? "";
@@ -496,11 +493,11 @@ internal sealed partial class BoardTable : MonoBehaviour
     private void UpdateHints()
     {
         SetHint(_statusHint, HintText(-2, 0));
-        for (var row = 0; row < 10; ++row) SetHint(_cellHints[row, 1], HintText(row, 1));
+        for (var row = 0; row < BoardStyle.RowCount; ++row) SetHint(_cellHints[row, 1], HintText(row, 1));
         for (var column = 4; column < 7; ++column)
         {
             SetHint(_ownHints[column], HintText(-1, column));
-            for (var row = 0; row < 10; ++row)
+            for (var row = 0; row < BoardStyle.RowCount; ++row)
                 SetHint(_cellHints[row, column], HintText(row, column));
         }
     }

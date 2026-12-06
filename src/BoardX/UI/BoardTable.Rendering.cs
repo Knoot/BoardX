@@ -37,7 +37,7 @@ internal sealed partial class BoardTable
         DescribeRect("rating cards", _ratingSurfaces[0].rectTransform, space, log);
         DescribeRect("table header", _columnsSurface.rectTransform, space, log);
         DescribeRect("first row", _rowSurfaces[0].rectTransform, space, log);
-        DescribeRect("last row", _rowSurfaces[9].rectTransform, space, log);
+        DescribeRect("last row", _rowSurfaces[BoardStyle.RowCount - 1].rectTransform, space, log);
         DescribeRect("You row", _ownSurface.rectTransform, space, log);
         DescribeRect("footer", _footerSurface.rectTransform, space, log);
         var playerCell = _cells[0, PlayerColumn];

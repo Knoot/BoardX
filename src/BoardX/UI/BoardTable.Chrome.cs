@@ -158,10 +158,9 @@ internal sealed partial class BoardTable
         Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
 
         var infoY = pad + BoardStyle.HeaderHeight + gap;
-        var scopeWidth = (BoardStyle.ScopeWidth - 2 * gap) / _scopeButtons.Length;
         for (var i = 0; i < _scopeButtons.Length; i++)
-            Place((RectTransform)_scopeButtons[i].transform, pad + (scopeWidth + gap) * i, infoY,
-                scopeWidth, BoardStyle.InformationHeight);
+            Place((RectTransform)_scopeButtons[i].transform, pad, infoY + i * (BoardStyle.ScopeButtonHeight + gap),
+                BoardStyle.ScopeWidth, BoardStyle.ScopeButtonHeight);
 
         var ratingX = pad + BoardStyle.ScopeWidth + gap;
         var cardWidth = (width - pad - ratingX - 2 * gap) / 3;
