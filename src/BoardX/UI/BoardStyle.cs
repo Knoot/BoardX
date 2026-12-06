@@ -27,6 +27,7 @@ internal static class BoardStyle
     internal const float FooterHeight = 3.2f;
     internal const float ControlWidth = 5f;
     internal const float ScopeWidth = 15f;
+    internal const float StockStatsHeight = 8f;
     internal const float DefaultWidth = 86f;
     internal const float RowHeight = 5f;
     internal const float BodyFont = 3.4f;

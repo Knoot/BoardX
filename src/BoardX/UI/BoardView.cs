@@ -177,14 +177,17 @@ public sealed class BoardView : BSMLResourceViewController
         var canvasBounds = BoardTable.RelativeRect(canvas != null ? canvas.transform as RectTransform : null, layoutParent);
         var statsBounds = BoardTable.RelativeRect(stats, layoutParent);
         var headerBounds = BoardTable.RelativeRect(header, layoutParent);
-        // Container defines the horizontal results lane, including space beside the vanilla table.
-        var left = Mathf.Max(area.xMin, results?.xMin ?? area.xMin);
-        var right = Mathf.Min(area.xMax, results?.xMax ?? area.xMax);
+        // LeaderboardCore moves the vanilla Container off-screen for custom boards.
+        // Its width still describes the results lane, but its position does not.
+        var laneWidth = results is { width: > 0 } measuredResults ? measuredResults.width : area.width;
+        var width = Mathf.Min(area.width, laneWidth);
+        var left = area.center.x - width / 2;
+        var right = area.center.x + width / 2;
         var top = Mathf.Min(area.yMax, headerBounds?.yMax ?? area.yMax);
-        var bottom = statsBounds is { height: > 0 } measuredStats
-            ? measuredStats.yMax + BoardStyle.Padding
-            : BoardTable.RelativeRect(native, layoutParent)?.yMin ?? area.yMax;
-        bottom = Mathf.Max(bottom, area.yMin);
+        // The stock statistics are eight UI units tall in the target scene.
+        var bottom = (statsBounds is { height: > 0 } measuredStats
+            ? Mathf.Max(area.yMin, measuredStats.yMax)
+            : area.yMin + BoardStyle.StockStatsHeight) + BoardStyle.Padding;
         if (canvasBounds is { width: > 0, height: > 0 } visibleCanvas)
         {
             left = Mathf.Max(left, visibleCanvas.xMin);
