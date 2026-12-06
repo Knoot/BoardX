@@ -10,6 +10,8 @@ namespace BoardX;
 internal sealed partial class BoardLeaderboard
 {
     private BeatLeaderObserver? _beatLeaderObserver;
+    private LeaderboardCoreSwitchObserver? _switchObserver;
+    private readonly ShadowHandoffTransition _handoffTransition = new();
     private ShadowNavigation? _shadowNavigation;
     private Task<LeaderboardQuery?>? _shadowResolution;
     private CancellationTokenSource? _shadowCancellation;
@@ -34,10 +36,41 @@ internal sealed partial class BoardLeaderboard
 
     private Handoff? _handoff;
 
+    private void AttachSwitchObserver()
+    {
+        var observer = new LeaderboardCoreSwitchObserver(this, OnLeaderboardCoreDestination);
+        try
+        {
+            if (observer.Attach()) _switchObserver = observer;
+            else
+            {
+                observer.Dispose();
+                _logger.Debug("BoardX handoff: LeaderboardCore selection hook unavailable");
+            }
+        }
+        catch (Exception error)
+        {
+            observer.Dispose();
+            _logger.Warn("BoardX handoff selection hook: " + error.GetType().Name);
+        }
+    }
+
+    private void OnLeaderboardCoreDestination(bool boardSelected)
+    {
+        if (!AcceptSelection || !_settings.ShadowMode || _view?.Visible == true) return;
+        if (!boardSelected)
+        {
+            _handoffTransition.Disarm();
+            return;
+        }
+        if (_shadowNavigation is not { } navigation || !navigation.Query.Map.Equals(_map) || !_handoffTransition.Arm()) return;
+        _journal.Record(BoardRunMode.Shadow, "behavior", "handoffDestinationSelected", navigation.Query.Provider,
+            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope });
+    }
+
     private void AttachBeatLeaderObserver()
     {
-        if (SynchronizationContext.Current is not { } main) return;
-        var observer = new BeatLeaderObserver(main, ObserveBeatLeader, reason =>
+        var observer = new BeatLeaderObserver(ObserveBeatLeader, reason =>
         {
             if (reason == "originalHidden") OnOriginalHidden(RatingProvider.BeatLeader);
             else if (CanObserve && _shadowNavigation?.Query.Provider != RatingProvider.ScoreSaber)
@@ -48,6 +81,7 @@ internal sealed partial class BoardLeaderboard
             if (observer.Attach())
             {
                 _beatLeaderObserver = observer;
+                _logger.Debug("BoardX BeatLeader observer: navigation attached");
                 if (!observer.AttachComparator(ObserveBeatLeaderPublication))
                     _logger.Debug("BoardX BeatLeader observer: comparator unavailable");
             }
@@ -65,11 +99,9 @@ internal sealed partial class BoardLeaderboard
         }
     }
 
-    private void ObserveBeatLeader(BeatmapKey key, string? owner, string context, string scope, int page, bool reopened)
+    private void ObserveBeatLeader(ShadowNavigation? navigation, bool reopened)
     {
         if (!AcceptSelection || !_settings.ShadowMode) return;
-        var map = ToMap(key);
-        var navigation = map == null ? null : ShadowNavigation.FromBeatLeader(map, owner, context, scope, page);
         if (_view?.Visible == true)
         {
             _normalExitNavigation = navigation == null ? null : (navigation, reopened);
@@ -133,7 +165,11 @@ internal sealed partial class BoardLeaderboard
             if (navigation.Query.Provider == RatingProvider.BeatLeader) _observed = null;
             _shadowNavigation = navigation;
         }
-        else ++_shadowEpoch; // A reopen invalidates the pending close of the same context.
+        else
+        {
+            ++_shadowEpoch; // A reopen invalidates the pending close of the same context.
+            _handoffTransition.Reset();
+        }
         ScheduleShadowNavigation();
     }
 
@@ -149,7 +185,7 @@ internal sealed partial class BoardLeaderboard
         // Never start REST work inside the original mod's Harmony callback.
         await Task.Yield();
         _shadowScheduled = false;
-        if (!CanObserve || _shadowNavigation == null) return;
+        if (!CanObserve || _shadowNavigation == null || _handoffTransition.OriginalHidden) return;
         if (_shadowNavigation.Query.Map.Equals(_map)) StartShadowNavigation();
         else _session.Hide("shadowMapPending");
     }
@@ -176,7 +212,8 @@ internal sealed partial class BoardLeaderboard
         try
         {
             var query = await resolution;
-            if (token.IsCancellationRequested || _shadowNavigation != navigation || !CanObserve || !navigation.Query.Map.Equals(_map)) return;
+            if (token.IsCancellationRequested || _shadowNavigation != navigation || !CanObserve
+                || _handoffTransition.OriginalHidden || !navigation.Query.Map.Equals(_map)) return;
             if (query == null)
             {
                 StopShadowNavigation("selectionOwnerOrCountryUnavailable");
@@ -197,14 +234,15 @@ internal sealed partial class BoardLeaderboard
     private void OnOriginalHidden(RatingProvider provider)
     {
         if (_shadowNavigation?.Query.Provider != provider) return;
+        if (!_handoffTransition.OnOriginalHidden(DateTimeOffset.UtcNow)) return;
         var epoch = ++_shadowEpoch;
         _ = CloseOriginalAsync(epoch);
     }
 
     private async Task CloseOriginalAsync(int epoch)
     {
-        // Give LeaderboardCore's synchronous deactivate/activate sequence a chance to transfer the session.
-        await Task.Yield();
+        // LeaderboardCore may activate the destination on a later frame.
+        await Task.Delay(ShadowHandoffTransition.Grace);
         if (_shadowEpoch == epoch && _view?.Visible != true && _registered && _menuActive)
             StopShadowNavigation("originalHidden");
     }
@@ -212,6 +250,7 @@ internal sealed partial class BoardLeaderboard
     private void ResetShadowNavigation()
     {
         ++_shadowEpoch;
+        _handoffTransition.Reset();
         _shadowCancellation?.Cancel();
         _shadowCancellation?.Dispose();
         _shadowCancellation = null;
@@ -239,6 +278,11 @@ internal sealed partial class BoardLeaderboard
     private bool BeginHandoff()
     {
         if (!_settings.ShadowMode || _shadowNavigation is not { } navigation) return false;
+        if (!_handoffTransition.CanTransfer(DateTimeOffset.UtcNow))
+        {
+            StopShadowNavigation("handoffActivationTimeout");
+            return false;
+        }
         if (_map is not { } map || !navigation.Query.Map.Equals(map))
         {
             _journal.Record(BoardRunMode.Normal, "handoff", "rejected", navigation.Query.Provider,
@@ -247,6 +291,7 @@ internal sealed partial class BoardLeaderboard
             return false;
         }
         ++_shadowEpoch;
+        _handoffTransition.Reset();
         _handoffPending = true;
         var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent);
         var hint = navigation.Inherit(_settings.PrimaryLeaderboard, map);

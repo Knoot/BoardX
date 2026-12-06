@@ -20,9 +20,22 @@ public sealed class ShadowNavigationTests
         Assert.That(navigation.Owner, Is.EqualTo(Owner));
     }
 
+    [TestCase("general")]
+    [TestCase("modifiers")]
+    public void BeatLeaderRequestArgumentsPreserveGlobalPageThree(string wireContext)
+    {
+        var navigation = ShadowNavigation.FromBeatLeaderRequest(Map.Hash.ToUpperInvariant(), Map.Difficulty,
+            Map.Mode, Owner, wireContext, "global", 3);
+        Assert.That(navigation?.Inherit("BL", Map), Is.EqualTo(new LeaderboardQuery(RatingProvider.BeatLeader, Map, 3)));
+        Assert.That(ShadowNavigation.FromBeatLeaderRequest(Map.Hash + "_WIP", Map.Difficulty,
+            Map.Mode, Owner, "general", "global", 3), Is.Null);
+    }
+
     [TestCase("general", "Clan", 2)]
     [TestCase("general", "1", 2)]
     [TestCase("nopause", "Global", 2)]
+    [TestCase("standard", "Global", 2)]
+    [TestCase("unknown", "Global", 2)]
     [TestCase("general", "Global", 0)]
     public void UnsupportedNavigationIsNotReinterpreted(string context, string scope, int page) =>
         Assert.That(ShadowNavigation.FromBeatLeader(Map, Owner, context, scope, page), Is.Null);
@@ -124,6 +137,39 @@ public sealed class ShadowNavigationTests
         await Task.WhenAll(old, current);
         Assert.That(session.State.Page?.Query, Is.EqualTo(second));
     });
+
+    [TestCase("global", LeaderboardScope.Global, 191)]
+    [TestCase("friends", LeaderboardScope.Following, 450)]
+    [TestCase("country", LeaderboardScope.Country, 364)]
+    public void TransferWithoutDestinationHookSurvivesTheObservedActivationDelay(string scope, LeaderboardScope expected, int delayMs)
+    {
+        var navigation = ShadowNavigation.FromBeatLeader(Map, Owner, "modifiers", scope, 3)!;
+        var transition = new ShadowHandoffTransition();
+        var hiddenAt = DateTimeOffset.UtcNow;
+
+        Assert.That(transition.OnOriginalHidden(hiddenAt), Is.True);
+        Assert.That(transition.CanTransfer(hiddenAt.AddMilliseconds(delayMs)), Is.True);
+        var handedOff = navigation.Inherit("BL", Map);
+        Assert.That(handedOff.Selection, Is.EqualTo(expected));
+        Assert.That(handedOff.PageNumber, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void DuplicateHideAndLateDestinationDoNotExtendTheTransferWindow()
+    {
+        var transition = new ShadowHandoffTransition();
+        var hiddenAt = DateTimeOffset.UtcNow;
+        Assert.That(transition.OnOriginalHidden(hiddenAt), Is.True);
+        Assert.That(transition.OnOriginalHidden(hiddenAt.AddMilliseconds(400)), Is.False);
+        Assert.That(transition.Arm(), Is.True);
+        Assert.That(transition.Arm(), Is.False);
+        transition.Disarm();
+
+        Assert.That(transition.CanTransfer(hiddenAt.AddMilliseconds(999)), Is.True);
+        Assert.That(transition.CanTransfer(hiddenAt.AddSeconds(1)), Is.False);
+        transition.Reset();
+        Assert.That(transition.OriginalHidden, Is.False);
+    }
 
     private sealed class Local : ILocalPlayerSource
     {

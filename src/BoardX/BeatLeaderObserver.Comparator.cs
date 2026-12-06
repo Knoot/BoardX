@@ -115,8 +115,8 @@ internal sealed partial class BeatLeaderObserver
         }
         if (Read("count") != "10" || !int.TryParse(Read("page"), NumberStyles.None, CultureInfo.InvariantCulture, out var page))
             return null;
-        var map = new MapContext(path[3], Uri.UnescapeDataString(path[4]), Uri.UnescapeDataString(path[5]));
-        return ShadowNavigation.FromBeatLeader(map, Read("player"), path[6], path[7], page);
+        return ShadowNavigation.FromBeatLeaderRequest(path[3], Uri.UnescapeDataString(path[4]),
+            Uri.UnescapeDataString(path[5]), Read("player"), path[6], path[7], page);
     }
 
     private static void BeforeStateEvent(object __instance)
@@ -170,7 +170,7 @@ internal sealed partial class BeatLeaderObserver
             catch (Exception) { }
         }
         if (Environment.CurrentManagedThreadId == _ownerThread) Publish();
-        else _main.Post(_ => Publish(), null);
+        else _main?.Post(_ => Publish(), null);
     }
 
     private static void Store(Dictionary<object, (ShadowNavigation Navigation, long Sequence)> entries, object key, (ShadowNavigation Navigation, long Sequence) navigation)

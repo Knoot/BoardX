@@ -323,6 +323,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered || !_menuActive || !_settings.ShadowMode)
         {
+            _switchObserver?.Dispose();
+            _switchObserver = null;
             _beatLeaderObserver?.Dispose();
             _beatLeaderObserver = null;
             if (_shadowNavigation != null || _handoffPending)
@@ -338,6 +340,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         if (_observerChecked) return;
         _observerChecked = true;
+        AttachSwitchObserver();
         AttachBeatLeaderObserver();
         var observer = new ScoreSaberObserver();
         try
@@ -548,7 +551,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation);
     }
 
-    private static MapContext? ToMap(BeatmapKey key)
+    internal static MapContext? ToMap(BeatmapKey key)
     {
         // Reject WIP suffixes rather than truncating them into a published map identity.
         const string prefix = "custom_level_";

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Reflection;
 using System.Threading;
 using HarmonyLib;
+using BoardX.Core;
 
 namespace BoardX;
 
@@ -15,9 +16,9 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private static volatile BeatLeaderObserver? _active;
     private readonly Harmony _harmony = new(Owner);
     private readonly List<MethodInfo> _targets = new();
-    private readonly SynchronizationContext _main;
+    private SynchronizationContext? _main;
     private readonly int _ownerThread = Environment.CurrentManagedThreadId;
-    private readonly Action<BeatmapKey, string?, string, string, int, bool> _navigation;
+    private readonly Action<ShadowNavigation?, bool> _navigation;
     private readonly Action<string> _stop;
     private readonly object _gate = new();
     private Action? _pending;
@@ -31,9 +32,9 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private PropertyInfo _scope = null!;
     private MethodInfo _owner = null!;
 
-    internal BeatLeaderObserver(SynchronizationContext main, Action<BeatmapKey, string?, string, string, int, bool> navigation,
+    internal BeatLeaderObserver(Action<ShadowNavigation?, bool> navigation,
         Action<string> stop)
-    { _main = main; _navigation = navigation; _stop = stop; }
+    { _main = SynchronizationContext.Current; _navigation = navigation; _stop = stop; }
 
     internal bool Attach()
     {
@@ -43,7 +44,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         var state = assembly?.GetType("BeatLeader.LeaderboardState");
         var player = assembly?.GetType("BeatLeader.DataManager.ProfileManager");
         var page = request?.GetMethod("SendPage", Any, null,
-            new[] { typeof(BeatmapKey), typeof(string), typeof(string), typeof(string), typeof(int) }, null);
+            new[] { typeof(string), typeof(string), typeof(string), typeof(string), typeof(string), typeof(string), typeof(int) }, null);
         var seek = request?.GetMethod("SendSeek", Any, null,
             new[] { typeof(BeatmapKey), typeof(string), typeof(string), typeof(string) }, null);
         var visibility = manager?.GetMethod("OnIsVisibleChanged", Any, null, new[] { typeof(bool) }, null);
@@ -74,12 +75,14 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private bool IsPlayerTable => _type.GetValue(null)?.ToString() == "SongDiffPlayerScores";
     private bool IsVisible => Equals(_visible.GetValue(null), true);
 
-    private static void AfterPage(BeatmapKey __0, string __1, string __2, string __3, int __4)
+    private static void AfterPage(string userId, string mapHash, string mapDiff, string mapMode,
+        string context, string scope, int page)
     {
         try
         {
-            if (_active is { } observer && observer.IsVisible && observer.IsPlayerTable)
-                observer.Queue(() => observer._navigation(__0, __1, __2, __3, __4, false));
+            if (_active is not { } observer || !observer.IsVisible || !observer.IsPlayerTable) return;
+            var navigation = ShadowNavigation.FromBeatLeaderRequest(mapHash, mapDiff, mapMode, userId, context, scope, page);
+            observer.Queue(() => observer._navigation(navigation, false));
         }
         catch (Exception) { }
     }
@@ -115,7 +118,11 @@ internal sealed partial class BeatLeaderObserver : IDisposable
             if (Equals(observer._owner.Invoke(null, args), true)
                 && observer._map.GetValue(__instance) is BeatmapKey key && observer._page.GetValue(__instance) is int page
                 && observer._context.GetValue(__instance) is string context && observer._scope.GetValue(__instance) is string scope)
-                observer.Queue(() => observer._navigation(key, args[0] as string, context, scope, page, true));
+            {
+                var navigation = BoardLeaderboard.ToMap(key) is { } map
+                    ? ShadowNavigation.FromBeatLeader(map, args[0] as string, context, scope, page) : null;
+                observer.Queue(() => observer._navigation(navigation, true));
+            }
         }
         catch (Exception) { }
     }
@@ -123,7 +130,15 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private void Queue(Action action)
     {
         // Unity callbacks can precede BoardX's map notification within the same event.
-        if (!_disposed && Environment.CurrentManagedThreadId == _ownerThread) { action(); return; }
+        if (_disposed) return;
+        if (Environment.CurrentManagedThreadId == _ownerThread)
+        {
+            _main ??= SynchronizationContext.Current;
+            action();
+            return;
+        }
+        var main = _main;
+        if (main == null) return;
         lock (_gate)
         {
             if (_disposed) return;
@@ -131,7 +146,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
             if (_queued) return;
             _queued = true;
         }
-        _main.Post(_ =>
+        main.Post(_ =>
         {
             Action? next;
             lock (_gate)
