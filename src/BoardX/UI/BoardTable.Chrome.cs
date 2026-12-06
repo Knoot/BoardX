@@ -143,7 +143,7 @@ internal sealed partial class BoardTable
         button.transform.GetChild(0).GetComponent<Image>().color = enabled ? BoardStyle.Text : BoardStyle.Secondary;
     }
 
-    private void LayoutChrome(float width, float columnY, float rowHeight, float personalY, float navigationY, float footerY)
+    private void LayoutChrome(float width, float columnY, float rowHeight, float personalY, float personalHeight, float navigationY, float footerY)
     {
         var pad = BoardStyle.Padding;
         var gap = BoardStyle.Gap;
@@ -179,7 +179,7 @@ internal sealed partial class BoardTable
         Place(_columnsSurface.rectTransform, pad, columnY, surfaceWidth, BoardStyle.ColumnHeaderHeight);
         for (var i = 0; i < _rowSurfaces.Length; i++)
             Place(_rowSurfaces[i].rectTransform, pad, columnY + BoardStyle.ColumnHeaderHeight + i * rowHeight, surfaceWidth, rowHeight);
-        Place(_ownSurface.rectTransform, pad, personalY, surfaceWidth, BoardStyle.YouHeight);
+        Place(_ownSurface.rectTransform, pad, personalY, surfaceWidth, personalHeight);
         Place(_footerSurface.rectTransform, pad, footerY, surfaceWidth, BoardStyle.FooterHeight);
 
         var step = controlWidth + gap;

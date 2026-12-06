@@ -103,6 +103,7 @@ public sealed class BoardView : BSMLResourceViewController
         UpdateNativeHeaderMask();
         VisibilityChanged?.Invoke(true);
         StartLoad(false);
+        QueueRenderingSnapshot(measureLayout: true);
     }
 
     private void OnEnable()
@@ -114,6 +115,7 @@ public sealed class BoardView : BSMLResourceViewController
         UpdateNativeHeaderMask();
         VisibilityChanged?.Invoke(true);
         StartLoad(false);
+        QueueRenderingSnapshot(measureLayout: true);
     }
 
     private void OnTransformParentChanged()
@@ -158,29 +160,78 @@ public sealed class BoardView : BSMLResourceViewController
         Destroy(mask);
     }
 
-    private void UpdateBounds()
+    private void UpdateBounds(bool logGeometry = false)
     {
-        if (_table == null) return;
-        if (_nativeTable == null)
+        if (_table == null || _root.parent is not RectTransform layoutParent) return;
+        var platform = GetComponentInParent<PlatformLeaderboardViewController>();
+        if (platform == null || platform.transform is not RectTransform controller) return;
+        if (_nativeTable == null) _nativeTable = platform.GetComponentInChildren<LeaderboardTableView>(true);
+
+        var canvas = controller.GetComponentInParent<Canvas>();
+        var header = controller.Find("HeaderPanel") as RectTransform;
+        var container = controller.Find("Container") as RectTransform;
+        var stats = controller.Find("LevelStatsView") as RectTransform;
+        var native = _nativeTable != null ? _nativeTable.transform as RectTransform : null;
+        var area = BoardTable.RelativeRect(controller, layoutParent) ?? default;
+        var results = BoardTable.RelativeRect(container ?? native, layoutParent);
+        var canvasBounds = BoardTable.RelativeRect(canvas != null ? canvas.transform as RectTransform : null, layoutParent);
+        var statsBounds = BoardTable.RelativeRect(stats, layoutParent);
+        var headerBounds = BoardTable.RelativeRect(header, layoutParent);
+        // Container defines the horizontal results lane, including space beside the vanilla table.
+        var left = Mathf.Max(area.xMin, results?.xMin ?? area.xMin);
+        var right = Mathf.Min(area.xMax, results?.xMax ?? area.xMax);
+        var top = Mathf.Min(area.yMax, headerBounds?.yMax ?? area.yMax);
+        var bottom = statsBounds is { height: > 0 } measuredStats
+            ? measuredStats.yMax + BoardStyle.Padding
+            : BoardTable.RelativeRect(native, layoutParent)?.yMin ?? area.yMax;
+        bottom = Mathf.Max(bottom, area.yMin);
+        if (canvasBounds is { width: > 0, height: > 0 } visibleCanvas)
         {
-            var platform = GetComponentInParent<PlatformLeaderboardViewController>();
-            if (platform != null) _nativeTable = platform.GetComponentInChildren<LeaderboardTableView>(true);
-            if (_nativeTable != null)
-                _logger?.Debug("BoardX native table bounds: " + ((RectTransform)_nativeTable.transform).rect.size);
+            left = Mathf.Max(left, visibleCanvas.xMin);
+            right = Mathf.Min(right, visibleCanvas.xMax);
+            bottom = Mathf.Max(bottom, visibleCanvas.yMin);
+            top = Mathf.Min(top, visibleCanvas.yMax);
         }
-        if (_nativeTable != null)
-        {
-            _table.SetBounds(((RectTransform)_nativeTable.transform).rect.size);
-            if (!_renderingSnapshotCaptured && _renderingSnapshot == null && isActiveAndEnabled)
-                _renderingSnapshot = StartCoroutine(CaptureRenderingSnapshot());
-        }
+        var available = Rect.MinMaxRect(left, bottom, right, top);
+        _table.SetMeasuredBounds(available, layoutParent.rect.center);
+
+        if (!logGeometry || _logger == null) return;
+        _logger.Debug($"BoardX rendering layout area={available} layoutParent={layoutParent.rect} navigationLane={results}");
+        BoardTable.DescribeRect("platform", controller, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("parent canvas", canvas != null ? canvas.transform as RectTransform : null, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("HeaderPanel", header, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("native table", native, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("LevelStatsView", stats, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("BoardView", transform as RectTransform, layoutParent, _logger.Debug);
+    }
+
+    private void QueueRenderingSnapshot(bool measureLayout = false)
+    {
+        if (_visible && isActiveAndEnabled && _renderingSnapshot == null
+            && (measureLayout || (!_renderingSnapshotCaptured && _table?.HasScores == true)))
+            _renderingSnapshot = StartCoroutine(CaptureRenderingSnapshot());
     }
 
     private IEnumerator CaptureRenderingSnapshot()
     {
         yield return new WaitForEndOfFrame();
+        if (!_visible || _table == null)
+        {
+            _renderingSnapshot = null;
+            yield break;
+        }
+        var capture = !_renderingSnapshotCaptured && _table?.HasScores == true;
+        try { UpdateBounds(logGeometry: capture); }
+        catch (Exception error) { _logger?.Debug("BoardX rendering geometry: " + error.GetType().Name); }
+        if (!capture)
+        {
+            _renderingSnapshot = null;
+            yield break;
+        }
+        // The measured bounds can invalidate TMP geometry. Inspect the next completed Canvas pass.
+        yield return new WaitForEndOfFrame();
         _renderingSnapshot = null;
-        if (!_visible || _nativeTable == null || _table == null || _logger == null) yield break;
+        if (!_visible || _table?.HasScores != true || _logger == null) yield break;
         _renderingSnapshotCaptured = true;
         try { _table.LogRenderingSnapshot(_logger.Debug); }
         catch (Exception error) { _logger.Debug("BoardX rendering snapshot: " + error.GetType().Name); }
@@ -253,10 +304,16 @@ public sealed class BoardView : BSMLResourceViewController
         RenderRatings();
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
         if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
+        QueueRenderingSnapshot();
     }
     private async System.Threading.Tasks.Task ObserveAsync(System.Threading.Tasks.Task task)
     { try { await task; } catch (Exception error) { _logger?.Warn("BoardX UI: " + error.GetType().Name); } }
-    private void Render(LeaderboardState state) { if (_visible) _table?.Render(state, _provider); }
+    private void Render(LeaderboardState state)
+    {
+        if (!_visible) return;
+        _table?.Render(state, _provider);
+        QueueRenderingSnapshot();
+    }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
     private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
     internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation) =>

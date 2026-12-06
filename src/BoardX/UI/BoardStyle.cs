@@ -19,19 +19,18 @@ internal static class BoardStyle
     internal static readonly Color32 You = new(35, 71, 80, 255);
     internal const float Padding = 1f;
     internal const float Gap = .35f;
-    internal const float HeaderHeight = 3.5f;
-    internal const float InformationHeight = 7.8f;
-    internal const float ColumnHeaderHeight = 2.8f;
-    internal const float YouHeight = 3f;
-    internal const float NavigationHeight = 3.3f;
-    internal const float FooterHeight = 2.6f;
+    internal const float HeaderHeight = 4.5f;
+    internal const float InformationHeight = 12.7f;
+    internal const float ColumnHeaderHeight = 3.4f;
+    internal const float YouHeight = 5.2f;
+    internal const float NavigationHeight = 4.5f;
+    internal const float FooterHeight = 3.2f;
     internal const float ControlWidth = 5f;
     internal const float ScopeWidth = 15f;
-    internal const float DefaultWidth = 80f;
-    internal const float PreviousHeight = 46f;
-    internal const float MinLayoutWidth = 56f;
-    internal const float BodyFont = 2.25f;
-    internal const float LabelFont = 2.05f;
+    internal const float DefaultWidth = 86f;
+    internal const float RowHeight = 5f;
+    internal const float BodyFont = 3.4f;
+    internal const float LabelFont = 2.4f;
 
     internal sealed class Graphics
     {

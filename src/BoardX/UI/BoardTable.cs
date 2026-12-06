@@ -37,7 +37,9 @@ internal sealed partial class BoardTable : MonoBehaviour
     private bool _scoreVisible = true;
     private int _primaryPointsColumn => _provider == RatingProvider.BeatLeader ? 4 : 5;
     private int _otherPointsColumn => _provider == RatingProvider.BeatLeader ? 5 : 4;
-    private Vector2 _bounds;
+    private Rect _bounds;
+    private float _bodyLineHeight;
+    internal bool HasScores => _page?.Rows.Count > 0;
     private string? _replayStatus;
     internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
     internal bool CanStartReplay { get; set; }
@@ -96,37 +98,44 @@ internal sealed partial class BoardTable : MonoBehaviour
             label.raycastTarget = true;
             _ratingHints[i] = CreateHint(label);
         }
-        SetBounds(new Vector2(BoardStyle.DefaultWidth, BoardStyle.PreviousHeight));
+        var sample = _cells[0, 1];
+        sample.fontSize = BoardStyle.BodyFont;
+        _bodyLineHeight = sample.GetPreferredValues("Ag", float.PositiveInfinity, float.PositiveInfinity).y;
+        // The first activation can precede attachment to the game's controller.
+        SetBounds(default);
     }
 
-    internal void SetBounds(Vector2 size)
+    internal void SetMeasuredBounds(Rect area, Vector2 parentCenter)
     {
-        if (_root == null) return;
-        _bounds = size;
-        var availableWidth = size.x > 10 ? size.x : BoardStyle.DefaultWidth;
-        var availableHeight = size.y > 10 ? size.y : BoardStyle.PreviousHeight;
-        var width = Mathf.Max(availableWidth, BoardStyle.MinLayoutWidth);
-        // Use the native top edge and keep the prior footer clear of the separate song statistics.
-        var usableHeight = (availableHeight + Mathf.Min(availableHeight, BoardStyle.PreviousHeight)) * .5f;
-        var height = Mathf.Max(BoardStyle.PreviousHeight, usableHeight);
-        var scale = Mathf.Min(1f, Mathf.Min(availableWidth / width, usableHeight / height));
-        _root.localScale = Vector3.one * scale;
-        var physicalHeight = height * scale;
-        // Grow toward the former title area when the native table has room, preserving the previous footer edge.
-        var rise = Mathf.Max(0, (physicalHeight - BoardStyle.PreviousHeight) / 2);
-        _root.anchoredPosition = new Vector2(0, Mathf.Min(rise, (availableHeight - physicalHeight) / 2));
-        _root.sizeDelta = new Vector2(width, height);
+        area.position -= parentCenter;
+        if (_bounds != area) SetBounds(area);
+    }
+
+    private void SetBounds(Rect area)
+    {
         const float padding = BoardStyle.Padding;
         const float header = BoardStyle.ColumnHeaderHeight;
         const float footer = BoardStyle.FooterHeight;
-        const float personalHeight = BoardStyle.YouHeight;
         const float gap = BoardStyle.Gap;
         var headerY = padding + BoardStyle.HeaderHeight + BoardStyle.InformationHeight + 2 * gap;
+        var chromeHeight = headerY + header + 3 * gap + BoardStyle.NavigationHeight + footer + padding;
+        _bounds = area;
+        // During screen attachment a stretched parent may briefly report a zero rect.
+        _root.gameObject.SetActive(area.width > 2 * padding && area.height > chromeHeight);
+        if (!_root.gameObject.activeSelf) return;
+        var height = Mathf.Min(area.height, chromeHeight + BoardStyle.YouHeight + 10 * BoardStyle.RowHeight);
+        var width = Mathf.Min(area.width, BoardStyle.DefaultWidth);
+        var rowHeight = (height - chromeHeight) / (10 + BoardStyle.YouHeight / BoardStyle.RowHeight);
+        var personalHeight = rowHeight * BoardStyle.YouHeight / BoardStyle.RowHeight;
+        // Leave room for the full line at one shared size, including in the tighter game viewport.
+        var bodyFont = BoardStyle.BodyFont * Mathf.Min(1, rowHeight / Mathf.Max(_bodyLineHeight, .01f));
+        _root.localScale = Vector3.one;
+        _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
+        _root.sizeDelta = new Vector2(width, height);
         var footerY = height - padding - footer;
         var navigationY = footerY - gap - BoardStyle.NavigationHeight;
         var personalY = navigationY - gap - personalHeight;
-        var rowHeight = (personalY - gap - headerY - header) / 10;
-        LayoutChrome(width, headerY, rowHeight, personalY, navigationY, footerY);
+        LayoutChrome(width, headerY, rowHeight, personalY, personalHeight, navigationY, footerY);
         var x = padding;
         var visibleWidth = 0f;
         for (var column = 0; column < 7; ++column)
@@ -140,11 +149,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (!visible) continue;
             var cellWidth = (width - padding * 2) * _fractions[column] / visibleWidth;
             LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont);
-            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, BoardStyle.BodyFont);
+            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont);
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column];
-                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, BoardStyle.BodyFont);
+                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont);
             }
             x += cellWidth;
         }
@@ -159,7 +168,8 @@ internal sealed partial class BoardTable : MonoBehaviour
     {
         text.alignment = column == 1 ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.MidlineRight;
         Place(text.rectTransform, x + BoardStyle.Gap, y, width - 2 * BoardStyle.Gap, height);
-        FitText(text, font);
+        text.enableAutoSizing = false;
+        text.fontSize = font;
     }
 
     internal void RenderRatings(MapContext? map, IReadOnlyDictionary<RatingProvider, RatingMapMetadata> ratings)
