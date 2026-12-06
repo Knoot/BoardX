@@ -1,0 +1,297 @@
+using System;
+using System.Diagnostics;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+using BoardX.Core;
+
+namespace BoardX;
+
+internal sealed partial class BoardLeaderboard
+{
+    private BeatLeaderObserver? _beatLeaderObserver;
+    private ShadowNavigation? _shadowNavigation;
+    private Task<LeaderboardQuery?>? _shadowResolution;
+    private CancellationTokenSource? _shadowCancellation;
+    private LeaderboardQuery? _shadowQuery;
+    private Task? _shadowLoad;
+    private int _shadowEpoch;
+    private RatingProvider? _runtimeProvider;
+    private LeaderboardScope? _runtimeScope;
+    private bool _handoffPending;
+
+    private sealed class Handoff(LeaderboardQuery source, long started, long requests)
+    {
+        internal LeaderboardQuery Source = source;
+        internal LeaderboardQuery? Target;
+        internal long Started = started;
+        internal long Requests = requests;
+        internal double? PrimaryMs;
+    }
+
+    private Handoff? _handoff;
+
+    private void AttachBeatLeaderObserver()
+    {
+        if (SynchronizationContext.Current is not { } main) return;
+        var observer = new BeatLeaderObserver(main, ObserveBeatLeader, reason =>
+        {
+            if (reason == "originalHidden") OnOriginalHidden(RatingProvider.BeatLeader);
+            else if (CanObserve && _shadowNavigation?.Query.Provider != RatingProvider.ScoreSaber)
+                StopShadowNavigation(reason);
+        });
+        try
+        {
+            if (observer.Attach())
+            {
+                _beatLeaderObserver = observer;
+                if (!observer.AttachComparator(ObserveBeatLeaderPublication))
+                    _logger.Debug("BoardX BeatLeader observer: comparator unavailable");
+            }
+            else
+            {
+                observer.Dispose();
+                if (_compatibility.BeatLeaderActive)
+                    _logger.Debug("BoardX BeatLeader observer: incompatible assembly");
+            }
+        }
+        catch (Exception error)
+        {
+            observer.Dispose();
+            _logger.Warn("BoardX BeatLeader observer: " + error.GetType().Name);
+        }
+    }
+
+    private void ObserveBeatLeader(BeatmapKey key, string? owner, string context, string scope, int page, bool reopened)
+    {
+        if (!AcceptSelection || !_settings.ShadowMode || _view?.Visible == true) return;
+        var map = ToMap(key);
+        var navigation = map == null ? null : ShadowNavigation.FromBeatLeader(map, owner, context, scope, page);
+        if (navigation == null)
+        {
+            StopShadowNavigation("unsupportedOriginalContext");
+            return;
+        }
+        AcceptShadowNavigation(navigation, reopened);
+    }
+
+    private void ObserveBeatLeaderPublication(ShadowNavigation navigation, IReadOnlyList<SnapshotRow> rows)
+    {
+        if (!CanObserve || _shadowNavigation != navigation || rows.Count == 0) return;
+        _ = CompareBeatLeaderPublicationAsync(navigation, rows, DateTimeOffset.UtcNow, _shadowEpoch);
+    }
+
+    private async Task CompareBeatLeaderPublicationAsync(ShadowNavigation navigation, IReadOnlyList<SnapshotRow> rows, DateTimeOffset publishedAt, int epoch)
+    {
+        var load = _shadowLoad;
+        if (load != null) await load;
+        if (!CanObserve || _shadowEpoch != epoch || _shadowNavigation != navigation || _shadowQuery is not { } query) return;
+        var first = rows[0].Position;
+        var last = rows[rows.Count - 1].Position;
+        var snapshot = _observed = new ShadowSnapshot(query, first, last, null, rows, publishedAt);
+        _journal.Record(BoardRunMode.Shadow, "behavior", "originalPublished", query.Provider,
+            value: query.PageNumber, data: new { scope = query.Scope, first, last });
+        _ = CompareShadowAsync(snapshot);
+    }
+
+    private void AcceptShadowNavigation(ShadowNavigation navigation, bool reopened, bool published = false)
+    {
+        var previous = _shadowNavigation;
+        var action = published ? "originalPublished" : reopened ? "originalReopened" : previous == null ? "originalOpened"
+            : previous == navigation ? "originalRepeatedRequest"
+            : !previous.Query.SameSelection(navigation.Query) || previous.Owner != navigation.Owner
+                ? "originalContextChanged" : "originalPageChanged";
+        _journal.Record(BoardRunMode.Shadow, "behavior", action, navigation.Query.Provider,
+            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, publication = published ? "published" : "requested" });
+        if (previous != navigation)
+        {
+            ResetShadowNavigation();
+            if (navigation.Query.Provider == RatingProvider.BeatLeader) _observed = null;
+            _shadowNavigation = navigation;
+        }
+        else ++_shadowEpoch; // A reopen invalidates the pending close of the same context.
+        if (navigation.Query.Map.Equals(_map)) StartShadowNavigation();
+        else _session.Hide("shadowMapPending");
+    }
+
+    private void StartShadowNavigation()
+    {
+        if (!CanObserve || _shadowNavigation is not { } navigation || !navigation.Query.Map.Equals(_map)) return;
+        if (_shadowQuery != null)
+        {
+            _journal.Mode = BoardRunMode.Shadow;
+            _shadowLoad = ObserveLoadAsync(_session.ShowAsync(_shadowQuery));
+            return;
+        }
+        if (_shadowResolution != null) return;
+        _journal.Mode = BoardRunMode.Shadow;
+        var owner = _shadowCancellation = new CancellationTokenSource();
+        _shadowResolution = _scopeResolver.ResolveObservedAsync(navigation, owner.Token);
+        if (!_shadowResolution.IsCompleted) _session.SuspendSelection(navigation.Query.Map);
+        _shadowLoad = RunShadowAsync(navigation, _shadowResolution, owner.Token);
+    }
+
+    private async Task RunShadowAsync(ShadowNavigation navigation, Task<LeaderboardQuery?> resolution, CancellationToken token)
+    {
+        try
+        {
+            var query = await resolution;
+            if (token.IsCancellationRequested || _shadowNavigation != navigation || !CanObserve || !navigation.Query.Map.Equals(_map)) return;
+            if (query == null)
+            {
+                StopShadowNavigation("selectionOwnerOrCountryUnavailable");
+                return;
+            }
+            _shadowQuery = query;
+            await ObserveLoadAsync(_session.ShowAsync(query));
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (_shadowNavigation == navigation && !token.IsCancellationRequested)
+                StopShadowNavigation("shadowResolutionFailed");
+            _logger.Debug("BoardX shadow scope: " + error.GetType().Name);
+        }
+    }
+
+    private void OnOriginalHidden(RatingProvider provider)
+    {
+        if (_shadowNavigation?.Query.Provider != provider) return;
+        var epoch = ++_shadowEpoch;
+        _ = CloseOriginalAsync(epoch);
+    }
+
+    private async Task CloseOriginalAsync(int epoch)
+    {
+        // Give LeaderboardCore's synchronous deactivate/activate sequence a chance to transfer the session.
+        await Task.Yield();
+        if (_shadowEpoch == epoch && _view?.Visible != true && _registered && _menuActive)
+            StopShadowNavigation("originalHidden");
+    }
+
+    private void ResetShadowNavigation()
+    {
+        ++_shadowEpoch;
+        _shadowCancellation?.Cancel();
+        _shadowCancellation?.Dispose();
+        _shadowCancellation = null;
+        _shadowNavigation = null;
+        _shadowResolution = null;
+        _shadowQuery = null;
+        _shadowLoad = null;
+        _handoffPending = false;
+        _handoff = null;
+    }
+
+    private void StopShadowNavigation(string reason, bool keepNavigation = false)
+    {
+        var navigation = _shadowNavigation;
+        ResetShadowNavigation();
+        if (keepNavigation) _shadowNavigation = navigation;
+        _observed = null;
+        _session.Hide(reason);
+        _journal.Record(BoardRunMode.Shadow, "behavior", reason, navigation?.Query.Provider);
+        _journal.Flush();
+        if (_view?.Visible != true) _journal.Mode = BoardRunMode.Off;
+    }
+
+    private bool BeginHandoff()
+    {
+        if (!_settings.ShadowMode || _shadowNavigation is not { } navigation || _map is not { } map
+            || !navigation.Query.Map.Equals(map)) return false;
+        ++_shadowEpoch;
+        _handoffPending = true;
+        var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent);
+        var hint = navigation.Inherit(_settings.PrimaryLeaderboard, map);
+        _journal.Record(BoardRunMode.Normal, "handoff", "attempted", hint.Provider, data: new
+        {
+            sourceProvider = navigation.Query.ProviderName, targetProvider = hint.ProviderName,
+            sourceScope = navigation.Query.Scope, targetScope = hint.Scope,
+            sourcePage = navigation.Query.PageNumber, targetPage = hint.PageNumber
+        });
+        var owner = _shadowCancellation ??= new CancellationTokenSource();
+        _shadowResolution ??= _scopeResolver.ResolveObservedAsync(navigation, owner.Token);
+        _ = CompleteHandoffAsync(handoff, hint, _shadowResolution, owner.Token);
+        return true;
+    }
+
+    private async Task CompleteHandoffAsync(Handoff handoff, LeaderboardQuery hint, Task<LeaderboardQuery?> resolution, CancellationToken token)
+    {
+        try
+        {
+            var source = await resolution;
+            if (!StillHandoff(handoff, token)) return;
+            if (source == null)
+            {
+                RejectHandoff(handoff, "selectionOwnerOrCountryUnavailable");
+                return;
+            }
+            var compatible = source.Provider == hint.Provider;
+            var target = compatible ? source : await _scopeResolver.ResolveAsync(hint, token);
+            if (!StillHandoff(handoff, token)) return;
+            handoff.Target = target;
+            var ready = _session.HasFreshPage(target);
+            var inFlight = _session.HasActiveLoad(target);
+            var reusedYou = (ready || inFlight) && _session.Personal?.Status == PersonalStatus.Available;
+            var reusedSecondary = (ready || inFlight) && _session.Enrichment != null;
+            var age = ready ? Math.Max(0, (DateTimeOffset.UtcNow - _session.State.Page!.RetrievedAt).TotalMilliseconds) : (double?)null;
+            _runtimeProvider = target.Provider;
+            _runtimeScope = target.Selection;
+            _pageNumber = target.PageNumber;
+            _query = target;
+            _handoffPending = false;
+            _shadowNavigation = null;
+            _observed = null;
+            _view!.SetQuery(target, target.Provider);
+            RecordHandoffPrimary(_session.State);
+            UpdatePanel();
+            await _session.ShowAsync(target);
+            if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
+            if (_session.State.Page is { } page && target.Equals(page.Query) && Math.Max(1, page.TotalPages) < target.PageNumber)
+            {
+                target = new LeaderboardQuery(target.Provider, target.Map, Math.Max(1, page.TotalPages), target.Selection, target.Country, target.PlayerId);
+                _query = handoff.Target = target;
+                _pageNumber = target.PageNumber;
+                handoff.PrimaryMs = null;
+                _view.SetQuery(target, target.Provider);
+                UpdatePanel();
+                await _session.ShowAsync(target);
+                if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
+            }
+            var published = _session.State.Page?.Query.Equals(target) == true;
+            _journal.Record(BoardRunMode.Normal, "handoff", !published ? "rejected" : compatible ? "completed" : "partiallyReused",
+                target.Provider, data: new
+                {
+                    sourceProvider = source.ProviderName, targetProvider = target.ProviderName,
+                    sourceScope = source.Scope, targetScope = target.Scope, sourcePage = source.PageNumber, targetPage = target.PageNumber,
+                    compatible, ready, inFlight, reusedYou, reusedSecondary, cacheAgeMs = age,
+                    reason = published ? compatible ? "compatible" : "providerChanged" : _session.State.Status.ToString(),
+                    newHttp = _transport.NormalRequestsSent - handoff.Requests, primaryMs = handoff.PrimaryMs
+                });
+            _journal.Flush();
+            ResetShadowNavigation();
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception error)
+        {
+            if (StillHandoff(handoff, token)) RejectHandoff(handoff, error.GetType().Name);
+        }
+    }
+
+    private bool StillHandoff(Handoff handoff, CancellationToken token) =>
+        !token.IsCancellationRequested && ReferenceEquals(_handoff, handoff) && _view?.Visible == true
+        && _settings.ShadowMode && AcceptSelection && handoff.Source.Map.Equals(_map);
+
+    private void RejectHandoff(Handoff handoff, string reason)
+    {
+        _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider, data: new { reason });
+        ResetShadowNavigation();
+        UpdateContext();
+    }
+
+    private void RecordHandoffPrimary(LeaderboardState state)
+    {
+        if (_handoff is { PrimaryMs: null, Target: { } target } handoff && target.Equals(state.Page?.Query))
+            handoff.PrimaryMs = DiagnosticJournal.Milliseconds(handoff.Started);
+    }
+}

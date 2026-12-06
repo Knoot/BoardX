@@ -1,0 +1,154 @@
+using BoardX.Core;
+using NUnit.Framework;
+
+namespace BoardX.Tests;
+
+public sealed class ShadowNavigationTests
+{
+    private const string Owner = "local";
+    private static readonly MapContext Map = new(new string('a', 40), "Expert", "Standard");
+
+    [TestCase("Global", LeaderboardScope.Global)]
+    [TestCase("country", LeaderboardScope.Country)]
+    [TestCase("FRIENDS", LeaderboardScope.Following)]
+    public void BeatLeaderUsesNamedScopeAndPreservesDeepPage(string scope, LeaderboardScope expected)
+    {
+        var navigation = ShadowNavigation.FromBeatLeader(Map, Owner, "general", scope, 7)!;
+        Assert.That(navigation.Query.Selection, Is.EqualTo(expected));
+        Assert.That(navigation.Query.PageNumber, Is.EqualTo(7));
+        Assert.That(navigation.Query.Map, Is.EqualTo(Map));
+        Assert.That(navigation.Owner, Is.EqualTo(Owner));
+    }
+
+    [TestCase("general", "Clan", 2)]
+    [TestCase("general", "1", 2)]
+    [TestCase("nopause", "Global", 2)]
+    [TestCase("general", "Global", 0)]
+    public void UnsupportedNavigationIsNotReinterpreted(string context, string scope, int page) =>
+        Assert.That(ShadowNavigation.FromBeatLeader(Map, Owner, context, scope, page), Is.Null);
+
+    [TestCase("Auto", RatingProvider.BeatLeader, 5)]
+    [TestCase("BL", RatingProvider.BeatLeader, 5)]
+    [TestCase("SS", RatingProvider.ScoreSaber, 1)]
+    public void HandoffUsesRuntimeScopeAndOnlyInheritsOrderWithinProvider(string configured, RatingProvider provider, int page)
+    {
+        var country = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 5, LeaderboardScope.Country, "US", Owner);
+        var inherited = new ShadowNavigation(country, Owner).Inherit(configured, Map);
+        Assert.That(inherited.Provider, Is.EqualTo(provider));
+        Assert.That(inherited.PageNumber, Is.EqualTo(page));
+        Assert.That(inherited.Selection, Is.EqualTo(LeaderboardScope.Country));
+        Assert.That(inherited.Country, Is.EqualTo(page == 5 ? "US" : null));
+        Assert.That(inherited.PlayerId, Is.EqualTo(page == 5 ? Owner : null));
+        Assert.That(country.PageNumber, Is.EqualTo(5));
+    }
+
+    [Test]
+    public void IncompatibleProviderKeepsFollowingExplicitlyUnsupported()
+    {
+        var navigation = ShadowNavigation.FromBeatLeader(Map, Owner, "general", "friends", 3)!;
+        var inherited = navigation.Inherit("SS", Map);
+        Assert.That(inherited.Provider, Is.EqualTo(RatingProvider.ScoreSaber));
+        Assert.That(inherited.Selection, Is.EqualTo(LeaderboardScope.Following));
+        Assert.That(inherited.PageNumber, Is.EqualTo(1));
+    }
+
+    [TestCase("Hard", "Standard")]
+    [TestCase("Expert", "OneSaber")]
+    public void ChangedDifficultyOrCharacteristicCannotReusePageOrder(string difficulty, string characteristic)
+    {
+        var navigation = ShadowNavigation.FromBeatLeader(Map, Owner, "general", "global", 7)!;
+        var target = new MapContext(Map.Hash, difficulty, characteristic);
+        Assert.That(navigation.Inherit("Auto", target).PageNumber, Is.EqualTo(1));
+        Assert.That(navigation.Query.Map.Equals(target), Is.False);
+    }
+
+    [TestCase("country")]
+    [TestCase("friends")]
+    public async Task ForeignOwnerCannotWarmFilteredSelection(string scope)
+    {
+        using var client = new HttpClient(new NoRequests());
+        using var transport = new LeaderboardHttpTransport(client);
+        var resolver = new ScopeResolver(transport, new Local());
+        var navigation = ShadowNavigation.FromBeatLeader(Map, "other", "general", scope, 2)!;
+        Assert.That(await resolver.ResolveObservedAsync(navigation, CancellationToken.None), Is.Null);
+        Assert.That(ShadowNavigation.FromBeatLeader(Map, null, "general", scope, 2), Is.Null);
+    }
+
+    [Test]
+    public async Task FollowingResolvesTheExactLocalOwnerWithoutProfileRequest()
+    {
+        using var client = new HttpClient(new NoRequests());
+        using var transport = new LeaderboardHttpTransport(client);
+        var navigation = ShadowNavigation.FromBeatLeader(Map, Owner, "general", "friends", 3)!;
+        var query = await new ScopeResolver(transport, new Local()).ResolveObservedAsync(navigation, CancellationToken.None);
+        Assert.That(query?.PlayerId, Is.EqualTo(Owner));
+        Assert.That(query?.PageNumber, Is.EqualTo(3));
+    }
+
+    [Test]
+    public void SameSessionHandoffReusesInFlightAndReadyWorkButRefreshesAtTtl() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var provider = new Primary(() => now);
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var session = new LeaderboardSession(provider, () => now, blocks: blocks);
+        var shadow = ShadowNavigation.FromBeatLeader(Map, Owner, "general", "friends", 3)!;
+        var active = session.ShowAsync(shadow.Query);
+        await provider.Started.Task;
+        var inherited = shadow.Inherit("Auto", Map);
+        Assert.That(session.HasActiveLoad(inherited), Is.True);
+        Assert.That(session.ShowAsync(inherited), Is.SameAs(active));
+        provider.Release.SetResult(true);
+        await active;
+        Assert.That(session.HasFreshPage(inherited), Is.True);
+        Assert.That(session.ShowAsync(inherited), Is.SameAs(active));
+        Assert.That(provider.Calls, Is.EqualTo(1));
+        now = now.AddMinutes(2);
+        Assert.That(session.HasFreshPage(inherited), Is.False);
+        await session.ShowAsync(inherited);
+        Assert.That(provider.Calls, Is.EqualTo(2));
+        Assert.That(session.State.Page?.Query.PageNumber, Is.EqualTo(3));
+    });
+
+    [Test]
+    public void RapidMapChangeCannotPublishTheLateFirstMap() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var provider = new Primary(() => DateTimeOffset.UtcNow);
+        var session = new LeaderboardSession(provider);
+        var first = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 3);
+        var second = new LeaderboardQuery(RatingProvider.BeatLeader, new MapContext(Map.Hash, "Hard", Map.Mode), 1);
+        var old = session.ShowAsync(first);
+        await provider.Started.Task;
+        var current = session.ShowAsync(second);
+        provider.Release.SetResult(true);
+        await Task.WhenAll(old, current);
+        Assert.That(session.State.Page?.Query, Is.EqualTo(second));
+    });
+
+    private sealed class Local : ILocalPlayerSource
+    {
+        public Task<PlayerIdentity?> GetAsync(CancellationToken token) =>
+            Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", Owner));
+    }
+
+    private sealed class NoRequests : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new AssertionException("No HTTP request expected.");
+    }
+
+    private sealed class Primary(Func<DateTimeOffset> now) : ILeaderboardProvider
+    {
+        internal int Calls;
+        internal readonly TaskCompletionSource<bool> Started = new();
+        internal readonly TaskCompletionSource<bool> Release = new();
+
+        public async Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken token)
+        {
+            ++Calls;
+            Started.TrySetResult(true);
+            await Release.Task;
+            return new LeaderboardPage(query, Array.Empty<ScoreRow>(), 100, now());
+        }
+    }
+}

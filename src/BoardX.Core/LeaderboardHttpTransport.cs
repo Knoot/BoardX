@@ -18,6 +18,8 @@ public sealed class LeaderboardHttpTransport : IDisposable
     private readonly SemaphoreSlim[]? _providerScoreGates;
     private readonly SemaphoreSlim[] _metadataGates = { new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1) };
     private readonly object _backoffLock = new object();
+    private long _normalRequests;
+    public long NormalRequestsSent => Interlocked.Read(ref _normalRequests);
     private readonly DateTimeOffset[] _retryAt = new DateTimeOffset[3];
     // The caller owns the client; one client is reused for the entire menu scope.
     public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null, DiagnosticJournal? journal = null,
@@ -63,6 +65,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 request.Headers.UserAgent.ParseAdd("BoardX/0.12.10");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
+                if (mode == BoardRunMode.Normal) Interlocked.Increment(ref _normalRequests);
                 queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;
                 using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 status = (int)response.StatusCode;

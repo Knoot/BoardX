@@ -70,9 +70,16 @@ public sealed class LeaderboardSession
 
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
-        if (_visible && Equals(_current, query) && !refresh) return _load;
+        if (_visible && Equals(_current, query) && !refresh
+            && (!_load.IsCompleted || State.Page is not { } page || _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime))
+            return _load;
         return StartLoad(query, refresh);
     }
+
+    public bool HasActiveLoad(LeaderboardQuery query) => _visible && query.Equals(_current) && !_load.IsCompleted;
+
+    public bool HasFreshPage(LeaderboardQuery query) => _visible && query.Equals(_current)
+        && State.Page is { } page && query.Equals(page.Query) && _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime;
 
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
         EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)

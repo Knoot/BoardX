@@ -16,7 +16,22 @@ public sealed class ScopeResolver(LeaderboardHttpTransport transport, ILocalPlay
         var player = await local.GetAsync(token);
         token.ThrowIfCancellationRequested();
         if (player == null) return query;
-        var id = player.ProfileId;
+        return await ResolveForPlayerAsync(query, player.ProfileId, token, refresh);
+    }
+
+    public async Task<LeaderboardQuery?> ResolveObservedAsync(ShadowNavigation navigation, CancellationToken token)
+    {
+        var query = navigation.Query;
+        if (query.Selection == LeaderboardScope.Global) return query;
+        var player = await local.GetAsync(token);
+        token.ThrowIfCancellationRequested();
+        if (player == null || !StringComparer.Ordinal.Equals(player.ProfileId, navigation.Owner)) return null;
+        var resolved = await ResolveForPlayerAsync(query, player.ProfileId, token, false);
+        return resolved.Selection == LeaderboardScope.Country && resolved.Country == null ? null : resolved;
+    }
+
+    private async Task<LeaderboardQuery> ResolveForPlayerAsync(LeaderboardQuery query, string id, CancellationToken token, bool refresh)
+    {
         if (query.Selection == LeaderboardScope.Following)
             return new LeaderboardQuery(query.Provider, query.Map, query.PageNumber, query.Selection, playerId: id);
         var key = (query.Provider, id);

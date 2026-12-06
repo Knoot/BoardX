@@ -69,7 +69,7 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
         && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Sort == other.Sort;
     public override bool Equals(object? obj) => Equals(obj as LeaderboardQuery);
     public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Selection, Country, PlayerId).GetHashCode();
-    internal bool SameSelection(LeaderboardQuery other) => Provider == other.Provider && Map.Equals(other.Map)
+    public bool SameSelection(LeaderboardQuery other) => Provider == other.Provider && Map.Equals(other.Map)
         && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Context == other.Context && Sort == other.Sort;
 }
 
