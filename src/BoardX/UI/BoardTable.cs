@@ -20,7 +20,8 @@ internal sealed partial class BoardTable : MonoBehaviour
     private TMP_Text _ownStatus = null!;
     private PersonalScoreSnapshot? _personal;
     private int _ownPageRow = -1;
-    private readonly float[] _fractions = { .075f, .25f, .17f, .14f, .12f, .12f, .125f };
+    private readonly float[] _columnWidths = new float[7];
+    private const int PlayerColumn = 1;
     private RectTransform _root = null!;
     private TMP_Text _status = null!;
     private readonly TMP_Text[] _ratingLabels = new TMP_Text[3];
@@ -98,9 +99,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             label.raycastTarget = true;
             _ratingHints[i] = CreateHint(label);
         }
-        var sample = _cells[0, 1];
-        sample.fontSize = BoardStyle.BodyFont;
-        _bodyLineHeight = sample.GetPreferredValues("Ag", float.PositiveInfinity, float.PositiveInfinity).y;
+        MeasureTypography();
         // The first activation can precede attachment to the game's controller.
         SetBounds(default);
     }
@@ -127,8 +126,9 @@ internal sealed partial class BoardTable : MonoBehaviour
         var width = Mathf.Min(area.width, BoardStyle.DefaultWidth);
         var rowHeight = (height - chromeHeight) / (10 + BoardStyle.YouHeight / BoardStyle.RowHeight);
         var personalHeight = rowHeight * BoardStyle.YouHeight / BoardStyle.RowHeight;
-        // Leave room for the full line at one shared size, including in the tighter game viewport.
-        var bodyFont = BoardStyle.BodyFont * Mathf.Min(1, rowHeight / Mathf.Max(_bodyLineHeight, .01f));
+        // A compact row still fits the visible glyphs. The TMP line box is taller than the glyph ink.
+        const float compactRowHeight = 4f;
+        var bodyFont = BoardStyle.BodyFont * Mathf.Min(1, rowHeight / Mathf.Max(compactRowHeight, .01f));
         _root.localScale = Vector3.one;
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
         _root.sizeDelta = new Vector2(width, height);
@@ -137,9 +137,12 @@ internal sealed partial class BoardTable : MonoBehaviour
         var personalY = navigationY - gap - personalHeight;
         LayoutChrome(width, headerY, rowHeight, personalY, personalHeight, navigationY, footerY);
         var x = padding;
-        var visibleWidth = 0f;
-        for (var column = 0; column < 7; ++column)
-            if (IsColumnVisible(column)) visibleWidth += _fractions[column];
+        var columnSpace = width - 2 * padding;
+        var numericWidth = 0f;
+        for (var column = 0; column < _columnWidths.Length; ++column)
+            if (column != PlayerColumn && IsColumnVisible(column)) numericWidth += _columnWidths[column];
+        var numericScale = Mathf.Min(1, columnSpace / (numericWidth + _columnWidths[PlayerColumn]));
+        var playerWidth = columnSpace - numericWidth * numericScale;
         for (var column = 0; column < 7; ++column)
         {
             var visible = IsColumnVisible(column);
@@ -147,13 +150,13 @@ internal sealed partial class BoardTable : MonoBehaviour
             _ownCells[column].gameObject.SetActive(visible);
             for (var row = 0; row < 10; ++row) _cells[row, column].gameObject.SetActive(visible);
             if (!visible) continue;
-            var cellWidth = (width - padding * 2) * _fractions[column] / visibleWidth;
-            LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont);
-            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont);
+            var cellWidth = column == PlayerColumn ? playerWidth : _columnWidths[column] * numericScale;
+            LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
+            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont, _bodyLineHeight);
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column];
-                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont);
+                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont, _bodyLineHeight);
             }
             x += cellWidth;
         }
@@ -164,12 +167,35 @@ internal sealed partial class BoardTable : MonoBehaviour
         HideHint();
     }
 
-    private static void LayoutCell(TMP_Text text, int column, float x, float y, float width, float height, float font)
+    private void MeasureTypography()
     {
-        text.alignment = column == 1 ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.MidlineRight;
+        // Stable widths for six-digit ranks, ten-digit scores, percentages and large PP/AP with a marker.
+        var samples = new[] { "888888", "WWWWWWWWWW", "8,888,888,888", "100.00%", "8888.8?", "8888.8?", "8888.8?" };
+        for (var column = 0; column < samples.Length; ++column)
+        {
+            var sample = _cells[0, column];
+            sample.fontSize = BoardStyle.BodyFont;
+            var header = _headers[column];
+            header.fontSize = BoardStyle.LabelFont;
+            _columnWidths[column] = Mathf.Max(MeasureText(sample, samples[column]).x, MeasureText(header, header.text).x)
+                + 2 * BoardStyle.Gap;
+        }
+        _bodyLineHeight = MeasureText(_cells[0, PlayerColumn], "Ag").y;
+    }
+
+    private static Vector2 MeasureText(TMP_Text text, string value) =>
+        text.GetPreferredValues(value, float.PositiveInfinity, float.PositiveInfinity);
+
+    private static void LayoutCell(TMP_Text text, int column, float x, float y, float width, float height, float font,
+        float lineHeight)
+    {
+        text.alignment = column == PlayerColumn ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.MidlineRight;
         Place(text.rectTransform, x + BoardStyle.Gap, y, width - 2 * BoardStyle.Gap, height);
         text.enableAutoSizing = false;
         text.fontSize = font;
+        // Taller text layout margins leave the physical row and its hit area unchanged.
+        var extra = Mathf.Max(0, lineHeight + .1f - height) / 2;
+        text.margin = new Vector4(0, -extra, 0, -extra);
     }
 
     internal void RenderRatings(MapContext? map, IReadOnlyDictionary<RatingProvider, RatingMapMetadata> ratings)

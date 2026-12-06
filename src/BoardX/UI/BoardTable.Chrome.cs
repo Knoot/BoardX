@@ -158,9 +158,10 @@ internal sealed partial class BoardTable
         Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
 
         var infoY = pad + BoardStyle.HeaderHeight + gap;
-        var scopeHeight = (BoardStyle.InformationHeight - 2 * gap) / 3;
+        var scopeWidth = (BoardStyle.ScopeWidth - 2 * gap) / _scopeButtons.Length;
         for (var i = 0; i < _scopeButtons.Length; i++)
-            Place((RectTransform)_scopeButtons[i].transform, pad, infoY + (scopeHeight + gap) * i, BoardStyle.ScopeWidth, scopeHeight);
+            Place((RectTransform)_scopeButtons[i].transform, pad + (scopeWidth + gap) * i, infoY,
+                scopeWidth, BoardStyle.InformationHeight);
 
         var ratingX = pad + BoardStyle.ScopeWidth + gap;
         var cardWidth = (width - pad - ratingX - 2 * gap) / 3;
@@ -170,7 +171,7 @@ internal sealed partial class BoardTable
             var iconSpace = i < _stars.Length ? BoardStyle.ControlWidth * .6f : 0f;
             Place(_ratingSurfaces[i].rectTransform, x, infoY, cardWidth, BoardStyle.InformationHeight);
             Place(_ratingLabels[i].rectTransform, x + pad, infoY, cardWidth - 2 * pad - iconSpace, BoardStyle.InformationHeight);
-            FitText(_ratingLabels[i], BoardStyle.BodyFont);
+            FitText(_ratingLabels[i], BoardStyle.LabelFont);
             if (i < _stars.Length)
                 Place(_stars[i].rectTransform, x + cardWidth - pad - iconSpace, infoY + (BoardStyle.InformationHeight - iconSpace) / 2,
                     iconSpace, iconSpace);
