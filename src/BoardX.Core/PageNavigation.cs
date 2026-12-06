@@ -8,6 +8,12 @@ public readonly struct PageNavigation
     public int? Next { get; }
     public int? Last { get; }
 
+    public static LeaderboardQuery RestoreIndependentPage(LeaderboardQuery selection, LeaderboardQuery? independent) =>
+        independent != null && selection.SameSelection(independent)
+            ? new LeaderboardQuery(selection.Provider, selection.Map, independent.PageNumber, selection.Selection,
+                selection.Country, selection.PlayerId)
+            : selection;
+
     public PageNavigation(LeaderboardQuery? selection, LeaderboardPage? response)
     {
         TotalPages = selection != null && selection.Equals(response?.Query) ? response!.TotalPages : null;

@@ -26,6 +26,10 @@ public class BoardConfig
     public virtual string SelectedScope { get; set; } = "Global";
     public virtual bool Enabled { get; set; } = true;
     public virtual bool ShadowMode { get; set; }
+    public virtual bool ContextHandoff { get; set; } = Core.BoardRunPolicy.DefaultContextHandoff;
+
+    internal bool CanConfigureHandoff => Core.BoardRunPolicy.CanConfigureHandoff(Enabled, ShadowMode);
+    internal bool HandoffEnabled => Core.BoardRunPolicy.CanHandoff(Enabled, ShadowMode, ContextHandoff);
 
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";

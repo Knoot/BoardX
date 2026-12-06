@@ -76,6 +76,10 @@ public sealed class LeaderboardSession
         return StartLoad(query, refresh);
     }
 
+    public bool CanRetainDuringScopeResolution(LeaderboardQuery query) =>
+        _visible && _current is { } current && current.Provider == query.Provider && current.Map.Equals(query.Map)
+        && current.Selection == query.Selection && current.Context == query.Context && current.Sort == query.Sort;
+
     public bool HasActiveLoad(LeaderboardQuery query) => _visible && query.Equals(_current) && !_load.IsCompleted;
 
     public bool HasFreshPage(LeaderboardQuery query) => _visible && query.Equals(_current)

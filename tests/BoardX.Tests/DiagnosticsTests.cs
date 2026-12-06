@@ -7,6 +7,29 @@ namespace BoardX.Tests;
 
 public sealed class DiagnosticsTests
 {
+    [Test]
+    public void HandoffDefaultsOnForExistingConfigurationsButDoesNotEnableShadow()
+    {
+        Assert.That(BoardRunPolicy.DefaultContextHandoff, Is.True);
+        Assert.That(BoardRunPolicy.CanHandoff(true, false, BoardRunPolicy.DefaultContextHandoff), Is.False);
+    }
+
+    [TestCase(false, false, false)]
+    [TestCase(false, false, true)]
+    [TestCase(false, true, false)]
+    [TestCase(false, true, true)]
+    [TestCase(true, false, false)]
+    [TestCase(true, false, true)]
+    [TestCase(true, true, false)]
+    [TestCase(true, true, true)]
+    public void HandoffPermissionAndSettingAvailabilityDoNotChangeShadowPolicy(bool enabled, bool shadow, bool handoff)
+    {
+        Assert.That(BoardRunPolicy.CanConfigureHandoff(enabled, shadow), Is.EqualTo(enabled && shadow));
+        Assert.That(BoardRunPolicy.CanHandoff(enabled, shadow, handoff), Is.EqualTo(enabled && shadow && handoff));
+        Assert.That(BoardRunPolicy.Resolve(enabled, true, false, shadow, true),
+            Is.EqualTo(enabled && shadow ? BoardRunMode.Shadow : BoardRunMode.Off));
+    }
+
     [TestCase(false, false, true, BoardRunMode.Off)]
     [TestCase(false, true, false, BoardRunMode.Off)]
     [TestCase(false, true, true, BoardRunMode.Off)]

@@ -1,12 +1,27 @@
-<vertical spacing="3" child-expand-width="true" pad-left="5" pad-right="5">
-  <text text="General" font-size="5" />
-  <toggle-setting text="Enabled" value="enabled" apply-on-change="true" />
-  <text text="Diagnostics" font-size="5" />
-  <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="true" />
-  <horizontal spacing="3">
-    <button text="Open Diagnostics Folder" on-click="open-diagnostics" />
-    <button text="Clear Diagnostics" on-click="ask-clear" />
-  </horizontal>
+<bg horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+  <vertical spacing="2"
+            child-expand-width="true"
+            child-expand-height="false"
+            child-control-height="true"
+            child-align="UpperLeft"
+            horizontal-fit="Unconstrained"
+            vertical-fit="Unconstrained"
+            pad-top="3"
+            pad-left="5"
+            pad-right="5">
+    <text text="General" font-size="5" />
+    <toggle-setting text="Enabled" value="enabled" apply-on-change="true" />
+    <text text="Diagnostics" font-size="5" />
+    <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="true" />
+    <toggle-setting id="context-handoff-toggle" text="Context Handoff" value="context-handoff"
+                    apply-on-change="true"
+                    hover-hint="Inherit leaderboard provider, scope and page when switching to BoardX. Requires Shadow Mode." />
+    <horizontal spacing="3" child-expand-width="false" child-expand-height="false"
+                child-align="MiddleLeft" horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+      <button text="Open Diagnostics Folder" on-click="open-diagnostics" />
+      <button text="Clear Diagnostics" on-click="ask-clear" />
+    </horizontal>
+  </vertical>
   <modal id="clear-confirmation" size-delta-x="66" size-delta-y="26" click-off-closes="true">
     <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="62" size-delta-y="22" spacing="3" pad-top="3">
       <text text="Delete BoardX diagnostic files?" align="Center" />
@@ -16,4 +31,4 @@
       </horizontal>
     </vertical>
   </modal>
-</vertical>
+</bg>

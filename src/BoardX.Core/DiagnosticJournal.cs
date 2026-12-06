@@ -15,6 +15,11 @@ public enum BoardRunMode { Off, Normal, Shadow }
 
 public static class BoardRunPolicy
 {
+    public const bool DefaultContextHandoff = true;
+    public static bool CanConfigureHandoff(bool enabled, bool shadow) => enabled && shadow;
+    public static bool CanHandoff(bool enabled, bool shadow, bool handoff) =>
+        CanConfigureHandoff(enabled, shadow) && handoff;
+
     public static BoardRunMode Resolve(bool enabled, bool menu, bool visible, bool shadow, bool selectingMap) =>
         !enabled || !menu ? BoardRunMode.Off
         : visible ? BoardRunMode.Normal

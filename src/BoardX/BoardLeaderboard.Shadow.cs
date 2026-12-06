@@ -11,6 +11,8 @@ internal sealed partial class BoardLeaderboard
 {
     private BeatLeaderObserver? _beatLeaderObserver;
     private LeaderboardCoreSwitchObserver? _switchObserver;
+    private bool _switchObserverChecked;
+    private CancellationTokenSource? _handoffCancellation;
     private readonly ShadowHandoffTransition _handoffTransition = new();
     private ShadowNavigation? _shadowNavigation;
     private Task<LeaderboardQuery?>? _shadowResolution;
@@ -36,6 +38,33 @@ internal sealed partial class BoardLeaderboard
 
     private Handoff? _handoff;
 
+    private void UpdateHandoffObserver()
+    {
+        if (!AcceptSelection || !_settings.HandoffEnabled)
+        {
+            _switchObserver?.Dispose();
+            _switchObserver = null;
+            _switchObserverChecked = false;
+            if (_handoff is { } handoff && !_settings.HandoffEnabled)
+            {
+                var wasPending = _handoffPending;
+                _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider,
+                    data: new { reason = "handoffDisabled", contextHandoff = false });
+                _journal.Flush();
+                ClearHandoff();
+                if (AcceptSelection && _view?.Visible == true)
+                {
+                    if (wasPending) RestoreIndependentContext();
+                    else if (_shadowNavigation == null) ResetShadowNavigation();
+                }
+            }
+            return;
+        }
+        if (_switchObserverChecked) return;
+        _switchObserverChecked = true;
+        AttachSwitchObserver();
+    }
+
     private void AttachSwitchObserver()
     {
         var observer = new LeaderboardCoreSwitchObserver(this, OnLeaderboardCoreDestination);
@@ -57,7 +86,7 @@ internal sealed partial class BoardLeaderboard
 
     private void OnLeaderboardCoreDestination(bool boardSelected)
     {
-        if (!AcceptSelection || !_settings.ShadowMode || _view?.Visible == true) return;
+        if (!AcceptSelection || !_settings.HandoffEnabled || _view?.Visible == true) return;
         if (!boardSelected)
         {
             _handoffTransition.Disarm();
@@ -158,7 +187,8 @@ internal sealed partial class BoardLeaderboard
             : !previous.Query.SameSelection(navigation.Query) || previous.Owner != navigation.Owner
                 ? "originalContextChanged" : "originalPageChanged";
         _journal.Record(BoardRunMode.Shadow, "behavior", action, navigation.Query.Provider,
-            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, publication = published ? "published" : "requested" });
+            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, contextHandoff = _settings.HandoffEnabled,
+                publication = published ? "published" : "requested" });
         if (previous != navigation)
         {
             ResetShadowNavigation();
@@ -259,6 +289,14 @@ internal sealed partial class BoardLeaderboard
         _shadowQuery = null;
         _shadowLoad = null;
         _normalExitNavigation = null;
+        ClearHandoff();
+    }
+
+    private void ClearHandoff()
+    {
+        _handoffCancellation?.Cancel();
+        _handoffCancellation?.Dispose();
+        _handoffCancellation = null;
         _handoffPending = false;
         _handoff = null;
     }
@@ -277,7 +315,7 @@ internal sealed partial class BoardLeaderboard
 
     private bool BeginHandoff()
     {
-        if (!_settings.ShadowMode || _shadowNavigation is not { } navigation) return false;
+        if (!_settings.HandoffEnabled || _shadowNavigation is not { } navigation) return false;
         if (!_handoffTransition.CanTransfer(DateTimeOffset.UtcNow))
         {
             StopShadowNavigation("handoffActivationTimeout");
@@ -292,6 +330,7 @@ internal sealed partial class BoardLeaderboard
         }
         ++_shadowEpoch;
         _handoffTransition.Reset();
+        _restoreIndependentPage = false;
         _handoffPending = true;
         var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent);
         var hint = navigation.Inherit(_settings.PrimaryLeaderboard, map);
@@ -303,7 +342,8 @@ internal sealed partial class BoardLeaderboard
         });
         var owner = _shadowCancellation ??= new CancellationTokenSource();
         _shadowResolution ??= _scopeResolver.ResolveObservedAsync(navigation, owner.Token);
-        _ = CompleteHandoffAsync(handoff, hint, _shadowResolution, owner.Token);
+        var handoffCancellation = _handoffCancellation = new CancellationTokenSource();
+        _ = CompleteHandoffAsync(handoff, hint, _shadowResolution, handoffCancellation.Token);
         return true;
     }
 
@@ -372,13 +412,12 @@ internal sealed partial class BoardLeaderboard
 
     private bool StillHandoff(Handoff handoff, CancellationToken token) =>
         !token.IsCancellationRequested && ReferenceEquals(_handoff, handoff) && _view?.Visible == true
-        && _settings.ShadowMode && AcceptSelection && handoff.Source.Map.Equals(_map);
+        && _settings.HandoffEnabled && AcceptSelection && handoff.Source.Map.Equals(_map);
 
     private void RejectHandoff(Handoff handoff, string reason)
     {
         _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider, data: new { reason });
-        ResetShadowNavigation();
-        UpdateContext();
+        RestoreIndependentContext();
     }
 
     private void RecordHandoffPrimary(LeaderboardState state)

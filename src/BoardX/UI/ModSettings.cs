@@ -1,6 +1,7 @@
 using System;
 using System.Threading.Tasks;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components.Settings;
 using HMUI;
 using UnityEngine;
 
@@ -9,20 +10,34 @@ namespace BoardX.UI;
 internal sealed class ModSettings(BoardConfig config, Action changed, Func<Task> openFolder, Func<Task> clear, Action<string> warn)
 {
     [UIComponent("clear-confirmation")] private ModalView _confirmation = null!;
+    [UIComponent("context-handoff-toggle")] private ToggleSetting _handoffToggle = null!;
     private bool _busy;
 
     [UIValue("enabled")]
     public bool Enabled
     {
         get => config.Enabled;
-        set { if (config.Enabled != value) { config.Enabled = value; changed(); } }
+        set { if (config.Enabled != value) { config.Enabled = value; UpdateInteractivity(); changed(); } }
     }
 
     [UIValue("shadow")]
     public bool Shadow
     {
         get => config.ShadowMode;
-        set { if (config.ShadowMode != value) { config.ShadowMode = value; changed(); } }
+        set { if (config.ShadowMode != value) { config.ShadowMode = value; UpdateInteractivity(); changed(); } }
+    }
+
+    [UIValue("context-handoff")]
+    public bool ContextHandoff
+    {
+        get => config.ContextHandoff;
+        set { if (config.ContextHandoff != value) { config.ContextHandoff = value; changed(); } }
+    }
+
+    [UIAction("#post-parse")]
+    private void UpdateInteractivity()
+    {
+        if (_handoffToggle != null) _handoffToggle.Interactable = config.CanConfigureHandoff;
     }
 
     [UIAction("open-diagnostics")]

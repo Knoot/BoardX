@@ -55,6 +55,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private BeatmapKey? _replayMap;
     private LeaderboardQuery? _query;
     private int _pageNumber = 1;
+    private LeaderboardQuery? _independentPage;
+    private bool _restoreIndependentPage;
+    private (bool Enabled, bool Shadow, bool Handoff)? _appliedSettings;
     protected override ViewController panelViewController => _panel!;
     protected override ViewController leaderboardViewController => _view!;
     protected override string leaderboardId => "";
@@ -144,6 +147,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ApplySettings()
     {
         if (_disposed) return;
+        var previous = _appliedSettings;
+        var current = (_settings.Enabled, Shadow: _settings.ShadowMode, Handoff: _settings.ContextHandoff);
+        _appliedSettings = current;
+        var handoffOnly = previous is { } old && old.Enabled == current.Enabled
+            && old.Shadow == current.Shadow && old.Handoff != current.Handoff;
         if (_settings.Enabled && !_registered)
         {
             if (_view == null) CreateViews();
@@ -165,7 +173,18 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         else if (!_settings.Enabled && _registered) DisableBoard();
         UpdateShadowObserver();
-        ReconcileMode();
+        if (previous != current) RecordHandoffSetting(previous?.Shadow == true);
+        if (!handoffOnly) ReconcileMode();
+    }
+
+    private void RecordHandoffSetting(bool previousShadow = false)
+    {
+        if (!AcceptSelection) return;
+        var mode = _view?.Visible == true ? BoardRunMode.Normal
+            : _settings.ShadowMode || previousShadow ? BoardRunMode.Shadow : BoardRunMode.Off;
+        _journal.Record(mode, "settings", "contextHandoff",
+            data: new { configured = _settings.ContextHandoff, effective = _settings.HandoffEnabled });
+        _journal.Flush();
     }
 
     private void DisableBoard()
@@ -234,6 +253,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         else
         {
+            RecordHandoffSetting();
             var detail = UnityEngine.Object.FindObjectOfType<StandardLevelDetailView>();
             if (detail != null && detail.isActiveAndEnabled) ObserveSelection(detail);
             else ReconcileMode();
@@ -277,7 +297,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
                 _view.ReplayMapKey = _replayMap;
-                if (!BeginHandoff()) UpdateContext();
+                if (!BeginHandoff()) RestoreIndependentContext();
                 UpdatePanel();
             }
             return;
@@ -321,10 +341,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void UpdateShadowObserver()
     {
+        UpdateHandoffObserver();
         if (!_registered || !_menuActive || !_settings.ShadowMode)
         {
-            _switchObserver?.Dispose();
-            _switchObserver = null;
             _beatLeaderObserver?.Dispose();
             _beatLeaderObserver = null;
             if (_shadowNavigation != null || _handoffPending)
@@ -340,7 +359,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         if (_observerChecked) return;
         _observerChecked = true;
-        AttachSwitchObserver();
         AttachBeatLeaderObserver();
         var observer = new ScoreSaberObserver();
         try
@@ -421,6 +439,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_view?.Visible == true) _view.ReplayMapKey = _replayMap;
         if (Equals(_map, map)) return;
         _pageNumber = 1;
+        _restoreIndependentPage = false;
         _logger.Debug("BoardX selection: " + (map == null ? "unsupported" : map.Hash + "/" + map.Difficulty + "/" + map.Mode));
         if (_handoffPending || _shadowNavigation?.Query.Map.Equals(_map) == true)
             StopShadowNavigation("mapChanged");
@@ -446,6 +465,25 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private LeaderboardScope SavedScope => Enum.TryParse<LeaderboardScope>(_settings.SelectedScope, out var scope)
         && scope is LeaderboardScope.Country or LeaderboardScope.Following ? scope : LeaderboardScope.Global;
 
+    private void RestoreIndependentContext()
+    {
+        ResetShadowNavigation(); // The production session and its caches can still serve this request.
+        _runtimeProvider = null;
+        _runtimeScope = null;
+        _pageNumber = 1;
+        _restoreIndependentPage = true;
+        UpdateContext();
+    }
+
+    private LeaderboardQuery? ApplyIndependentPage(LeaderboardQuery? selection)
+    {
+        if (!_restoreIndependentPage) return selection;
+        _restoreIndependentPage = false;
+        _query = selection == null ? null : PageNavigation.RestoreIndependentPage(selection, _independentPage);
+        _pageNumber = _query?.PageNumber ?? 1;
+        return _query;
+    }
+
     private void UpdateContext()
     {
         _query = _map == null ? null : new LeaderboardQuery(CurrentProvider, _map, _pageNumber, SelectedScope);
@@ -454,8 +492,10 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void SelectScope(LeaderboardScope scope)
     {
-        if (!AcceptSelection || scope == SelectedScope) return;
+        if (!AcceptSelection || scope == SelectedScope && scope == SavedScope) return;
         if (_handoff != null) ResetShadowNavigation();
+        _restoreIndependentPage = false;
+        _independentPage = null;
         _settings.SelectedScope = scope.ToString();
         _runtimeScope = scope;
         _pageNumber = 1;
@@ -477,6 +517,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (query == null || query.Selection == LeaderboardScope.Global
             || !refresh && query.PlayerId != null && (query.Selection == LeaderboardScope.Following || query.Country != null))
         {
+            query = ApplyIndependentPage(query);
             _view.SetQuery(query, CurrentProvider, load: !refresh);
             if (refresh) _view.Reload();
             return;
@@ -486,10 +527,12 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         try
         {
             var resolution = _scopeResolver.ResolveAsync(query, request.Token, refresh);
-            if (!resolution.IsCompleted) _session.SuspendSelection(query.Map);
+            if (!resolution.IsCompleted && (!_restoreIndependentPage || !_session.CanRetainDuringScopeResolution(query)))
+                _session.SuspendSelection(query.Map);
             var resolved = await resolution;
             if (!ReferenceEquals(_scopeResolution, request) || request.IsCancellationRequested || _view?.Visible != true) return;
             _scopeResolution = null;
+            resolved = ApplyIndependentPage(resolved)!;
             _query = resolved;
             _view.SetQuery(resolved, resolved.Provider, load: !refresh);
             if (refresh) _view.Reload();
@@ -505,6 +548,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_disposed || _settings.PrimaryLeaderboard == primary) return;
         if (_handoff != null) ResetShadowNavigation();
         _settings.PrimaryLeaderboard = primary;
+        _restoreIndependentPage = false;
+        _independentPage = null;
         _runtimeProvider = null;
         _pageNumber = 1;
         UpdateContext();
@@ -520,7 +565,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (_disposed || !target.HasValue) return;
         if (_handoff != null) ResetShadowNavigation();
+        _restoreIndependentPage = false;
         _pageNumber = target.Value;
+        if (_query is { } selection)
+            _independentPage = new LeaderboardQuery(selection.Provider, selection.Map, _pageNumber,
+                selection.Selection, selection.Country, selection.PlayerId);
         UpdateContext();
     }
 

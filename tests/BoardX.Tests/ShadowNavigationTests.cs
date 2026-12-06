@@ -171,6 +171,49 @@ public sealed class ShadowNavigationTests
         Assert.That(transition.OriginalHidden, Is.False);
     }
 
+    [Test]
+    public void IndependentPageNeverUsesAnInheritedOrder()
+    {
+        var ownFirst = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 1);
+        var ownPage = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 2);
+        var original = ShadowNavigation.FromBeatLeader(Map, Owner, "modifiers", "country", 4)!;
+        var inherited = original.Inherit("Auto", Map);
+
+        Assert.That(inherited.PageNumber, Is.EqualTo(4));
+        Assert.That(PageNavigation.RestoreIndependentPage(ownFirst, ownPage), Is.EqualTo(ownPage));
+        Assert.That(PageNavigation.RestoreIndependentPage(ownFirst, null), Is.EqualTo(ownFirst));
+        Assert.That(PageNavigation.RestoreIndependentPage(ownFirst, inherited), Is.EqualTo(ownFirst));
+    }
+
+    [TestCase("US", Owner, 4)]
+    [TestCase("US", "other", 1)]
+    [TestCase("GB", Owner, 1)]
+    public void IndependentCountryPageRequiresTheResolvedOwnerAndCountry(string country, string owner, int expected)
+    {
+        var previous = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 4, LeaderboardScope.Country, "US", Owner);
+        var resolved = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 1, LeaderboardScope.Country, country, owner);
+        Assert.That(PageNavigation.RestoreIndependentPage(resolved, previous).PageNumber, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void IndependentMatchingQueryReusesTheWarmShadowBlockWithoutContextTransfer() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var provider = new Primary(() => now);
+        provider.Release.SetResult(true);
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var session = new LeaderboardSession(provider, () => now, blocks: blocks);
+        var original = ShadowNavigation.FromBeatLeader(Map, Owner, "modifiers", "global", 3)!;
+        await session.ShowAsync(original.Query);
+
+        Assert.That(BoardRunPolicy.CanHandoff(true, true, false), Is.False);
+        var independent = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 1);
+        Assert.That(session.CanRetainDuringScopeResolution(independent), Is.True);
+        await session.ShowAsync(PageNavigation.RestoreIndependentPage(independent, null));
+        Assert.That(session.State.Page?.PageNumber, Is.EqualTo(1));
+        Assert.That(provider.Calls, Is.EqualTo(1));
+    });
+
     private sealed class Local : ILocalPlayerSource
     {
         public Task<PlayerIdentity?> GetAsync(CancellationToken token) =>
