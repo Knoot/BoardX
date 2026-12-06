@@ -9,6 +9,16 @@ namespace BoardX.UI;
 
 internal sealed partial class BoardTable
 {
+    private static readonly (string Kind, string Value)[] TypographySamples =
+    {
+        ("short Latin", "ShortName"),
+        ("long Latin", "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"),
+        ("Cyrillic", "\u0416\u043C\u044B\u0445 \u041F\u043E\u0436\u0438\u043B\u043E\u0439"),
+        ("CJK", "\u4E2D\u6587\u65E5\u672C\u8A9E"),
+        ("emoji", "\U0001F9BE\U0001F680\U0001F600"),
+        ("mixed", "\U0001F9BE\u0416\u043C\u044B\u0445 \u041F\u043E\u0436\u0438\u043B\u043E\u0439\U0001F9BE | NoPause")
+    };
+
     internal void LogRenderingSnapshot(Action<string> log)
     {
         var fitter = _root.GetComponent<ContentSizeFitter>();
@@ -23,9 +33,21 @@ internal sealed partial class BoardTable
         Describe("rating icon", _stars[0], log);
         var space = (RectTransform)_root.parent;
         DescribeRect("root", _root, space, log);
+        DescribeRect("header", _headerSurface.rectTransform, space, log);
+        DescribeRect("rating cards", _ratingSurfaces[0].rectTransform, space, log);
+        DescribeRect("table header", _columnsSurface.rectTransform, space, log);
         DescribeRect("first row", _rowSurfaces[0].rectTransform, space, log);
         DescribeRect("last row", _rowSurfaces[9].rectTransform, space, log);
         DescribeRect("You row", _ownSurface.rectTransform, space, log);
+        DescribeRect("footer", _footerSurface.rectTransform, space, log);
+        var playerCell = _cells[0, PlayerColumn];
+        var allColumnsWidth = 2 * BoardStyle.Padding;
+        foreach (var width in _columnWidths) allColumnsWidth += width;
+        log($"BoardX rendering typography body={playerCell.fontSize:F2}/{BoardStyle.BodyFont:F2} " +
+            $"limitedByCompactRow={playerCell.fontSize < BoardStyle.BodyFont} " +
+            $"rowHeight={playerCell.rectTransform.rect.height:F2} playerWidth={playerCell.rectTransform.rect.width:F2} " +
+            $"baseLineHeight={_bodyLineHeight:F2} fallbackLineHeight={_playerLineHeight:F2} " +
+            $"allColumnsPreferredWidth={allColumnsWidth:F2} width={_root.rect.width:F2}");
         for (var column = 0; column < _headers.Length; ++column)
         {
             DescribeText($"column {column} header", _headers[column], log);
@@ -50,10 +72,42 @@ internal sealed partial class BoardTable
             if (!cell.isActiveAndEnabled || string.IsNullOrEmpty(cell.text)) continue;
             ++populated;
             if (cell.isTextTruncated) ++truncated;
-            if (cell.preferredHeight > cell.rectTransform.rect.height + .01f) ++verticallyOverflowing;
+            if (cell.preferredHeight > LayoutHeight(cell) + .01f) ++verticallyOverflowing;
         }
         log($"BoardX rendering result cells populated={populated} truncated={truncated} preferredHeightOverflow={verticallyOverflowing}");
+        LogUnicodeProbes(playerCell, log);
     }
+
+    private void LogUnicodeProbes(TMP_Text playerCell, Action<string> log)
+    {
+        var rect = playerCell.rectTransform.rect;
+        var probe = CreateText(_root, "");
+        try
+        {
+            LayoutCell(probe, PlayerColumn, 0, 0, rect.width + 2 * BoardStyle.Gap, rect.height, playerCell.fontSize, _playerLineHeight);
+            foreach (var (kind, value) in TypographySamples)
+            {
+                probe.text = value;
+                probe.ForceMeshUpdate();
+                DescribeText("probe " + kind, probe, log);
+            }
+
+            // Replay the previous font and cell metrics against the same fixed mixed sample.
+            Place(probe.rectTransform, 0, 0, 24.6f, 3.3f);
+            probe.margin = Vector4.zero;
+            probe.fontSize = 2.3f;
+            probe.ForceMeshUpdate();
+            DescribeText("probe mixed 0.12.7 geometry", probe, log);
+        }
+        finally
+        {
+            probe.gameObject.SetActive(false);
+            Destroy(probe.gameObject);
+        }
+    }
+
+    private static float LayoutHeight(TMP_Text text) =>
+        text.rectTransform.rect.height - text.margin.y - text.margin.w;
 
     internal static Rect? RelativeRect(RectTransform? rect, RectTransform space)
     {
@@ -92,12 +146,33 @@ internal sealed partial class BoardTable
         var worldHeight = rect.TransformVector(Vector3.up * size.y).magnitude;
         var textInfo = text.textInfo;
         var renderedSize = textInfo.characterCount > 0 ? textInfo.characterInfo[0].pointSize : 0;
+        var fonts = new HashSet<string>(StringComparer.Ordinal);
+        var visibleGlyphs = 0;
+        var nonEllipsisGlyphs = 0;
+        var min = new Vector2(float.PositiveInfinity, float.PositiveInfinity);
+        var max = new Vector2(float.NegativeInfinity, float.NegativeInfinity);
+        for (var i = 0; i < textInfo.characterCount; ++i)
+        {
+            var glyph = textInfo.characterInfo[i];
+            if (glyph.fontAsset != null) fonts.Add(glyph.fontAsset.name);
+            if (!glyph.isVisible) continue;
+            ++visibleGlyphs;
+            if (glyph.character != '\u2026') ++nonEllipsisGlyphs;
+            min = Vector2.Min(min, glyph.bottomLeft);
+            max = Vector2.Max(max, glyph.topRight);
+        }
+        var ink = visibleGlyphs > 0 ? max - min : Vector2.zero;
+        var line = textInfo.lineCount > 0 ? textInfo.lineInfo[0] : default;
         log($"BoardX rendering TMP {role} size={text.fontSize:F2} glyphPointSize={renderedSize:F2} auto={text.enableAutoSizing} " +
-            $"asset={text.font?.name} style={text.fontStyle} material={text.fontSharedMaterial?.name} " +
-            $"preferred={text.preferredWidth:F2}x{text.preferredHeight:F2} rect={rect.rect} " +
+            $"asset={text.font.name} fonts={string.Join(",", fonts)} style={text.fontStyle} weight={text.fontWeight} " +
+            $"material={text.fontSharedMaterial?.name} line={line.ascender:F2}/{line.descender:F2}/{line.lineHeight:F2} " +
+            $"preferred={text.preferredWidth:F2}x{text.preferredHeight:F2} rect={rect.rect} margins={text.margin} " +
             $"scale={rect.localScale}/{rect.lossyScale} worldSize={worldWidth:F3}x{worldHeight:F3} " +
-            $"glyphBounds={text.textBounds.size} verticalOverflow={text.preferredHeight > size.y + .01f} " +
-            $"overflowMode={text.overflowMode} truncated={text.isTextTruncated} populated={!string.IsNullOrEmpty(text.text)}");
+            $"worldInk={rect.TransformVector(Vector3.right * ink.x).magnitude:F3}x{rect.TransformVector(Vector3.up * ink.y).magnitude:F3} " +
+            $"verticalOverflow={text.preferredHeight > LayoutHeight(text) + .01f} " +
+            $"horizontalOverflow={text.preferredWidth > size.x - text.margin.x - text.margin.z + .01f} " +
+            $"glyphs={visibleGlyphs} nonEllipsisGlyphs={nonEllipsisGlyphs} overflowMode={text.overflowMode} " +
+            $"truncated={text.isTextTruncated} populated={!string.IsNullOrEmpty(text.text)}");
     }
 
     private static void Describe(string role, Graphic? graphic, Action<string> log)

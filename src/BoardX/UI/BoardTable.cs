@@ -40,6 +40,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     private int _otherPointsColumn => _provider == RatingProvider.BeatLeader ? 5 : 4;
     private Rect _bounds;
     private float _bodyLineHeight;
+    private float _playerLineHeight;
     internal bool HasScores => _page?.Rows.Count > 0;
     private string? _replayStatus;
     internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
@@ -152,11 +153,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (!visible) continue;
             var cellWidth = column == PlayerColumn ? playerWidth : _columnWidths[column] * numericScale;
             LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
-            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont, _bodyLineHeight);
+            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
             for (var row = 0; row < 10; ++row)
             {
                 var cell = _cells[row, column];
-                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont, _bodyLineHeight);
+                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
             }
             x += cellWidth;
         }
@@ -170,7 +171,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     private void MeasureTypography()
     {
         // Stable widths for six-digit ranks, ten-digit scores, percentages and large PP/AP with a marker.
-        var samples = new[] { "888888", "WWWWWWWWWW", "8,888,888,888", "100.00%", "8888.8?", "8888.8?", "8888.8?" };
+        var samples = new[] { "888888", "WWWWWWWWWW", "8,888,888,888", "100.00%", "88888.8?", "88888.8?", "88888.8?" };
         for (var column = 0; column < samples.Length; ++column)
         {
             var sample = _cells[0, column];
@@ -180,7 +181,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             _columnWidths[column] = Mathf.Max(MeasureText(sample, samples[column]).x, MeasureText(header, header.text).x)
                 + 2 * BoardStyle.Gap;
         }
-        _bodyLineHeight = MeasureText(_cells[0, PlayerColumn], "Ag").y;
+        var player = _cells[0, PlayerColumn];
+        _bodyLineHeight = MeasureText(player, "Ag").y;
+        _playerLineHeight = _bodyLineHeight;
+        foreach (var (_, value) in TypographySamples)
+            _playerLineHeight = Mathf.Max(_playerLineHeight, MeasureText(player, value).y);
     }
 
     private static Vector2 MeasureText(TMP_Text text, string value) =>
