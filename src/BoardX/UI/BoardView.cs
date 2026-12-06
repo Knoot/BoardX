@@ -169,6 +169,7 @@ public sealed class BoardView : BSMLResourceViewController
 
         var canvas = controller.GetComponentInParent<Canvas>();
         var header = controller.Find("HeaderPanel") as RectTransform;
+        var navigation = controller.Find("LeaderboardNavigationButtonsPanel") as RectTransform;
         var container = controller.Find("Container") as RectTransform;
         var stats = controller.Find("LevelStatsView") as RectTransform;
         var native = _nativeTable != null ? _nativeTable.transform as RectTransform : null;
@@ -184,6 +185,11 @@ public sealed class BoardView : BSMLResourceViewController
         var left = area.center.x - width / 2;
         var right = area.center.x + width / 2;
         var top = Mathf.Min(area.yMax, headerBounds?.yMax ?? area.yMax);
+        // LeaderboardCore owns the separate floating navigation canvas above the board.
+        // Keep BoardX's header hit targets outside its lower edge.
+        if (BoardTable.RelativeRect(navigation, layoutParent) is { height: > 0 } nav
+            && nav.yMin > area.center.y && nav.xMin < right && nav.xMax > left)
+            top = Mathf.Min(top, nav.yMin);
         // The stock statistics are eight UI units tall in the target scene.
         var bottom = (statsBounds is { height: > 0 } measuredStats
             ? Mathf.Max(area.yMin, measuredStats.yMax)
@@ -203,6 +209,7 @@ public sealed class BoardView : BSMLResourceViewController
         BoardTable.DescribeRect("platform", controller, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("parent canvas", canvas != null ? canvas.transform as RectTransform : null, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("HeaderPanel", header, layoutParent, _logger.Debug);
+        BoardTable.DescribeRect("LeaderboardCore navigation", navigation, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("native table", native, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("LevelStatsView", stats, layoutParent, _logger.Debug);
         BoardTable.DescribeRect("BoardView", transform as RectTransform, layoutParent, _logger.Debug);

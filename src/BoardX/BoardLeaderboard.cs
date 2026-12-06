@@ -110,7 +110,11 @@ internal sealed class BoardLeaderboard : CustomLeaderboard, IInitializable, IDis
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
         var view = _view;
-        view.OpenSettings = () => _columnSettings.Show(view.gameObject, message => _logger.Warn("BoardX settings: " + message));
+        view.OpenSettings = () =>
+        {
+            _logger.Debug("BoardX settings button clicked");
+            _columnSettings.Show(view.gameObject, message => _logger.Warn("BoardX settings: " + message));
+        };
         view.CloseSettings = _columnSettings.Hide;
         view.Refresh = () => ResolveNormal(refresh: true);
         view.ScopeAction = SelectScope;
