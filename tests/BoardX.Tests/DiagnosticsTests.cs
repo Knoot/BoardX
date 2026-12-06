@@ -56,19 +56,22 @@ public sealed class DiagnosticsTests
             var unrelated = Path.Combine(diagnostics, "other.jsonl");
             File.WriteAllText(settings, "{}");
             File.WriteAllText(unrelated, "{}");
-            for (var i = 0; i < 20; i++) File.WriteAllText(Path.Combine(diagnostics, $"boardx-20000101-{i:D2}.jsonl"), "{}");
+            var oldFiles = Enumerable.Range(0, 34).Select(i => $"boardx-20000101-{i:D2}.jsonl").ToArray();
+            foreach (var name in oldFiles) File.WriteAllText(Path.Combine(diagnostics, name), "{}");
             var journal = new DiagnosticJournal(diagnostics, "0.11.0", "1.40.8");
             journal.PauseWrites(true);
             for (var i = 0; i < 600; i++) journal.Record(BoardRunMode.Shadow, "selection", "newMap");
             journal.Flush();
             await journal.FinishAsync();
-            Assert.That(Directory.GetFiles(diagnostics, "boardx-*"), Has.Length.EqualTo(20));
+            Assert.That(Directory.GetFiles(diagnostics, "boardx-*").Select(Path.GetFileName), Is.EquivalentTo(oldFiles));
 
             journal.PauseWrites(false);
             await journal.FinishAsync();
             var files = Directory.GetFiles(diagnostics, "boardx-*");
-            Assert.That(files, Has.Length.EqualTo(16));
-            var lines = File.ReadAllLines(files.Single(file => file.Contains("-0.11.0-"))).Select(JObject.Parse).ToArray();
+            Assert.That(files, Has.Length.EqualTo(32));
+            var written = files.Single(file => file.Contains("-0.11.0-"));
+            Assert.That(files.Where(file => file != written).Select(Path.GetFileName), Is.EquivalentTo(oldFiles.Skip(3)));
+            var lines = File.ReadAllLines(written).Select(JObject.Parse).ToArray();
             Assert.That(lines, Has.Length.EqualTo(512));
             Assert.That(lines[0].Value<int>("dropped"), Is.EqualTo(88));
             Assert.That(lines[0].Value<string>("mode"), Is.EqualTo("Shadow"));
@@ -90,15 +93,26 @@ public sealed class DiagnosticsTests
         try
         {
             var journal = new DiagnosticJournal(dir, "0.11.1", "1.40.8");
-            var detail = new string('x', 65536);
-            for (var i = 1; i <= 32; ++i) journal.Record(BoardRunMode.Shadow, "cycle", detail, cycle: i);
+            const int maxFileBytes = 4 * 1024 * 1024;
+            var detail = new string('x', 64 * 1024);
+            for (var i = 1; i <= 63; ++i)
+                journal.Record(BoardRunMode.Shadow, "cycle", detail, value: i, cycle: 7);
+            await journal.FinishAsync();
+            var firstPart = new DirectoryInfo(dir).GetFiles("*.jsonl").Single();
+            Assert.That(firstPart.Length, Is.LessThanOrEqualTo(maxFileBytes));
+            Assert.That(firstPart.Length, Is.GreaterThan(maxFileBytes - detail.Length));
+
+            journal.Record(BoardRunMode.Shadow, "cycle", detail, value: 64, cycle: 7);
+            journal.Record(BoardRunMode.Shadow, "cycle", detail, value: 65, cycle: 8);
             await journal.FinishAsync();
             var files = new DirectoryInfo(dir).GetFiles("*.jsonl").OrderBy(f => f.Name).ToArray();
-            Assert.That(files, Has.Length.EqualTo(3));
+            Assert.That(files, Has.Length.EqualTo(2));
             Assert.That(files[0].Name, Does.EndWith("-part00000001.jsonl"));
-            Assert.That(files.All(f => f.Length <= 1024 * 1024), Is.True);
+            Assert.That(files[1].Name, Does.EndWith("-part00000002.jsonl"));
+            Assert.That(files.All(f => f.Length <= maxFileBytes), Is.True);
             var rows = files.SelectMany(f => File.ReadLines(f.FullName)).Select(JObject.Parse).ToArray();
-            Assert.That(rows.Select(row => row.Value<int>("cycle")), Is.EqualTo(Enumerable.Range(1, 32)));
+            Assert.That(rows.Select(row => row.Value<int>("value")), Is.EqualTo(Enumerable.Range(1, 65)));
+            Assert.That(rows.Select(row => row.Value<int>("cycle")), Is.EqualTo(Enumerable.Repeat(7, 64).Append(8)));
             Assert.That(rows.Select(row => row.Value<string>("session")).Distinct().Count(), Is.EqualTo(1));
             Assert.That(rows.Sum(row => row.Value<int>("dropped")), Is.Zero);
         }

@@ -31,8 +31,8 @@ public sealed class DiagnosticJournal
 {
     private const int BatchSize = 48;
     private const int BufferSize = 512;
-    private const int FileLimit = 1024 * 1024;
-    private const int FileCount = 16;
+    private const int FileLimit = 4 * 1024 * 1024;
+    private const int FileCount = 32;
     private const string Pattern = "boardx-*.jsonl";
     private readonly object _sync = new();
     private readonly string _version;
