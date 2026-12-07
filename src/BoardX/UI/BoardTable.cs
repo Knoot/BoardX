@@ -489,7 +489,7 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     private static string SecondaryHint(SecondaryCell cell) =>
         cell.Provider + ": " + (cell.FromCache ? "cached " : "") + cell.Status + "\n" + (cell.Status == SecondaryStatus.Available
-                ? (cell.Score?.Points?.ToString("F2", CultureInfo.InvariantCulture) ?? "") + " · Actual points. ? means the same play is NOT confirmed."
+                ? (cell.Score?.Points?.ToString("F2", CultureInfo.InvariantCulture) ?? "") + " · Actual points. " + ScoreDisplay.PlayMatchHint(cell.PlayMatch)
                 : cell.Status == SecondaryStatus.IdentityMismatch ? "Returned account ID differs; points are not attributed."
                 : cell.Status == SecondaryStatus.Unranked ? "Map is unranked; PP is not applicable."
                 : cell.Status == SecondaryStatus.NotFound ? "No score returned for this ID/map. Linked accounts may differ."

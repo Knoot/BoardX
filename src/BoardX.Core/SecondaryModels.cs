@@ -38,21 +38,22 @@ public sealed class SecondaryScore
     public bool HasScoreSaberReplay { get; }
     public ScorePlayDetails PlayDetails { get; }
     public ScoreProfile? Profile { get; }
+    public PlayMatchFields MatchFields { get; }
     public DateTimeOffset RetrievedAt { get; }
     public SecondaryScore(SecondaryQuery query, PlayerIdentity player, string scoreId, long score, double accuracy,
         double? points, string? timeset, string? modifiers, string? beatLeaderScoreId = null, string? scoreSaberScoreId = null,
         int? rank = null, DateTimeOffset? retrievedAt = null, bool hasScoreSaberReplay = false,
-        ScorePlayDetails playDetails = default, ScoreProfile? profile = null)
+        ScorePlayDetails playDetails = default, ScoreProfile? profile = null, PlayMatchFields matchFields = default)
     {
         Query = query; Player = player; ScoreId = scoreId; Score = score; Accuracy = accuracy; Points = points;
         Timeset = timeset; Modifiers = modifiers; BeatLeaderScoreId = beatLeaderScoreId; ScoreSaberScoreId = scoreSaberScoreId;
         Rank = rank; RetrievedAt = retrievedAt ?? DateTimeOffset.UtcNow;
         HasScoreSaberReplay = hasScoreSaberReplay;
-        PlayDetails = playDetails; Profile = profile;
+        PlayDetails = playDetails; Profile = profile; MatchFields = matchFields;
     }
 
     internal SecondaryScore WithPoints(double? points) => new SecondaryScore(Query, Player, ScoreId, Score, Accuracy,
-        points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt, HasScoreSaberReplay, PlayDetails, Profile);
+        points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt, HasScoreSaberReplay, PlayDetails, Profile, MatchFields);
 }
 
 [Flags]
@@ -66,7 +67,8 @@ public enum PointsColumns
 }
 
 public enum SecondaryStatus { Loading, Available, NotFound, IdentityMismatch, Unsupported, Error, UnknownMetric, Unranked, Hidden }
-public enum PlayMatchStatus { Unknown }
+public enum PlayMatchStatus { Unknown, Confirmed, Linked, Probable, Different, Conflict }
+public readonly record struct PlayMatchResult(PlayMatchStatus Status, string? Reason);
 
 public sealed class SecondaryCell
 {
@@ -74,13 +76,16 @@ public sealed class SecondaryCell
     public SecondaryStatus Status { get; }
     public SecondaryScore? Score { get; }
     public IdentityMatchResult? IdentityMatch { get; }
-    // Source IDs alone have not yet been audited for cross-service play equivalence. See docs/player-identity.md.
-    public PlayMatchStatus PlayMatch => PlayMatchStatus.Unknown;
+    public PlayMatchStatus PlayMatch => MatchResult.Status;
+    public PlayMatchResult MatchResult { get; }
     public string Reason { get; }
     public bool FromCache { get; }
     public SecondaryCell(RatingProvider provider, SecondaryStatus status, string reason, SecondaryScore? score = null,
-        IdentityMatchResult? identityMatch = null, bool fromCache = false)
-    { Provider = provider; Status = status; Reason = reason; Score = score; IdentityMatch = identityMatch; FromCache = fromCache; }
+        IdentityMatchResult? identityMatch = null, bool fromCache = false, PlayMatchResult matchResult = default)
+    { Provider = provider; Status = status; Reason = reason; Score = score; IdentityMatch = identityMatch; FromCache = fromCache; MatchResult = matchResult; }
+
+    internal SecondaryCell WithPlayMatch(PlayMatchResult match) => match.Equals(MatchResult) ? this
+        : new SecondaryCell(Provider, Status, Reason, Score, IdentityMatch, FromCache, match);
 }
 
 public sealed class SecondaryRow

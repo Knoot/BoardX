@@ -107,7 +107,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     private static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row) =>
         new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank,
-            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile);
+            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields);
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores, int blockNumber)
     {
@@ -190,7 +190,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         {
             var row = ScoreSaberProvider.ParseScore(root);
             return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
-                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile);
+                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields);
         }
         var isAs = query.Provider == RatingProvider.AccSaberReloaded;
         if (isAs)
@@ -212,22 +212,17 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         var accuracy = root.Value<double?>("accuracy") ?? throw new JsonException("Missing accuracy.");
         var points = root.Value<double?>(isAs ? "ap" : "pp");
         ScoreJson.Validate(1, score, accuracy, points);
-        string? modifiers;
-        if (isAs)
-        {
-            var ids = root["modifierIds"] as JArray;
-            if (ids != null && ids.Any(id => id.Type != JTokenType.String)) throw new JsonException("Invalid AS modifier IDs.");
-            modifiers = ids == null ? null : string.Join(",", ids.Values<string>());
-        }
-        else modifiers = root.Value<string>("modifiers");
+        var modifiers = isAs ? ScoreJson.ModifierList(root["modifierIds"]) : ScoreJson.ReadString(root["modifiers"]);
         return new SecondaryScore(query, new PlayerIdentity(query.Provider.ToString(), playerId, isAs ? null : player?.Value<string>("platform")),
             scoreId, score, accuracy, points, ScoreJson.ReadString(root[isAs ? "timeSet" : "timeset"]), modifiers,
             OptionalId(root["blScoreId"]), OptionalId(root["ssScoreId"]), root.Value<int?>("rank"),
-            playDetails: isAs ? default : ScoreJson.PlayDetails(root, RatingProvider.BeatLeader),
-            profile: isAs ? null : ScoreJson.Profile(player, RatingProvider.BeatLeader));
+            playDetails: ScoreJson.PlayDetails(root, query.Provider),
+            profile: isAs ? null : ScoreJson.Profile(player, RatingProvider.BeatLeader),
+            matchFields: ScoreJson.MatchFields(root, query.Provider));
     }
 
-    private static string? OptionalId(JToken? value) => value == null || value.Type == JTokenType.Null ? null : ScoreJson.Id(value);
+    private static string? OptionalId(JToken? value) => value?.Type == JTokenType.Integer ? value.ToString(Formatting.None)
+        : ScoreJson.ReadString(value) is { Length: > 0 } id ? id : null;
 }
 
 internal sealed record SecondaryTopPage(IReadOnlyDictionary<string, SecondaryScore> Scores, int? Total, int Received);

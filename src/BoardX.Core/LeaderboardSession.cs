@@ -338,7 +338,7 @@ public sealed class LeaderboardSession
             result = result.WithSecondary(reusable.Secondary);
         var row = new ScoreRow(score.Player, score.ScoreId, "You", score.Rank ?? 0, score.Score,
             score.Accuracy, score.Points, score.Timeset, score.Modifiers,
-            playDetails: score.PlayDetails, profile: score.Profile);
+            playDetails: score.PlayDetails, profile: score.Profile, matchFields: score.MatchFields);
         var personalPage = new LeaderboardPage(page.Query, new[] { row }, page.Total, page.RetrievedAt);
         EnrichmentSnapshot? latest = null;
         try

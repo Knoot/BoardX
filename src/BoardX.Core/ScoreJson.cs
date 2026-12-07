@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -35,15 +36,34 @@ internal static class ScoreJson
     internal static ScorePlayDetails PlayDetails(JToken score, RatingProvider provider)
     {
         var beatLeader = provider == RatingProvider.BeatLeader;
+        var accSaber = provider == RatingProvider.AccSaberReloaded;
         var fullCombo = score["fullCombo"];
         return new ScorePlayDetails(
             Count(score["badCuts"]),
-            Count(score["missedNotes"]),
-            beatLeader ? Count(score["bombCuts"]) : null,
-            beatLeader ? Count(score["wallsHit"]) : null,
-            beatLeader ? Count(score["pauses"]) : null,
-            fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null);
+            Count(score[accSaber ? "misses" : "missedNotes"]),
+            beatLeader || accSaber ? Count(score[beatLeader ? "bombCuts" : "bombHits"]) : null,
+            beatLeader || accSaber ? Count(score[beatLeader ? "wallsHit" : "wallHits"]) : null,
+            beatLeader || accSaber ? Count(score["pauses"]) : null,
+            !accSaber && fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null);
     }
+
+    internal static PlayMatchFields MatchFields(JToken score, RatingProvider provider)
+    {
+        var baseScore = score[provider == RatingProvider.BeatLeader ? "baseScore"
+            : provider == RatingProvider.ScoreSaber ? "unmodifiedScore" : "scoreNoMods"];
+        var timestamp = score[provider == RatingProvider.BeatLeader ? "timepost"
+            : provider == RatingProvider.ScoreSaber ? "createdAt" : "timeSet"];
+        return new PlayMatchFields(
+            baseScore?.Type == JTokenType.Integer && long.TryParse(baseScore.ToString(Formatting.None),
+                NumberStyles.None, CultureInfo.InvariantCulture, out var value) ? value : null,
+            provider == RatingProvider.BeatLeader
+                ? ScoreDisplay.UnixSeconds(timestamp?.Type == JTokenType.Integer ? timestamp.ToString(Formatting.None) : ReadString(timestamp))
+                : ScoreDisplay.IsoTimestamp(ReadString(timestamp)), Count(score["maxCombo"]));
+    }
+
+    internal static string? ModifierList(JToken? value) =>
+        value is JArray array && array.All(item => item.Type == JTokenType.String)
+            ? string.Join(",", array.Values<string>()) : null;
 
     private const string CountryCodes =
         " AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ" +

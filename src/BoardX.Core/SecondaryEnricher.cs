@@ -17,6 +17,7 @@ internal static class PersonalFallbackPolicy
 public sealed class SecondaryEnricher
 {
     private readonly ISecondaryScoreProvider _provider;
+    private readonly PlayMatchResolver _playMatch = new();
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CacheEntry> _cache = new Dictionary<SecondaryQuery, CacheEntry>();
     private readonly Dictionary<(RatingMapKey Map, int Block, string Purpose), (DateTimeOffset Time, Task<SecondaryTopPage> Page,
@@ -70,6 +71,39 @@ public sealed class SecondaryEnricher
         cancellationToken.ThrowIfCancellationRequested();
         if (!otherEnabled && !asEnabled) return;
         var rows = new SecondaryRow[page.Rows.Count];
+        var publishedInputs = new SecondaryRow?[rows.Length];
+        var matchedRows = new SecondaryRow[rows.Length];
+
+        SecondaryRow RefreshPlayMatches(int i)
+        {
+            var input = rows[i];
+            if (ReferenceEquals(publishedInputs[i], input)) return matchedRows[i];
+            var primary = page.Rows[i];
+            var otherScore = EvidenceScore(input.OtherRating);
+            var asScore = EvidenceScore(input.AccSaber);
+            SecondaryCell Resolve(SecondaryCell cell, SecondaryScore? score, SecondaryScore? third) =>
+                cell.WithPlayMatch(score == null ? default : _playMatch.Resolve(page.Query, primary, score, third));
+            var otherResult = Resolve(input.OtherRating, otherScore, asScore);
+            var asResult = Resolve(input.AccSaber, asScore, otherScore);
+            var previous = matchedRows[i];
+            // Reuse cells whose source and classification are unchanged so the UI can skip them.
+            if (previous != null)
+            {
+                if (ReferenceEquals(publishedInputs[i]?.OtherRating, input.OtherRating) && previous.OtherRating.MatchResult == otherResult.MatchResult)
+                    otherResult = previous.OtherRating;
+                if (ReferenceEquals(publishedInputs[i]?.AccSaber, input.AccSaber) && previous.AccSaber.MatchResult == asResult.MatchResult)
+                    asResult = previous.AccSaber;
+            }
+            publishedInputs[i] = input;
+            return matchedRows[i] = new SecondaryRow(otherResult, asResult);
+        }
+
+        EnrichmentSnapshot MatchedSnapshot()
+        {
+            for (var i = 0; i < rows.Length; ++i) RefreshPlayMatches(i);
+            return new EnrichmentSnapshot(page, matchedRows);
+        }
+
         var otherCell = InitialCell(other, otherEnabled);
         var asCell = InitialCell(RatingProvider.AccSaberReloaded, asEnabled);
         for (var i = 0; i < rows.Length; ++i)
@@ -79,7 +113,7 @@ public sealed class SecondaryEnricher
                 RetainCompleted(asCell, retained?.AccSaber));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        changed(new EnrichmentSnapshot(page, rows));
+        changed(MatchedSnapshot());
         if (ratings != null)
         {
             await Task.WhenAll(LoadColumnAsync(other, otherEnabled, true), LoadColumnAsync(RatingProvider.AccSaberReloaded, asEnabled, false));
@@ -103,7 +137,7 @@ public sealed class SecondaryEnricher
                 };
                 for (var i = 0; i < rows.Length; ++i)
                     rows[i] = first ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
-                changed(new EnrichmentSnapshot(page, rows));
+                changed(MatchedSnapshot());
                 return;
             }
             var selection = provider switch
@@ -117,7 +151,7 @@ public sealed class SecondaryEnricher
                 for (var i = 0; i < rows.Length; ++i)
                     rows[i] = first ? new SecondaryRow(snapshot.Rows[i].OtherRating, rows[i].AccSaber)
                         : new SecondaryRow(rows[i].OtherRating, snapshot.Rows[i].AccSaber);
-                changed(new EnrichmentSnapshot(page, rows));
+                changed(MatchedSnapshot());
             }, refresh, cancellationToken, selection, rows, rankedMap: metadata, relativeRank: relativeRank,
                 visualPageChanged: visualPageChanged);
         }
@@ -166,7 +200,7 @@ public sealed class SecondaryEnricher
                             if (cached != null && _cache.Remove(query))
                                 _journal?.Record(mode, "cacheEvict", "secondary:ttl", provider);
                             _journal?.Record(mode, "cache", "secondary:miss", provider, value: _cache.Count);
-                            if (dirty) { changed(new EnrichmentSnapshot(page, rows)); dirty = false; }
+                            if (dirty) { changed(MatchedSnapshot()); dirty = false; }
                             if (!checkedTop && rankedMap != null && page.Scope == "global" && _provider is RestSecondaryProvider rest)
                             {
                                 checkedTop = true;
@@ -215,16 +249,20 @@ public sealed class SecondaryEnricher
                     budget.Token.ThrowIfCancellationRequested();
                     var cell = Match(provider, primary, result);
                     _journal?.Record(mode, "secondaryResult", cell.Status.ToString(), provider);
-                    _diagnostic?.Invoke(query, cell);
                     rows[i] = column == 0 ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
+                    if (_diagnostic != null)
+                    {
+                        var matched = RefreshPlayMatches(i);
+                        _diagnostic(query, column == 0 ? matched.OtherRating : matched.AccSaber);
+                    }
                     dirty = true;
-                    if (lookedUp) { changed(new EnrichmentSnapshot(page, rows)); dirty = false; }
+                    if (lookedUp) { changed(MatchedSnapshot()); dirty = false; }
                 }
-            if (dirty) changed(new EnrichmentSnapshot(page, rows));
+            if (dirty) changed(MatchedSnapshot());
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            changed(FailPending(new EnrichmentSnapshot(page, rows), "Secondary time budget exceeded. Refresh to retry."));
+            changed(FailPending(MatchedSnapshot(), "Secondary time budget exceeded. Refresh to retry."));
         }
     }
 
@@ -293,6 +331,9 @@ public sealed class SecondaryEnricher
         catch { return new Outcome(SecondaryStatus.Error, "Secondary API data unavailable. Refresh to retry."); }
     }
 
+    private static SecondaryScore? EvidenceScore(SecondaryCell cell) =>
+        cell.Status is SecondaryStatus.Available or SecondaryStatus.UnknownMetric ? cell.Score : null;
+
     private SecondaryCell Match(RatingProvider provider, ScoreRow primary, Outcome outcome)
     {
         if (outcome.Score == null) return new SecondaryCell(provider, outcome.Status, outcome.Reason);
@@ -300,7 +341,7 @@ public sealed class SecondaryEnricher
         var status = match.Status == IdentityMatch.ExactMatch
             ? (outcome.Score.Points.HasValue ? SecondaryStatus.Available : SecondaryStatus.UnknownMetric) : SecondaryStatus.IdentityMismatch;
         var reason = status == SecondaryStatus.IdentityMismatch ? match.Reason : outcome.Score.Points.HasValue
-            ? "Actual " + (provider == RatingProvider.AccSaberReloaded ? "AP" : "PP") + "; account ID matches; play correspondence unknown."
+            ? "Actual " + (provider == RatingProvider.AccSaberReloaded ? "AP" : "PP") + "; account ID matches."
             : "Score returned, but the API did not supply its points value.";
         return new SecondaryCell(provider, status, reason, outcome.Score, match, outcome.FromCache);
     }

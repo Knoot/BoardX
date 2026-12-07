@@ -9,12 +9,23 @@ public static class ScoreDisplay
 
     public static DateTimeOffset? ResultTime(RatingProvider provider, string? value)
     {
-        if (provider == RatingProvider.ScoreSaber)
-            return value != null && (value.EndsWith("Z", StringComparison.Ordinal) || value.Length >= 6 && value[value.Length - 3] == ':'
+        return provider switch
+        {
+            RatingProvider.BeatLeader => UnixSeconds(value),
+            RatingProvider.ScoreSaber => IsoTimestamp(value),
+            _ => null
+        };
+    }
+
+    internal static DateTimeOffset? IsoTimestamp(string? value) =>
+            value != null && (value.EndsWith("Z", StringComparison.Ordinal) || value.Length >= 6 && value[value.Length - 3] == ':'
                 && value[value.Length - 6] is '+' or '-')
                 && DateTimeOffset.TryParseExact(value, IsoDates, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
                 ? parsed : null;
-        if (provider != RatingProvider.BeatLeader || !long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+
+    internal static DateTimeOffset? UnixSeconds(string? value)
+    {
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
             || seconds <= 0 || seconds > DateTimeOffset.MaxValue.ToUnixTimeSeconds()) return null;
         return DateTimeOffset.FromUnixTimeSeconds(seconds);
     }
@@ -56,7 +67,8 @@ public static class ScoreDisplay
         if (cell.Status == SecondaryStatus.Available && cell.Score?.Points is { } points)
         {
             var actual = Points(cell.Provider, points);
-            return (actual.Text + "?", actual.ColorProvider);
+            var marker = cell.PlayMatch is PlayMatchStatus.Confirmed or PlayMatchStatus.Linked or PlayMatchStatus.Probable ? "" : "*";
+            return (actual.Text + marker, actual.ColorProvider);
         }
         return (cell.Status switch
         {
@@ -68,6 +80,16 @@ public static class ScoreDisplay
             _ => "\u2014"
         }, null);
     }
+
+    public static string PlayMatchHint(PlayMatchStatus status) => status switch
+    {
+        PlayMatchStatus.Confirmed => "Same play confirmed.",
+        PlayMatchStatus.Linked => "Linked through AccSaber.",
+        PlayMatchStatus.Probable => "Likely the same play.",
+        PlayMatchStatus.Different => "Likely a different play.",
+        PlayMatchStatus.Conflict => "Conflicting play data.",
+        _ => "Same play could not be established."
+    };
 
     public static bool UseDarkBadgeText(uint rgb)
     {

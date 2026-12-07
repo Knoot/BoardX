@@ -128,6 +128,8 @@ public readonly struct ScorePlayDetails
 public sealed record ScoreClan(string? Id, string Tag, string? Name, uint? Color);
 public sealed record ScoreProfile(string? Country, IReadOnlyList<ScoreClan> Clans);
 
+public readonly record struct PlayMatchFields(long? BaseScore, DateTimeOffset? PublishedAt, int? MaxCombo);
+
 public sealed class ScoreRow
 {
     public PlayerIdentity Player { get; }
@@ -143,12 +145,13 @@ public sealed class ScoreRow
     public bool HasScoreSaberReplay { get; }
     public ScorePlayDetails PlayDetails { get; }
     public ScoreProfile? Profile { get; }
+    public PlayMatchFields MatchFields { get; }
     public ScoreRow(PlayerIdentity player, string scoreId, string name, int rank, long modifiedScore,
         double accuracy, double? pp, string? timeset, string? modifiers, Uri? beatLeaderReplayUri = null,
-        bool hasScoreSaberReplay = false, ScorePlayDetails playDetails = default, ScoreProfile? profile = null)
+        bool hasScoreSaberReplay = false, ScorePlayDetails playDetails = default, ScoreProfile? profile = null, PlayMatchFields matchFields = default)
     { Player = player; ScoreId = scoreId; Name = name; Rank = rank; ModifiedScore = modifiedScore;
       Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; BeatLeaderReplayUri = beatLeaderReplayUri;
-      HasScoreSaberReplay = hasScoreSaberReplay; PlayDetails = playDetails; Profile = profile; }
+      HasScoreSaberReplay = hasScoreSaberReplay; PlayDetails = playDetails; Profile = profile; MatchFields = matchFields; }
 }
 
 public sealed class LeaderboardPage

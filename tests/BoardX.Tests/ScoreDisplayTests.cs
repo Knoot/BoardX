@@ -65,7 +65,7 @@ public sealed class ScoreDisplayTests
         var score = new SecondaryScore(new SecondaryQuery(provider, Map, player.ProfileId), player, "1", 100, .9, 0, null, null);
         Assert.That(ScoreDisplay.Points(provider, 0), Is.EqualTo(("0.0", (RatingProvider?)provider)));
         Assert.That(ScoreDisplay.Points(new SecondaryCell(provider, SecondaryStatus.Available, "", score)),
-            Is.EqualTo(("0.0?", (RatingProvider?)provider)));
+            Is.EqualTo(("0.0*", (RatingProvider?)provider)));
         Assert.That(ScoreDisplay.Points(provider, null).ColorProvider, Is.Null);
         foreach (var status in new[] { SecondaryStatus.Loading, SecondaryStatus.NotFound, SecondaryStatus.Error,
                      SecondaryStatus.IdentityMismatch, SecondaryStatus.Unsupported, SecondaryStatus.Hidden })
