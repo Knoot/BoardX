@@ -156,6 +156,47 @@ public sealed class PlayMatchResolverTests
         Assert.That(acc.ScoreSaberScoreId, Is.Null);
     }
 
+    [TestCase("null", null)]
+    [TestCase("[]", "")]
+    [TestCase("[\"NF\"]", "NF")]
+    [TestCase(null, null)]
+    public void ProviderParsersPreserveModifierListPresence(string? json, string? expected)
+    {
+        var ss = (JObject)Fixture("ss-page.json")["data"]![0]!;
+        var acc = Fixture("as-score.json");
+        if (json == null)
+        {
+            ss.Remove("mods");
+            acc.Remove("modifierIds");
+        }
+        else
+        {
+            ss["mods"] = JToken.Parse(json);
+            acc["modifierIds"] = JToken.Parse(json);
+        }
+
+        Assert.That(ScoreSaberProvider.ParseScore(ss).Modifiers, Is.EqualTo(expected));
+        Assert.That(RestSecondaryProvider.Parse(new SecondaryQuery(As, Map, "76561198000000001"), acc.ToString())
+            .Modifiers, Is.EqualTo(expected));
+    }
+
+    [TestCase("[\"NF\", 1]")]
+    [TestCase("[null]")]
+    [TestCase("[{}]")]
+    [TestCase("[[]]")]
+    [TestCase("\"NF\"")]
+    public void ProviderParsersRejectMalformedModifierLists(string json)
+    {
+        var ss = (JObject)Fixture("ss-page.json")["data"]![0]!;
+        var acc = Fixture("as-score.json");
+        ss["mods"] = JToken.Parse(json);
+        acc["modifierIds"] = JToken.Parse(json);
+
+        Assert.Throws<Newtonsoft.Json.JsonException>(() => ScoreSaberProvider.ParseScore(ss));
+        Assert.Throws<Newtonsoft.Json.JsonException>(() =>
+            RestSecondaryProvider.Parse(new SecondaryQuery(As, Map, "76561198000000001"), acc.ToString()));
+    }
+
     [TestCase(true)]
     [TestCase(false)]
     public void EnrichmentReclassifiesWhenThirdScoreArrivesAndUsesNoExtraLookups(bool ssFirst) => CoreTests.OwnerThread.Run(async () =>

@@ -61,9 +61,13 @@ internal static class ScoreJson
                 : ScoreDisplay.IsoTimestamp(ReadString(timestamp)), Count(score["maxCombo"]));
     }
 
-    internal static string? ModifierList(JToken? value) =>
-        value is JArray array && array.All(item => item.Type == JTokenType.String)
-            ? string.Join(",", array.Values<string>()) : null;
+    internal static string? ModifierList(JToken? value)
+    {
+        if (value == null || value.Type == JTokenType.Null) return null;
+        if (value is not JArray array || array.Any(item => item.Type != JTokenType.String))
+            throw new JsonException("Expected an array of modifier strings.");
+        return string.Join(",", array.Values<string>());
+    }
 
     private const string CountryCodes =
         " AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ" +

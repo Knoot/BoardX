@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1
+
+- Восстановлена строгая проверка списков модификаторов ScoreSaber и AccSaber Reloaded. Отсутствующий список и явный null сохраняются отдельно от корректного пустого массива.
+
 ## 0.14.0
 
 - Play Match Resolver оценивает соответствие прохождений BeatLeader, ScoreSaber и AccSaber Reloaded по данным штатных REST-ответов.
