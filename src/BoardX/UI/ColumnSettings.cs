@@ -9,7 +9,7 @@ using UnityEngine;
 namespace BoardX.UI;
 
 internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> pointsChanged, Action<bool> scoreChanged,
-    Action<string> primaryChanged)
+    Action<ScoreDetailsColumns> detailsChanged, Action<string> primaryChanged)
 {
     [UIComponent("columns-modal")] private ModalView _modal = null!;
     [UIComponent("primary-label")] private TMPro.TMP_Text _primaryLabel = null!;
@@ -57,6 +57,48 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         (config.ShowBeatLeaderPp ? PointsColumns.BeatLeader : PointsColumns.None)
         | (config.ShowScoreSaberPp ? PointsColumns.ScoreSaber : PointsColumns.None)
         | (config.ShowAccSaberAp ? PointsColumns.AccSaber : PointsColumns.None);
+
+    internal ScoreDetailsColumns Details =>
+        (config.ShowScoreTime ? ScoreDetailsColumns.Time : ScoreDetailsColumns.None)
+        | (config.ShowMistakes ? ScoreDetailsColumns.Mistakes : ScoreDetailsColumns.None)
+        | (config.ShowPauses ? ScoreDetailsColumns.Pauses : ScoreDetailsColumns.None)
+        | (config.ShowCountry ? ScoreDetailsColumns.Country : ScoreDetailsColumns.None)
+        | (config.ShowClans ? ScoreDetailsColumns.Clans : ScoreDetailsColumns.None);
+
+    [UIValue("time")]
+    public bool Time
+    {
+        get => config.ShowScoreTime;
+        set { if (config.ShowScoreTime != value) { config.ShowScoreTime = value; detailsChanged(Details); } }
+    }
+
+    [UIValue("mistakes")]
+    public bool Mistakes
+    {
+        get => config.ShowMistakes;
+        set { if (config.ShowMistakes != value) { config.ShowMistakes = value; detailsChanged(Details); } }
+    }
+
+    [UIValue("pauses")]
+    public bool Pauses
+    {
+        get => config.ShowPauses;
+        set { if (config.ShowPauses != value) { config.ShowPauses = value; detailsChanged(Details); } }
+    }
+
+    [UIValue("country")]
+    public bool Country
+    {
+        get => config.ShowCountry;
+        set { if (config.ShowCountry != value) { config.ShowCountry = value; detailsChanged(Details); } }
+    }
+
+    [UIValue("clans")]
+    public bool Clans
+    {
+        get => config.ShowClans;
+        set { if (config.ShowClans != value) { config.ShowClans = value; detailsChanged(Details); } }
+    }
 
     [UIValue("bl-pp")]
     public bool BeatLeaderPp

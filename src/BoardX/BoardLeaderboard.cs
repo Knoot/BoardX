@@ -69,7 +69,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         _manager = manager; _settings = settings; _logger = logger;
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
-            visible => _view?.SetScoreVisible(visible), SelectPrimary);
+            visible => _view?.SetScoreVisible(visible), details => _view?.SetDetailsColumns(details), SelectPrimary);
         _menu = menu;
         _soloFlow = soloFlow;
         _levels = levels;
@@ -110,6 +110,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _view.CanMaskNativeHeader = () => AcceptSelection;
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
+        _view.SetDetailsColumns(_columnSettings.Details);
         var view = _view;
         view.OpenSettings = () =>
         {

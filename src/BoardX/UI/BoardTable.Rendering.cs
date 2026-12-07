@@ -42,12 +42,17 @@ internal sealed partial class BoardTable
         DescribeRect("footer", _footerSurface.rectTransform, space, log);
         var playerCell = _cells[0, PlayerColumn];
         var allColumnsWidth = 2 * BoardStyle.Padding;
-        foreach (var width in _columnWidths) allColumnsWidth += width;
+        var allColumnsMinimum = 2 * BoardStyle.Padding;
+        for (var column = 0; column < Columns.Length; ++column)
+        {
+            allColumnsWidth += _columnWidths[column];
+            allColumnsMinimum += _minimumWidths[column];
+        }
         log($"BoardX rendering typography body={playerCell.fontSize:F2}/{BoardStyle.BodyFont:F2} " +
             $"limitedByCompactRow={playerCell.fontSize < BoardStyle.BodyFont} " +
             $"rowHeight={playerCell.rectTransform.rect.height:F2} playerWidth={playerCell.rectTransform.rect.width:F2} " +
             $"baseLineHeight={_bodyLineHeight:F2} fallbackLineHeight={_playerLineHeight:F2} " +
-            $"allColumnsPreferredWidth={allColumnsWidth:F2} width={_root.rect.width:F2}");
+            $"allColumnsPreferredWidth={allColumnsWidth:F2} allColumnsMinimum={allColumnsMinimum:F2} width={_root.rect.width:F2}");
         for (var column = 0; column < _headers.Length; ++column)
         {
             DescribeText($"column {column} header", _headers[column], log);

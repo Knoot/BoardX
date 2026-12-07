@@ -1,5 +1,5 @@
-<modal id="columns-modal" size-delta-x="54" size-delta-y="48" click-off-closes="true">
-  <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="50" size-delta-y="44" pad="2" spacing="0.5">
+<modal id="columns-modal" size-delta-x="54" size-delta-y="76" click-off-closes="true">
+  <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="50" size-delta-y="72" pad="2" spacing="0.5">
     <text id="primary-label" text="Primary" align="Center" font-size="3" pref-height="4" />
     <horizontal spacing="1" pref-height="5">
       <button text="Auto" on-click="primary-auto" />
@@ -11,6 +11,12 @@
     <toggle-setting text="ScoreSaber PP" value="ss-pp" min-width="44" pref-width="44" apply-on-change="true" />
     <toggle-setting text="AccSaber AP" value="as-ap" min-width="44" pref-width="44" apply-on-change="true" />
     <toggle-setting text="Score" value="score" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="Time" value="time" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="Mistakes" value="mistakes" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="Pauses" value="pauses" min-width="44" pref-width="44" apply-on-change="true" />
+    <text text="Player details" align="Center" font-size="3" pref-height="4" />
+    <toggle-setting text="Country" value="country" min-width="44" pref-width="44" apply-on-change="true" />
+    <toggle-setting text="Clans" value="clans" min-width="44" pref-width="44" apply-on-change="true" />
     <button text="Done" on-click="close-columns" min-width="16" pref-width="16" min-height="5" pref-height="5" />
   </vertical>
 </modal>

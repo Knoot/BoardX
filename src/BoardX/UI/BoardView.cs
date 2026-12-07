@@ -24,6 +24,7 @@ public sealed class BoardView : BSMLResourceViewController
     private RatingProvider _provider;
     private PointsColumns _pointsColumns;
     private bool _scoreVisible;
+    private ScoreDetailsColumns _detailsColumns;
     private bool _visible;
     internal bool Visible => _visible;
     internal Action<bool>? VisibilityChanged;
@@ -70,6 +71,12 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.SetScoreVisible(visible);
     }
 
+    internal void SetDetailsColumns(ScoreDetailsColumns selection)
+    {
+        _detailsColumns = selection;
+        _table?.SetDetailsColumns(selection);
+    }
+
     protected override void DidActivate(bool firstActivation, bool addedToHierarchy, bool screenSystemEnabling)
     {
         base.DidActivate(firstActivation, addedToHierarchy, screenSystemEnabling);
@@ -93,6 +100,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table.ScopeAction = ScopeAction;
             _table.SetPointsColumns(_pointsColumns);
             _table.SetScoreVisible(_scoreVisible);
+            _table.SetDetailsColumns(_detailsColumns);
             if (ReplayVerifier != null || ScoreSaberReplay != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
             _table.CanStartReplay = ReplayFlow != null;
             _table.HasBeatLeaderReplay = ReplayVerifier != null;

@@ -1,0 +1,277 @@
+using System;
+using System.Globalization;
+using BoardX.Core;
+using BeatSaberMarkupLanguage;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace BoardX.UI;
+
+[Flags]
+internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4, Country = 8, Clans = 16 }
+
+internal sealed partial class BoardTable
+{
+    private enum Column { Rank, Player, Score, Accuracy, BeatLeader, ScoreSaber, AccSaber, Time, Mistakes, Pauses, Count }
+
+    private sealed class ColumnSpec(string header, string minimum, string preferred, TextAlignmentOptions alignment,
+        Func<BoardTable, bool> visible, Func<RowData, CellValue>? format = null, bool hasHint = false, RatingProvider? rating = null)
+    {
+        internal string Header { get; } = header;
+        internal string Minimum { get; } = minimum;
+        internal string Preferred { get; } = preferred;
+        internal TextAlignmentOptions Alignment { get; } = alignment;
+        internal Func<BoardTable, bool> Visible { get; } = visible;
+        internal Func<RowData, CellValue> Format { get; } = format ?? (_ => new CellValue(""));
+        internal bool HasHint { get; } = hasHint;
+        internal RatingProvider? Rating { get; } = rating;
+    }
+
+    private readonly struct RowData(int? rank, string name, long score, double accuracy, string? time,
+        ScorePlayDetails details, RatingProvider provider, DateTimeOffset now)
+    {
+        internal readonly int? Rank = rank;
+        internal readonly string Name = name;
+        internal readonly long Score = score;
+        internal readonly double Accuracy = accuracy;
+        internal readonly string? Time = time;
+        internal readonly ScorePlayDetails Details = details;
+        internal readonly RatingProvider Provider = provider;
+        internal readonly DateTimeOffset Now = now;
+    }
+
+    private readonly struct CellValue(string text, Color32? color = null, string hint = "")
+    {
+        internal readonly string Text = text;
+        internal readonly Color32? Color = color;
+        internal readonly string Hint = hint;
+    }
+
+    private const string Missing = "\u2014";
+    private const TextAlignmentOptions Right = TextAlignmentOptions.MidlineRight;
+    private static readonly ColumnSpec[] Columns =
+    {
+        new("#", "8888", "888888", Right, _ => true, row => Number(row.Rank)),
+        new("Player", "WWWWWW", "WWWWWWWWWW", TextAlignmentOptions.MidlineLeft, _ => true, row => new(row.Name)),
+        new("Score", "8,888,888", "8,888,888,888", Right, table => table._scoreVisible,
+            row => new(row.Score.ToString("N0", CultureInfo.InvariantCulture),
+                hint: row.Score.ToString("N0", CultureInfo.InvariantCulture)), true),
+        new("Accuracy", "100.00%", "100.00%", Right, _ => true,
+            row => new((row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%")),
+        Rating("BL", RatingProvider.BeatLeader, PointsColumns.BeatLeader),
+        Rating("SS", RatingProvider.ScoreSaber, PointsColumns.ScoreSaber),
+        Rating("AS", RatingProvider.AccSaberReloaded, PointsColumns.AccSaber),
+        new("Time", "8 months", "58 minutes", Right, table => table.HasDetail(ScoreDetailsColumns.Time), Time, true),
+        new("Mistakes", "888+", "8888+", Right, table => table.HasDetail(ScoreDetailsColumns.Mistakes), Mistakes, true),
+        new("Pauses", "88", "888", Right, table => table.HasDetail(ScoreDetailsColumns.Pauses), row => new(Number(row.Details.Pauses).Text,
+            row.Details.Pauses.HasValue ? null : BoardStyle.Secondary,
+            row.Details.Pauses?.ToString(CultureInfo.InvariantCulture) ?? "Pauses unavailable."), true)
+    };
+
+    private static ColumnSpec Rating(string header, RatingProvider provider, PointsColumns flag) =>
+        new(header, "8888.8?", "88888.8?", Right, table => (table._pointsColumns & flag) != 0, hasHint: true, rating: provider);
+
+    private static int PointsColumn(RatingProvider provider) => provider switch
+    {
+        RatingProvider.BeatLeader => (int)Column.BeatLeader,
+        RatingProvider.ScoreSaber => (int)Column.ScoreSaber,
+        _ => (int)Column.AccSaber
+    };
+
+    private readonly float[] _minimumWidths = new float[(int)Column.Count];
+    private ScoreDetailsColumns _details;
+    private bool HasDetail(ScoreDetailsColumns value) => (_details & value) != 0;
+
+    internal void SetDetailsColumns(ScoreDetailsColumns selection)
+    {
+        if (_details == selection) return;
+        var showTime = !HasDetail(ScoreDetailsColumns.Time) && (selection & ScoreDetailsColumns.Time) != 0;
+        _details = selection;
+        SetBounds(_bounds);
+        if (showTime && _page != null)
+        {
+            var now = DateTimeOffset.UtcNow;
+            for (var row = 0; row < _page.Rows.Count; ++row)
+                Paint(_cells[row, (int)Column.Time], Time(new RowData(null, "", 0, 0,
+                    _page.Rows[row].Timeset, default, _provider, now)));
+            if (_personal?.Score is { } score)
+                Paint(_ownCells[(int)Column.Time], Time(new RowData(null, "", 0, 0, score.Timeset, default, _provider, now)));
+        }
+        UpdateHints();
+    }
+
+    private static CellValue Number(int? count) =>
+        count.HasValue ? new(count.Value.ToString(CultureInfo.InvariantCulture)) : new(Missing, BoardStyle.Secondary);
+
+    private static CellValue Time(RowData row)
+    {
+        if (ScoreDisplay.ResultTime(row.Provider, row.Time) is not { } date) return new(Missing, BoardStyle.Secondary);
+        var text = ScoreDisplay.RelativeTime(date, row.Now);
+        var label = row.Provider == RatingProvider.ScoreSaber ? "ScoreSaber createdAt" : "BeatLeader timeset";
+        return new(text, text == Missing ? BoardStyle.Secondary : null,
+            text + "\n" + label + "\n" + date.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture));
+    }
+
+    private static CellValue Mistakes(RowData row)
+    {
+        var detail = row.Details;
+        var result = ScoreDisplay.Mistakes(detail);
+        string Count(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? "Unavailable";
+        var fullCombo = detail.FullCombo is true ? "Yes" : detail.FullCombo is false ? "No" : "Unavailable";
+        return new(result.Text, result.FullCombo ? BoardStyle.FullCombo : result.HasErrors ? BoardStyle.Mistakes
+            : result.Text == Missing ? BoardStyle.Secondary : null,
+            $"Bad Cuts: {Count(detail.BadCuts)}\nMissed Notes: {Count(detail.MissedNotes)}\n" +
+            $"Bomb Cuts: {Count(detail.BombCuts)}\nWall Hits: {Count(detail.WallsHit)}\nFull Combo: {fullCombo}");
+    }
+
+    private static void Paint(TMP_Text cell, CellValue value)
+    {
+        cell.text = value.Text;
+        cell.color = value.Color ?? BoardStyle.Text;
+    }
+
+    private static void PaintPoints(TMP_Text cell, RatingProvider provider, double? points) =>
+        PaintRating(cell, ScoreDisplay.Points(provider, points));
+
+    private static void PaintSecondary(TMP_Text cell, SecondaryCell value) =>
+        PaintRating(cell, ScoreDisplay.Points(value));
+
+    private static void PaintRating(TMP_Text cell, (string Text, RatingProvider? ColorProvider) value) =>
+        Paint(cell, new CellValue(value.Text, value.ColorProvider is { } provider
+            ? BoardStyle.Points(provider) : BoardStyle.Secondary));
+
+    private const int BadgeLimit = 3;
+    private const float BadgeFont = 2.4f;
+    private readonly PlayerDecoration?[] _decorations = new PlayerDecoration?[BoardStyle.RowCount + 1];
+    private float _playerX;
+    private float _playerWidth;
+
+    private sealed class PlayerDecoration(TMP_Text country)
+    {
+        internal readonly TMP_Text Country = country;
+        internal readonly Badge?[] Badges = new Badge?[BadgeLimit];
+    }
+
+    private sealed class Badge(Image background, TMP_Text text, HMUI.HoverHint hint)
+    {
+        internal readonly Image Background = background;
+        internal readonly TMP_Text Text = text;
+        internal readonly HMUI.HoverHint Hint = hint;
+    }
+
+    private void UpdatePlayerDetails()
+    {
+        for (var row = 0; row < BoardStyle.RowCount; ++row)
+        {
+            var result = _page != null && row < _page.Rows.Count ? _page.Rows[row] : null;
+            LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name));
+        }
+        if (_personal?.Score is { } score) LayoutPlayer(BoardStyle.RowCount, score.Profile, "You");
+    }
+
+    private void LayoutPlayer(int row, ScoreProfile? profile, string name)
+    {
+        var nameCell = row < BoardStyle.RowCount ? _cells[row, PlayerColumn] : _ownCells[PlayerColumn];
+        var rect = nameCell.rectTransform;
+        if (_playerWidth <= 2 * BoardStyle.Gap || rect.rect.height <= 0) return;
+        var y = -rect.anchoredPosition.y;
+        var height = rect.rect.height;
+        var left = _playerX + BoardStyle.Gap;
+        var width = _playerWidth - 2 * BoardStyle.Gap;
+        var country = HasDetail(ScoreDetailsColumns.Country) ? profile?.Country : null;
+        var clans = HasDetail(ScoreDetailsColumns.Clans) ? profile?.Clans : null;
+        var decoration = _decorations[row];
+        if (decoration == null && (country != null || clans?.Count > 0))
+        {
+            var countryText = CreateText(_root, "");
+            countryText.color = BoardStyle.Secondary;
+            decoration = _decorations[row] = new PlayerDecoration(countryText);
+        }
+
+        if (decoration != null)
+        {
+            var countryWidth = 0f;
+            if (country != null)
+            {
+                var text = "[" + country + "]";
+                decoration.Country.fontSize = BadgeFont;
+                countryWidth = MeasureText(decoration.Country, text).x + BoardStyle.Gap;
+                if (countryWidth <= width * .35f)
+                {
+                    decoration.Country.text = text;
+                    Place(decoration.Country.rectTransform, left, y, countryWidth, height);
+                }
+                else countryWidth = 0;
+            }
+            decoration.Country.gameObject.SetActive(countryWidth > 0);
+            left += countryWidth;
+            width -= countryWidth;
+
+            var budget = width * .35f;
+            var badgeWidth = 0f;
+            Badge? lastVisible = null;
+            var visibleCount = 0;
+            for (var i = 0; i < BadgeLimit; ++i)
+            {
+                if (clans == null || i >= clans.Count || budget <= 0)
+                {
+                    if (decoration.Badges[i] is { } hidden) hidden.Background.gameObject.SetActive(false);
+                    continue;
+                }
+                var badge = decoration.Badges[i] ??= CreateBadge();
+                var clan = clans[i];
+                var label = SafeName(clan.Tag);
+                var size = Mathf.Min(8, MeasureText(badge.Text, label).x + 1);
+                if (badgeWidth + size + BoardStyle.Gap > budget)
+                {
+                    badge.Background.gameObject.SetActive(false);
+                    budget = 0;
+                    continue;
+                }
+                badge.Text.text = label;
+                var rgb = clan.Color ?? BoardStyle.ClanFallback;
+                badge.Background.color = new Color32((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
+                badge.Text.color = ScoreDisplay.UseDarkBadgeText(rgb) ? Color.black : Color.white;
+                SetHint(badge.Hint, clan.Name ?? clan.Tag);
+                badge.Background.gameObject.SetActive(true);
+                lastVisible = badge;
+                ++visibleCount;
+                badgeWidth += size + BoardStyle.Gap;
+                Place(badge.Background.rectTransform, badgeWidth - size, y + (height - 3.5f) / 2, size, 3.5f);
+                Place(badge.Text.rectTransform, .5f, 0, size - 1, 3.5f);
+            }
+
+            if (lastVisible != null && clans is { } available && available.Count > visibleCount)
+                SetHint(lastVisible.Hint, lastVisible.Hint.text + "\n+" + (available.Count - visibleCount) + " more");
+
+            if (badgeWidth > 0)
+            {
+                width -= badgeWidth;
+                var afterName = left + Mathf.Min(width, MeasureText(nameCell, name).x);
+                foreach (var badge in decoration.Badges)
+                    if (badge?.Background.gameObject.activeSelf == true)
+                        badge.Background.rectTransform.anchoredPosition += Vector2.right * afterName;
+            }
+        }
+        Place(rect, left, y, width, height);
+    }
+
+    private Badge CreateBadge()
+    {
+        var background = _graphics.Panel(_root, _rounded, BoardStyle.Secondary);
+        var text = CreateText(background.rectTransform, "");
+        text.alignment = TextAlignmentOptions.Midline;
+        text.fontSize = BadgeFont;
+        text.raycastTarget = true;
+        return new Badge(background, text, CreateHint(text));
+    }
+
+    private void HidePlayerHints()
+    {
+        foreach (var decoration in _decorations)
+            if (decoration != null)
+                foreach (var badge in decoration.Badges)
+                    if (badge != null) BeatSaberUI.HoverHintController.HideHintInstant(badge.Hint);
+    }
+}

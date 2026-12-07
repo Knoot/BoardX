@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using BeatSaberMarkupLanguage;
+using BoardX.Core;
 using HMUI;
 using UnityEngine;
 using UnityEngine.UI;
@@ -17,6 +18,20 @@ internal static class BoardStyle
     internal static readonly Color32 Secondary = new(141, 153, 168, 255);
     internal static readonly Color32 Accent = new(69, 188, 203, 255);
     internal static readonly Color32 You = new(35, 71, 80, 255);
+    internal static readonly Color32 BeatLeaderPoints = new(180, 120, 245, 255);
+    internal static readonly Color32 ScoreSaberPoints = new(245, 197, 24, 255);
+    internal static readonly Color32 AccSaberPoints = new(34, 197, 94, 255);
+    internal static readonly Color32 FullCombo = new(60, 179, 113, 255);
+    internal static readonly Color32 Mistakes = new(255, 100, 100, 255);
+    internal const uint ClanFallback = 0x505B69;
+
+    internal static Color32 Points(RatingProvider provider) => provider switch
+    {
+        RatingProvider.BeatLeader => BeatLeaderPoints,
+        RatingProvider.ScoreSaber => ScoreSaberPoints,
+        _ => AccSaberPoints
+    };
+
     internal const float Padding = 1f;
     internal const float Gap = .35f;
     internal const float HeaderHeight = 4.5f;
