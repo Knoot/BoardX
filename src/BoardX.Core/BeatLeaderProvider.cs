@@ -149,8 +149,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             double? pp = token.Value<bool?>("withPp") == true ? token.Value<double?>("pp") : null;
             ScoreJson.Validate(rank, score, accuracy, pp);
             rows.Add(new ScoreRow(new PlayerIdentity("BeatLeader", id, player.Value<string>("platform")), ScoreJson.Id(token["id"]),
-                player.Value<string>("name") ?? "?", rank, score, accuracy, pp, token.Value<string>("timeset"), token.Value<string>("modifiers"),
-                ReplayUri(token["replay"]), playDetails: ScoreJson.PlayDetails(token, RatingProvider.BeatLeader)));
+                player.Value<string>("name") ?? "?", rank, score, accuracy, pp, ScoreJson.ReadString(token["timeset"]), token.Value<string>("modifiers"),
+                ReplayUri(token["replay"]), playDetails: ScoreJson.PlayDetails(token, RatingProvider.BeatLeader), profile: ScoreJson.Profile(player, RatingProvider.BeatLeader)));
         }
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
     }

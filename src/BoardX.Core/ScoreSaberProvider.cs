@@ -46,7 +46,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             foreach (var row in page.Rows)
                 rows.Add(new ScoreRow(row.Player, row.ScoreId, row.Name, row.Rank, row.ModifiedScore, row.Accuracy,
                     status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers,
-                    hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails));
+                    hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile));
             return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata);
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
@@ -97,10 +97,10 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var mods = token["mods"] as JArray;
         if (mods != null && mods.Any(mod => mod.Type != JTokenType.String)) throw new JsonException("Invalid mods.");
         return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
-            player.Value<string>("name") ?? "?", scopedRank ?? rank, score, accuracy, pp, token.Value<string>("createdAt"),
+            player.Value<string>("name") ?? "?", scopedRank ?? rank, score, accuracy, pp, ScoreJson.ReadString(token["createdAt"]),
             mods == null ? null : string.Join(",", mods.Values<string>()),
             hasScoreSaberReplay: token["hasReplay"]?.Type == JTokenType.Boolean && token.Value<bool>("hasReplay"),
-            playDetails: ScoreJson.PlayDetails(token, RatingProvider.ScoreSaber));
+            playDetails: ScoreJson.PlayDetails(token, RatingProvider.ScoreSaber), profile: ScoreJson.Profile(player, RatingProvider.ScoreSaber));
     }
 
 }
