@@ -143,14 +143,23 @@ internal sealed partial class BoardTable
 
     private const int BadgeLimit = 3;
     private const float BadgeFont = 2.4f;
+    private const float FlagWidth = 6f;
+    private const float FlagHeight = 3f;
+    private CountryFlags? _flags;
     private readonly PlayerDecoration?[] _decorations = new PlayerDecoration?[BoardStyle.RowCount + 1];
     private float _playerX;
     private float _playerWidth;
 
-    private sealed class PlayerDecoration(TMP_Text country)
+    private sealed class PlayerDecoration
     {
-        internal readonly TMP_Text Country = country;
+        internal FlagCell? Country;
         internal readonly Badge?[] Badges = new Badge?[BadgeLimit];
+    }
+
+    private sealed class FlagCell(Image image, HMUI.HoverHint hint)
+    {
+        internal readonly Image Image = image;
+        internal readonly HMUI.HoverHint Hint = hint;
     }
 
     private sealed class Badge(Image background, TMP_Text text, HMUI.HoverHint hint)
@@ -167,7 +176,13 @@ internal sealed partial class BoardTable
             var result = _page != null && row < _page.Rows.Count ? _page.Rows[row] : null;
             LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name));
         }
-        if (_personal?.Score is { } score) LayoutPlayer(BoardStyle.RowCount, score.Profile, "You");
+        var score = _personal?.Score;
+        LayoutPlayer(BoardStyle.RowCount, score?.Profile, score == null ? "" : "You");
+    }
+
+    private void OnEnable()
+    {
+        if (_root != null && HasDetail(ScoreDetailsColumns.Country)) UpdatePlayerDetails();
     }
 
     private void LayoutPlayer(int row, ScoreProfile? profile, string name)
@@ -179,35 +194,23 @@ internal sealed partial class BoardTable
         var height = rect.rect.height;
         var left = _playerX + BoardStyle.Gap;
         var width = _playerWidth - 2 * BoardStyle.Gap;
-        var country = HasDetail(ScoreDetailsColumns.Country) ? profile?.Country : null;
+        var showCountry = HasDetail(ScoreDetailsColumns.Country);
+        var country = showCountry ? CountryFlagCatalog.Normalize(profile?.Country) : null;
+        var flag = country != null && _root.gameObject.activeInHierarchy ? (_flags ??= new CountryFlags()).Get(country) : null;
         var clans = HasDetail(ScoreDetailsColumns.Clans) ? profile?.Clans : null;
         var decoration = _decorations[row];
-        if (decoration == null && (country != null || clans?.Count > 0))
+        if (decoration == null && (flag != null || clans?.Count > 0))
+            decoration = _decorations[row] = new PlayerDecoration();
+        if (decoration != null)
+            LayoutFlag(decoration, flag, left, y, height);
+        if (showCountry)
         {
-            var countryText = CreateText(_root, "");
-            countryText.color = BoardStyle.Secondary;
-            decoration = _decorations[row] = new PlayerDecoration(countryText);
+            left += FlagWidth + BoardStyle.Gap;
+            width = Mathf.Max(0, width - FlagWidth - BoardStyle.Gap);
         }
 
         if (decoration != null)
         {
-            var countryWidth = 0f;
-            if (country != null)
-            {
-                var text = "[" + country + "]";
-                decoration.Country.fontSize = BadgeFont;
-                countryWidth = MeasureText(decoration.Country, text).x + BoardStyle.Gap;
-                if (countryWidth <= width * .35f)
-                {
-                    decoration.Country.text = text;
-                    Place(decoration.Country.rectTransform, left, y, countryWidth, height);
-                }
-                else countryWidth = 0;
-            }
-            decoration.Country.gameObject.SetActive(countryWidth > 0);
-            left += countryWidth;
-            width -= countryWidth;
-
             var budget = width * .35f;
             var badgeWidth = 0f;
             Badge? lastVisible = null;
@@ -257,6 +260,30 @@ internal sealed partial class BoardTable
         Place(rect, left, y, width, height);
     }
 
+    private void LayoutFlag(PlayerDecoration decoration, CountryFlags.Flag? flag, float left, float y, float rowHeight)
+    {
+        if (decoration.Country == null)
+        {
+            if (flag == null) return;
+            var image = _graphics.Panel(_root, null, Color.white, input: true);
+            var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(image.gameObject);
+            decoration.Country = new FlagCell(image, hint);
+        }
+
+        var cell = decoration.Country;
+        if (cell.Image.sprite != flag?.Sprite)
+        {
+            BeatSaberUI.HoverHintController.HideHintInstant(cell.Hint);
+            cell.Image.sprite = flag?.Sprite;
+        }
+        SetHint(cell.Hint, flag?.Name ?? "");
+        var visible = flag != null;
+        if (cell.Image.gameObject.activeSelf != visible) cell.Image.gameObject.SetActive(visible);
+        if (flag == null) return;
+        var (width, height) = CountryFlagCatalog.Fit(flag.Width, flag.Height, FlagWidth, FlagHeight);
+        Place(cell.Image.rectTransform, left + (FlagWidth - width) / 2, y + (rowHeight - height) / 2, width, height);
+    }
+
     private Badge CreateBadge()
     {
         var background = _graphics.Panel(_root, _rounded, BoardStyle.Secondary);
@@ -271,7 +298,10 @@ internal sealed partial class BoardTable
     {
         foreach (var decoration in _decorations)
             if (decoration != null)
+            {
+                if (decoration.Country is { } cell) BeatSaberUI.HoverHintController.HideHintInstant(cell.Hint);
                 foreach (var badge in decoration.Badges)
                     if (badge != null) BeatSaberUI.HoverHintController.HideHintInstant(badge.Hint);
+            }
     }
 }

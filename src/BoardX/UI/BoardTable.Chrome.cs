@@ -194,5 +194,9 @@ internal sealed partial class BoardTable
                 controlWidth, BoardStyle.NavigationHeight);
     }
 
-    private void OnDestroy() => _icons.Dispose();
+    private void OnDestroy()
+    {
+        _flags?.Dispose();
+        _icons.Dispose();
+    }
 }

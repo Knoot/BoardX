@@ -138,12 +138,15 @@ internal sealed partial class BoardTable : MonoBehaviour
         var columnSpace = width - 2 * padding;
         var minimum = 0f;
         var preferred = 0f;
+        var flagSpace = HasDetail(ScoreDetailsColumns.Country) ? FlagWidth + gap : 0f;
         for (var column = 0; column < Columns.Length; ++column)
             if (IsColumnVisible(column))
             {
                 minimum += _minimumWidths[column];
                 preferred += _columnWidths[column];
             }
+        minimum += flagSpace;
+        preferred += flagSpace;
         var fit = Mathf.Clamp01((columnSpace - minimum) / Mathf.Max(1, preferred - minimum));
         var tight = Mathf.Min(1, columnSpace / minimum);
         _columnsConstrained = tight < 1;
@@ -343,10 +346,10 @@ internal sealed partial class BoardTable : MonoBehaviour
     {
         _ownPageRow = -1;
         foreach (var cell in _ownCells) Paint(cell, new CellValue(""));
-        LayoutPlayer(BoardStyle.RowCount, null, "");
-        if (_page == null) { _ownStatus.text = ""; return; }
+        if (_page == null) { LayoutPlayer(BoardStyle.RowCount, null, ""); _ownStatus.text = ""; return; }
         if (_personal?.Status != PersonalStatus.Available || _personal.Score == null)
         {
+            LayoutPlayer(BoardStyle.RowCount, null, "");
             _ownStatus.text = _personal?.Status switch
             {
                 PersonalStatus.NoIdentity => "Your score · platform ID unavailable",

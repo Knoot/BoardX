@@ -22,7 +22,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BoardX.Core/BoardX.Core.csproj" />
-    <EmbeddedResource Include="UI/*.bsml;UI/Icons/*.png" />
+    <EmbeddedResource Include="UI/*.bsml;UI/Icons/**/*.png" />
     <Reference Include="$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
   <ItemGroup Condition="'$(GameVersion)' == '1.40.8'">
