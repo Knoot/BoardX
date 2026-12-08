@@ -19,10 +19,11 @@
 ```powershell
 dotnet build src/BoardX -c Release -p:GameVersion=1.40.8 -p:GameRoot='<корень Beat Saber 1.40.8>'
 dotnet build src/BoardX -c Release -p:GameVersion=1.44.1 -p:GameRoot='<корень Beat Saber 1.44.1>'
+dotnet build src/BoardX.Core -c Release
 dotnet test tests/BoardX.Tests/BoardX.Tests.csproj -c Release
 ```
 
-По умолчанию `GameVersion` равен `1.40.8`. Вместо `GameRoot` можно задать `BOARDX_GAME_ROOT`. Поддерживаемые версии зависимостей и порядок добавления новой цели описаны в [документации окружения](docs/environment.md#мультиверсионная-сборка).
+Для сборки мода явно укажите `GameVersion`. `GameRoot` задаёт каталог игровых зависимостей. Его можно передать через `BOARDX_GAME_ROOT`. Выбирайте установку, соответствующую указанной версии. Для отдельной сборки BoardX.Core и запуска тестов игровые параметры не нужны. Поддерживаемые версии зависимостей и порядок добавления новой цели описаны в [документации окружения](docs/environment.md#мультиверсионная-сборка).
 
 Выходные DLL находятся в `src/BoardX/bin/<GameVersion>/Release/netstandard2.1/`. Оба проекта сохраняют промежуточные файлы в своих каталогах `obj/<GameVersion>/`. Версия BoardX едина для всех целей. Встроенный манифест генерируется для каждой цели отдельно.
 

@@ -31,26 +31,22 @@
   <ItemGroup Condition="'$(GameVersion)' == '1.44.1'">
     <Reference Include="$(Managed)/OculusStudios.Platform.Core.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
-  <Target Name="CheckGameRoot" BeforeTargets="ResolveAssemblyReferences">
+  <Target Name="CheckGameVersion">
+    <Error Condition="'$(GameVersion)' == ''"
+           Text="GameVersion is required. Pass -p:GameVersion=1.40.8 or -p:GameVersion=1.44.1." />
     <Error Condition="'$(GameVersion)' != '1.40.8' And '$(GameVersion)' != '1.44.1'"
            Text="Unsupported GameVersion '$(GameVersion)'. Supported versions: 1.40.8, 1.44.1." />
+  </Target>
+  <Target Name="CheckGameRoot" BeforeTargets="ResolveAssemblyReferences" DependsOnTargets="CheckGameVersion">
     <Error Condition="'$(GameRoot)' == '' Or !Exists('$(Managed)')"
            Text="Set BOARDX_GAME_ROOT or -p:GameRoot to a modded Beat Saber $(GameVersion) installation." />
-    <ReadLinesFromFile File="$(GameRoot)/BeatSaberVersion.txt" Condition="Exists('$(GameRoot)/BeatSaberVersion.txt')">
-      <Output TaskParameter="Lines" PropertyName="InstalledGameVersion" />
-    </ReadLinesFromFile>
-    <PropertyGroup Condition="'$(InstalledGameVersion)' != ''">
-      <InstalledGameRelease>$(InstalledGameVersion.Split('_')[0])</InstalledGameRelease>
-    </PropertyGroup>
-    <Error Condition="'$(InstalledGameRelease)' != '' And '$(InstalledGameRelease)' != '$(GameVersion)'"
-           Text="GameRoot reports Beat Saber $(InstalledGameVersion), but GameVersion is $(GameVersion)." />
     <ItemGroup>
       <MissingGameReference Include="@(Reference)" Condition="'%(Reference.ExternallyResolved)' == 'true' And !Exists('%(Reference.Identity)')" />
     </ItemGroup>
     <Error Condition="'@(MissingGameReference)' != ''"
            Text="Missing required Beat Saber $(GameVersion) references: @(MissingGameReference, ', '). Required mods: BSIPA $(BsipaVersion), BSML $(BsmlVersion), SiraUtil $(SiraUtilVersion), LeaderboardCore $(LeaderboardCoreVersion)." />
   </Target>
-  <Target Name="GenerateBoardXManifest" BeforeTargets="PrepareForBuild">
+  <Target Name="GenerateBoardXManifest" BeforeTargets="PrepareForBuild" DependsOnTargets="CheckGameVersion">
     <PropertyGroup>
       <BoardXManifestPath>$(IntermediateOutputPath)manifest.json</BoardXManifestPath>
       <BoardXManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json').Replace('@MOD_VERSION@', '$(Version)').Replace('@GAME_VERSION@', '$(GameVersion)').Replace('@BSIPA_VERSION@', '$(BsipaVersion)').Replace('@BSML_VERSION@', '$(BsmlVersion)').Replace('@SIRAUTIL_VERSION@', '$(SiraUtilVersion)').Replace('@LEADERBOARDCORE_VERSION@', '$(LeaderboardCoreVersion)'))</BoardXManifest>
