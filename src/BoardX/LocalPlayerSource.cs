@@ -2,10 +2,33 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using BoardX.Core;
+#if BS_1_44_1
+using System.Globalization;
+using OculusStudios.Platform.Core;
+#endif
 
 namespace BoardX;
 
 // Only the game's public user-info API. No auth tokens, rating-plugin objects or static ID cache.
+#if BS_1_44_1
+internal sealed class LocalPlayerSource(IPlatform? platform) : ILocalPlayerSource, IDisposable
+{
+    private bool _active;
+
+    internal void SetActive(bool active) => _active = active;
+
+    public Task<PlayerIdentity?> GetAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var id = _active && platform?.vendor == Vendor.Valve ? platform.user?.userId ?? 0 : 0;
+        if (id == 0) return Task.FromResult<PlayerIdentity?>(null);
+        var steamId = id.ToString(CultureInfo.InvariantCulture);
+        return Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", steamId, "steam", steamId));
+    }
+
+    public void Dispose() => SetActive(false);
+}
+#else
 internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
 {
     private readonly IPlatformUserModel? _model;
@@ -91,3 +114,4 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
         Changed = null; _cached = null;
     }
 }
+#endif

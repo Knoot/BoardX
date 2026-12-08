@@ -16,6 +16,11 @@ using LeaderboardCore.Models;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using Zenject;
+#if BS_1_44_1
+using GamePlatform = OculusStudios.Platform.Core.IPlatform;
+#else
+using GamePlatform = IPlatformUserModel;
+#endif
 
 namespace BoardX;
 
@@ -64,7 +69,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     [Inject]
     public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu,
-        [InjectOptional] IPlatformUserModel? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
+        [InjectOptional] GamePlatform? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
@@ -75,7 +80,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _levels = levels;
         _scenes = scenes;
         _journal = new DiagnosticJournal(Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "Diagnostics"),
-            typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), "1.40.8", _logger.Warn);
+            typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), UnityEngine.Application.version.Split('_')[0], _logger.Warn);
         _modSettings = new ModSettings(settings, ApplySettings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn);
         _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true);
         var metadata = new RestRatingMetadataProvider(_transport);
@@ -166,7 +171,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 _scenes.transitionDidFinishEvent += OnTransitionFinished;
             }
             _session.Changed += OnStateChanged;
+#if !BS_1_44_1
             _localPlayer.Changed += OnLocalIdentityChanged;
+#endif
             _localPlayer.SetActive(_menuActive);
             _manager.Register(this);
             var detail = UnityEngine.Object.FindObjectOfType<StandardLevelDetailView>();
@@ -200,7 +207,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _scenes.transitionDidFinishEvent -= OnTransitionFinished;
         }
         _session.Changed -= OnStateChanged;
+#if !BS_1_44_1
         _localPlayer.Changed -= OnLocalIdentityChanged;
+#endif
         _localPlayer.SetActive(false);
         StopLoading("disabled");
         _columnSettings.Hide();

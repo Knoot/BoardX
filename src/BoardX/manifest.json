@@ -3,13 +3,13 @@
   "id": "BoardX",
   "name": "BoardX",
   "author": "BoardX contributors",
-  "version": "0.14.1",
-  "gameVersion": "1.40.8",
+  "version": "@MOD_VERSION@",
+  "gameVersion": "@GAME_VERSION@",
   "description": "Independent BL/SS leaderboard with actual secondary PP and AccSaber Reloaded AP.",
   "dependsOn": {
-    "BSIPA": "^4.3.6",
-    "BeatSaberMarkupLanguage": "^1.12.5",
-    "SiraUtil": "^3.2.1",
-    "LeaderboardCore": "^1.7.0"
+    "BSIPA": "^@BSIPA_VERSION@",
+    "BeatSaberMarkupLanguage": "^@BSML_VERSION@",
+    "SiraUtil": "^@SIRAUTIL_VERSION@",
+    "LeaderboardCore": "^@LEADERBOARDCORE_VERSION@"
   }
 }

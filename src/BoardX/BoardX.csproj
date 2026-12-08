@@ -3,20 +3,62 @@
     <TargetFramework>netstandard2.1</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <Version>0.14.1</Version>
     <GameRoot Condition="'$(GameRoot)' == ''">$(BOARDX_GAME_ROOT)</GameRoot>
     <Managed>$(GameRoot)/Beat Saber_Data/Managed</Managed>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GameVersion)' == '1.40.8'">
+    <BsipaVersion>4.3.6</BsipaVersion>
+    <BsmlVersion>1.12.5</BsmlVersion>
+    <SiraUtilVersion>3.2.1</SiraUtilVersion>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(GameVersion)' == '1.44.1'">
+    <BsipaVersion>4.3.7</BsipaVersion>
+    <BsmlVersion>1.14.1</BsmlVersion>
+    <SiraUtilVersion>3.3.1</SiraUtilVersion>
+    <DefineConstants>$(DefineConstants);BS_1_44_1</DefineConstants>
+  </PropertyGroup>
+  <PropertyGroup>
+    <LeaderboardCoreVersion>1.7.0</LeaderboardCoreVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BoardX.Core/BoardX.Core.csproj" />
     <EmbeddedResource Include="UI/*.bsml;UI/Icons/*.png" />
-    <EmbeddedResource Include="manifest.json" LogicalName="BoardX.manifest.json" />
-    <Reference Include="$(Managed)/PlatformUserModel.dll;$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
+    <Reference Include="$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameVersion)' == '1.40.8'">
+    <Reference Include="$(Managed)/PlatformUserModel.dll" Private="false" ExternallyResolved="true" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(GameVersion)' == '1.44.1'">
+    <Reference Include="$(Managed)/OculusStudios.Platform.Core.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
   <Target Name="CheckGameRoot" BeforeTargets="ResolveAssemblyReferences">
-    <Error Condition="!Exists('$(Managed)/IPA.Loader.dll')" Text="Set BOARDX_GAME_ROOT or -p:GameRoot to a modded Beat Saber 1.40.8 installation." />
-    <Error Condition="!Exists('$(GameRoot)/Plugins/LeaderboardCore.dll')" Text="LeaderboardCore 1.7.0 is required for compilation." />
+    <Error Condition="'$(GameVersion)' != '1.40.8' And '$(GameVersion)' != '1.44.1'"
+           Text="Unsupported GameVersion '$(GameVersion)'. Supported versions: 1.40.8, 1.44.1." />
+    <Error Condition="'$(GameRoot)' == '' Or !Exists('$(Managed)')"
+           Text="Set BOARDX_GAME_ROOT or -p:GameRoot to a modded Beat Saber $(GameVersion) installation." />
+    <ReadLinesFromFile File="$(GameRoot)/BeatSaberVersion.txt" Condition="Exists('$(GameRoot)/BeatSaberVersion.txt')">
+      <Output TaskParameter="Lines" PropertyName="InstalledGameVersion" />
+    </ReadLinesFromFile>
+    <PropertyGroup Condition="'$(InstalledGameVersion)' != ''">
+      <InstalledGameRelease>$(InstalledGameVersion.Split('_')[0])</InstalledGameRelease>
+    </PropertyGroup>
+    <Error Condition="'$(InstalledGameRelease)' != '' And '$(InstalledGameRelease)' != '$(GameVersion)'"
+           Text="GameRoot reports Beat Saber $(InstalledGameVersion), but GameVersion is $(GameVersion)." />
+    <ItemGroup>
+      <MissingGameReference Include="@(Reference)" Condition="'%(Reference.ExternallyResolved)' == 'true' And !Exists('%(Reference.Identity)')" />
+    </ItemGroup>
+    <Error Condition="'@(MissingGameReference)' != ''"
+           Text="Missing required Beat Saber $(GameVersion) references: @(MissingGameReference, ', '). Required mods: BSIPA $(BsipaVersion), BSML $(BsmlVersion), SiraUtil $(SiraUtilVersion), LeaderboardCore $(LeaderboardCoreVersion)." />
+  </Target>
+  <Target Name="GenerateBoardXManifest" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <BoardXManifestPath>$(IntermediateOutputPath)manifest.json</BoardXManifestPath>
+      <BoardXManifest>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json').Replace('@MOD_VERSION@', '$(Version)').Replace('@GAME_VERSION@', '$(GameVersion)').Replace('@BSIPA_VERSION@', '$(BsipaVersion)').Replace('@BSML_VERSION@', '$(BsmlVersion)').Replace('@SIRAUTIL_VERSION@', '$(SiraUtilVersion)').Replace('@LEADERBOARDCORE_VERSION@', '$(LeaderboardCoreVersion)'))</BoardXManifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(BoardXManifestPath)" Lines="$(BoardXManifest)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(BoardXManifestPath)" LogicalName="BoardX.manifest.json" />
+      <FileWrites Include="$(BoardXManifestPath)" />
+    </ItemGroup>
   </Target>
 </Project>
-
-

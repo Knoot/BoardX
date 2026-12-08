@@ -1,6 +1,6 @@
 # BoardX
 
-Независимый REST-first мод для Beat Saber **1.40.8**. Основная спецификация — [BoardX_SPEC.md](BoardX_SPEC.md). Версия 0.6.0: BL/SS Global, выбор Auto/BL/SS, Prev/Next по 10 результатов, фактические вторичные показатели и личная строка для Steam с secondary PP/AP также вне текущей страницы. Отображение 0.4.1 и personal secondary 0.5.0 подтверждены пользователем в игре.
+Независимый REST-first мод для Beat Saber **1.40.8** и **1.44.1**. Основная спецификация — [BoardX_SPEC.md](BoardX_SPEC.md). Версия 0.6.0: BL/SS Global, выбор Auto/BL/SS, Prev/Next по 10 результатов, фактические вторичные показатели и личная строка для Steam с secondary PP/AP также вне текущей страницы. Отображение 0.4.1 и personal secondary 0.5.0 подтверждены пользователем в игре.
 
 Новое в 0.6.0: при выборе SS строка состояния показывает статус карты и фактические SS stars для Ranked. При наведении — пояснение источника/шкалы. Данные берутся из уже загружаемой SS metadata без дополнительных HTTP; границы таблицы сохранены. BL/AS map metadata пока не добавлялись. Новый вид строки состояния ещё требует игрового просмотра.
 
@@ -12,21 +12,27 @@
 
 Личная строка размещена внутри прежних границ таблицы. Steam ID читается из игрового UserInfo, без зависимости от BL/SS. Результат текущей страницы переиспользуется; вне страницы нужен один primary personal GET и до двух secondary lookup (другой BL/SS и AS), с общим HTTP gate и кешем. На SS unranked показываются score/accuracy/rank без SS PP. Вторичные `?` означают неизвестное соответствие прохождения, а не приблизительные PP/AP. Другие платформы и linked ID не угадываются. См. [правила идентификации](docs/player-identity.md).
 
-## Сборка
+## Сборка и упаковка
 
-Требуется .NET SDK с поддержкой netstandard2.1 (проверено SDK 10.0.103); тесты используют net10.0. Укажите путь к своей модифицированной установке 1.40.8:
+Требуется .NET SDK с поддержкой netstandard2.1. Тесты используют net10.0. Собирайте обе версии из одного дерева исходников и передавайте путь к соответствующей модифицированной установке игры.
 
 ```powershell
-$env:BOARDX_GAME_ROOT = 'путь к установке Beat Saber 1.40.8'
-dotnet build src/BoardX/BoardX.csproj -c Release
-dotnet test tests/BoardX.Tests/BoardX.Tests.csproj
+dotnet build src/BoardX -c Release -p:GameVersion=1.40.8 -p:GameRoot='<корень Beat Saber 1.40.8>'
+dotnet build src/BoardX -c Release -p:GameVersion=1.44.1 -p:GameRoot='<корень Beat Saber 1.44.1>'
+dotnet test tests/BoardX.Tests/BoardX.Tests.csproj -c Release
 ```
 
-Вместо переменной окружения можно передать `-p:GameRoot="путь к игре"`. DLL берутся из `Beat Saber_Data/Managed` и `Plugins`, зависимости NuGet восстанавливаются штатно. Машинные пути не сохраняются в проекте. Автоматической установки нет.
+По умолчанию `GameVersion` равен `1.40.8`. Вместо `GameRoot` можно задать `BOARDX_GAME_ROOT`. Поддерживаемые версии зависимостей и порядок добавления новой цели описаны в [документации окружения](docs/environment.md#мультиверсионная-сборка).
 
-Обязательные библиотеки: BSIPA 4.3.6, BSML 1.12.5, SiraUtil 3.2.1, LeaderboardCore 1.7.0. Newtonsoft.Json 13.0.2 уже есть в Managed; поставлять/заменять его не требуется. BL, SS, AS и SongCore не являются зависимостями BoardX. См. [проверку окружения](docs/environment.md).
+Выходные DLL находятся в `src/BoardX/bin/<GameVersion>/Release/netstandard2.1/`. Оба проекта сохраняют промежуточные файлы в своих каталогах `obj/<GameVersion>/`. Версия BoardX едина для всех целей. Встроенный манифест генерируется для каждой цели отдельно.
 
-При ручной установке после сборки: `BoardX.dll` из `src/BoardX/bin/Release/netstandard2.1` помещается в `{GameRoot}/IPA/Pending/Plugins`, а `BoardX.Core.dll` — в `{GameRoot}/IPA/Pending/Libs`. Следующий обычный запуск применяет отложенную установку. Не копировать содержимое build-каталога целиком и не заменять библиотеки игры.
+```powershell
+./tools/Pack-BoardX.ps1 -GameVersion 1.40.8 -GameRoot '<корень Beat Saber 1.40.8>'
+./tools/Pack-BoardX.ps1 -GameVersion 1.44.1 -GameRoot '<корень Beat Saber 1.44.1>'
+```
+
+Скрипт собирает выбранную цель и создаёт `BoardX-<версия мода>-<версия игры>.zip` в `.local/packages/`. При ручной установке распакуйте архив в `<GameRoot>/IPA/Pending/`. Следующий запуск применит обновление через BSIPA.
+
 
 ## Проверка
 
