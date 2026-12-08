@@ -107,24 +107,26 @@ internal sealed partial class BoardLeaderboard
         });
         try
         {
-            if (observer.Attach())
-            {
-                _beatLeaderObserver = observer;
-                _logger.Debug("BoardX BeatLeader observer: navigation attached");
-                if (!observer.AttachComparator(ObserveBeatLeaderPublication))
-                    _logger.Debug("BoardX BeatLeader observer: comparator unavailable");
-            }
-            else
-            {
-                observer.Dispose();
-                if (_compatibility.BeatLeaderActive)
-                    _logger.Debug("BoardX BeatLeader observer: incompatible assembly");
-            }
+            observer.Attach();
         }
         catch (Exception error)
         {
             observer.Dispose();
-            _logger.Warn("BoardX BeatLeader observer: " + error.GetType().Name);
+            if (_compatibility.BeatLeaderActive)
+                _logger.Debug($"BoardX BeatLeader observer ({observer.ApiVariant ?? "API unresolved"}): navigation unavailable, comparator skipped. {error.Message}");
+            return;
+        }
+
+        _beatLeaderObserver = observer;
+        _logger.Debug($"BoardX BeatLeader observer ({observer.ApiVariant}): navigation attached");
+        try
+        {
+            observer.AttachComparator(ObserveBeatLeaderPublication);
+            _logger.Debug($"BoardX BeatLeader observer ({observer.ApiVariant}): comparator attached");
+        }
+        catch (Exception error)
+        {
+            _logger.Debug($"BoardX BeatLeader observer ({observer.ApiVariant}): comparator unavailable. {error.Message}");
         }
     }
 

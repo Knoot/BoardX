@@ -12,7 +12,6 @@ namespace BoardX;
 internal sealed partial class BeatLeaderObserver : IDisposable
 {
     private const string Owner = "BoardX.Shadow.BeatLeader";
-    private const BindingFlags Any = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
     private static volatile BeatLeaderObserver? _active;
     private readonly Harmony _harmony = new(Owner);
     private readonly List<MethodInfo> _targets = new();
@@ -36,34 +35,38 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         Action<string> stop)
     { _main = SynchronizationContext.Current; _navigation = navigation; _stop = stop; }
 
-    internal bool Attach()
+    internal string? ApiVariant { get; private set; }
+
+    internal void Attach()
     {
-        var assembly = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "BeatLeader");
-        var request = assembly?.GetType("BeatLeader.APIV2.ScoresRequest");
-        var manager = assembly?.GetType("BeatLeader.DataManager.LeaderboardManager");
-        var state = assembly?.GetType("BeatLeader.LeaderboardState");
-        var player = assembly?.GetType("BeatLeader.DataManager.ProfileManager");
-        var page = request?.GetMethod("SendPage", Any, null,
-            new[] { typeof(string), typeof(string), typeof(string), typeof(string), typeof(string), typeof(string), typeof(int) }, null);
-        var seek = request?.GetMethod("SendSeek", Any, null,
-            new[] { typeof(BeatmapKey), typeof(string), typeof(string), typeof(string) }, null);
-        var visibility = manager?.GetMethod("OnIsVisibleChanged", Any, null, new[] { typeof(bool) }, null);
-        var update = manager?.GetMethod("UpdateScores", Any, null, Type.EmptyTypes, null);
-        if (page is not { IsStatic: true } || seek is not { IsStatic: true } || visibility == null || update == null
-            || state?.GetField("leaderboardType", Any) is not { IsStatic: true } type
-            || state.GetProperty("IsVisible", Any) is not { } visible
-            || manager?.GetField("_lastSelectedBeatmap", Any) is not { FieldType: var mapType } map || mapType != typeof(BeatmapKey)
-            || manager.GetField("_lastSelectedPage", Any) is not { FieldType: var pageType } lastPage || pageType != typeof(int)
-            || manager.GetProperty("Context", Any) is not { } context || manager.GetProperty("Scope", Any) is not { } scope
-            || player?.GetMethod("TryGetUserId", Any, null, new[] { typeof(string).MakeByRefType() }, null) is not { IsStatic: true } owner)
-            return false;
-        _type = type; _visible = visible; _map = map; _page = lastPage; _context = context; _scope = scope; _owner = owner;
+        var assembly = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "BeatLeader")
+            ?? throw new MissingMemberException("BeatLeader assembly is not loaded");
+        Type? Find(string name) => assembly.GetType(name);
+        var (variant, page, seek) = BeatLeaderContract.ResolveNavigationRequest(Find, typeof(BeatmapKey));
+        ApiVariant = variant;
+        var manager = BeatLeaderContract.RequireType(Find, "BeatLeader.DataManager.LeaderboardManager");
+        var state = BeatLeaderContract.RequireType(Find, "BeatLeader.LeaderboardState");
+        var player = BeatLeaderContract.RequireType(Find, "BeatLeader.DataManager.ProfileManager");
+        var tableType = BeatLeaderContract.RequireType(Find, "BeatLeader.Models.LeaderboardType");
+        if (!tableType.IsEnum || !Enum.IsDefined(tableType, "SongDiffPlayerScores"))
+            throw BeatLeaderContract.Incompatible(tableType, "SongDiffPlayerScores", "enum value");
+        var visibility = BeatLeaderContract.Method(manager, "OnIsVisibleChanged", false, typeof(void), typeof(bool));
+        var update = BeatLeaderContract.Method(manager, "UpdateScores", false, typeof(void));
+        _type = BeatLeaderContract.Field(state, "leaderboardType", true, tableType);
+        _visible = BeatLeaderContract.Property(state, "IsVisible", true, typeof(bool));
+        _map = BeatLeaderContract.Field(manager, "_lastSelectedBeatmap", false, typeof(BeatmapKey));
+        _page = BeatLeaderContract.Field(manager, "_lastSelectedPage", false, typeof(int));
+        _context = BeatLeaderContract.Property(manager, "Context", false, typeof(string));
+        _scope = BeatLeaderContract.Property(manager, "Scope", false, typeof(string));
+        _owner = BeatLeaderContract.Method(player, "TryGetUserId", true, typeof(bool), typeof(string).MakeByRefType());
+        if (!_owner.GetParameters()[0].IsOut)
+            throw BeatLeaderContract.Incompatible(player, "TryGetUserId", "out parameter");
+
         Patch(page, nameof(AfterPage));
         Patch(seek, nameof(AfterSeek));
         Patch(visibility, nameof(AfterVisibility));
         Patch(update, nameof(AfterUpdate));
         _active = this;
-        return true;
     }
 
     private void Patch(MethodInfo target, string callback)

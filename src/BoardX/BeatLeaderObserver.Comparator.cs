@@ -37,38 +37,36 @@ internal sealed partial class BeatLeaderObserver
             System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
     }
 
-    internal bool AttachComparator(Action<ShadowNavigation, IReadOnlyList<SnapshotRow>> published)
+    internal void AttachComparator(Action<ShadowNavigation, IReadOnlyList<SnapshotRow>> published)
     {
         var assembly = _type.DeclaringType!.Assembly;
-        var content = assembly.GetType("BeatLeader.ScoresTableContent");
-        var processor = assembly.GetType("BeatLeader.WebRequests.WebRequestProcessor`1");
-        var request = assembly.GetType("BeatLeader.WebRequests.IWebRequest`1");
-        var state = assembly.GetType("BeatLeader.WebRequests.RequestState");
-        var table = assembly.GetType("BeatLeader.Components.MainScoresTable");
-        var score = assembly.GetType("BeatLeader.Models.Score");
-        var player = assembly.GetType("BeatLeader.Models.Player");
-        if (content == null || processor == null || request == null || state == null || score == null || player == null) return false;
-        processor = processor.MakeGenericType(content);
-        request = request.MakeGenericType(content);
-        var start = processor.GetMethod("ProcessWebRequest", Any, null, new[] { typeof(System.Threading.CancellationToken) }, null);
-        var finish = processor.GetMethod("InvokeStateEvent", Any, null, Type.EmptyTypes, null);
-        var publish = table?.GetMethod("OnScoresRequestStateChanged", Any, null, new[] { request, state, typeof(string) }, null);
-        if (start == null || finish == null || publish == null ||
-            processor.GetField("_requestMessage", Any) is not { } message ||
-            processor.GetProperty("Result", Any) is not { } result ||
-            processor.GetProperty("RequestState", Any) is not { } requestState ||
-            request.GetProperty("Result", Any) is not { } publication ||
-            content.GetField("CurrentPage", Any) is not { } currentPage ||
-            content.GetField("MainRowContents", Any) is not { } mainRows ||
-            score.GetField("originalPlayer", Any) is not { } originalPlayer ||
-            score.GetField("id", Any) is not { } scoreId ||
-            score.GetField("rank", Any) is not { } rank ||
-            player.GetField("id", Any) is not { } playerId ||
-            assembly.GetType("BeatLeader.DataManager.HiddenPlayersCache")?.GetMethod("IsHidden", Any, null, new[] { player }, null)
-                is not { } isHidden) return false;
-        _requestMessage = message; _processorResult = result; _requestState = requestState; _publishedResult = publication;
-        _currentPage = currentPage; _mainRows = mainRows; _originalPlayer = originalPlayer; _scoreId = scoreId;
-        _rank = rank; _playerId = playerId; _isHidden = isHidden;
+        Type Need(string name) => BeatLeaderContract.RequireType(name => assembly.GetType(name), "BeatLeader." + name);
+        var content = Need("ScoresTableContent");
+        var processor = Need("WebRequests.WebRequestProcessor`1").MakeGenericType(content);
+        var request = Need("WebRequests.IWebRequest`1").MakeGenericType(content);
+        var state = Need("WebRequests.RequestState");
+        var table = Need("Components.MainScoresTable");
+        var score = Need("Models.Score");
+        var player = Need("Models.Player");
+        var row = Need("IScoreRowContent");
+        var hidden = Need("DataManager.HiddenPlayersCache");
+        if (!state.IsEnum || !Enum.IsDefined(state, "Finished"))
+            throw BeatLeaderContract.Incompatible(state, "Finished", "enum value");
+        var start = BeatLeaderContract.Method(processor, "ProcessWebRequest", false, typeof(System.Threading.Tasks.Task),
+            typeof(System.Threading.CancellationToken));
+        var finish = BeatLeaderContract.Method(processor, "InvokeStateEvent", false, typeof(void));
+        var publish = BeatLeaderContract.Method(table, "OnScoresRequestStateChanged", false, typeof(void), request, state, typeof(string));
+        _requestMessage = BeatLeaderContract.Field(processor, "_requestMessage", false, typeof(HttpRequestMessage));
+        _processorResult = BeatLeaderContract.Property(processor, "Result", false, content);
+        _requestState = BeatLeaderContract.Property(processor, "RequestState", false, state);
+        _publishedResult = BeatLeaderContract.Property(request, "Result", false, content);
+        _currentPage = BeatLeaderContract.Field(content, "CurrentPage", false, typeof(int));
+        _mainRows = BeatLeaderContract.Field(content, "MainRowContents", false, typeof(IReadOnlyList<>).MakeGenericType(row));
+        _originalPlayer = BeatLeaderContract.Field(score, "originalPlayer", false, player);
+        _scoreId = BeatLeaderContract.Field(score, "id", false, typeof(int));
+        _rank = BeatLeaderContract.Field(score, "rank", false, typeof(int));
+        _playerId = BeatLeaderContract.Field(player, "id", false, typeof(string));
+        _isHidden = BeatLeaderContract.Method(hidden, "IsHidden", true, typeof(bool), player);
         var originalCount = _targets.Count;
         try
         {
@@ -78,14 +76,13 @@ internal sealed partial class BeatLeaderObserver
             _harmony.Patch(finish, prefix: new HarmonyMethod(typeof(BeatLeaderObserver), nameof(BeforeStateEvent)));
             Patch(publish, nameof(AfterPublication));
             _published = published;
-            return true;
         }
         catch (Exception)
         {
             foreach (var target in _targets.Skip(originalCount))
                 _harmony.Unpatch(target, HarmonyPatchType.All, Owner);
             _targets.RemoveRange(originalCount, _targets.Count - originalCount);
-            return false;
+            throw;
         }
     }
 
