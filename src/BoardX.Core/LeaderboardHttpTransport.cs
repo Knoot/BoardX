@@ -62,7 +62,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.15.0");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.15.1");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
                 if (mode == BoardRunMode.Normal) Interlocked.Increment(ref _normalRequests);

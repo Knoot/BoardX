@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -13,13 +14,14 @@ using Object = UnityEngine.Object;
 
 namespace BoardX.UI;
 
-internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons) : IDisposable
+internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
+    Action<string>? debug) : IDisposable
 {
     private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
     private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
         "Bad cuts", "Misses", "Walls", "Bombs", "Modifiers" };
-    private static readonly int[] ActionX = { 0, 445, 886, 1328, 1774 };
     private readonly List<HoverHint> _hints = new();
+    private readonly List<(string Role, TMP_Text Text)> _labels = new();
     private readonly (TMP_Text Label, TMP_Text Value)[] _metrics = new (TMP_Text, TMP_Text)[Metrics.Length];
 
     [UIComponent("score-details")] private ModalView _modal = null!;
@@ -37,6 +39,8 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
     private IconButton[] _socials = null!;
     private IconButton _ssReplay = null!;
     private ScoreOverview? _current;
+    private Coroutine? _renderingSnapshot;
+    private bool _snapshotCaptured;
 
     internal bool IsShown => _modal != null && _modal.isShown;
 
@@ -52,6 +56,24 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+        if (!_snapshotCaptured && debug != null && owner.isActiveAndEnabled)
+        {
+            try { _renderingSnapshot = owner.StartCoroutine(CaptureRendering()); }
+            catch (Exception) { /* Diagnostics must not interrupt the modal. */ }
+        }
+    }
+
+    private IEnumerator CaptureRendering()
+    {
+        yield return new WaitForEndOfFrame();
+        _renderingSnapshot = null;
+        if (!IsShown || _current == null || debug == null) yield break;
+        _snapshotCaptured = true;
+        try
+        {
+            foreach (var (role, text) in _labels) BoardTable.DescribeText("Score Details " + role, text, debug);
+        }
+        catch (Exception) { /* Diagnostics must not interrupt the modal. */ }
     }
 
     private void Create(GameObject parent)
@@ -69,18 +91,18 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         BoardTable.Place(header.rectTransform, 2, 2, 74, 17);
         var avatarBackground = graphics.Panel(root, null, BoardStyle.Alternate);
         BoardTable.Place(avatarBackground.rectTransform, 4, 4, 11, 12);
-        _avatar = Label(root, "", 4, 4, 11, 12, 5);
+        _avatar = Label(root, "avatar placeholder", "", 4, 4, 11, 12, 5);
         _avatar.alignment = TextAlignmentOptions.Center;
         _avatar.color = BoardStyle.Accent;
         _flag = graphics.Panel(root, null, Color.white, input: true);
         _flagHint = Hint(_flag.gameObject, "");
-        _name = Label(root, "", 17, 4, 39, 5, 4);
-        _rank = Label(root, "", 17, 10, 14, 4, 3);
-        _prestige = Label(root, "◇", 32, 10, 6, 4, 3);
+        _name = Label(root, "nickname", "", 17, 4, 39, 5, 4);
+        _rank = Label(root, "global rank", "", 17, 10, 14, 4, 3);
+        _prestige = Label(root, "prestige placeholder", "◇", 32, 10, 6, 4, 3);
         _prestige.color = BoardStyle.Secondary;
         Hint(_prestige.gameObject, "Prestige icon unavailable");
         _prestige.raycastTarget = true;
-        _total = Label(root, "", 38, 10, 19, 4, 3);
+        _total = Label(root, "total PP", "", 38, 10, 19, 4, 3);
         _total.color = BoardStyle.Accent;
 
         _follow = Button(root, "Follow / unfollow", ActionIcon(0), 57, 3, 5, Color.white);
@@ -102,9 +124,9 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         {
             var x = i < 6 ? 4 : 41;
             var y = 21 + i % 6 * 4.5f;
-            var label = Label(root, Metrics[i], x, y, 13, 4, 2.6f);
+            var label = Label(root, Metrics[i] + " label", Metrics[i], x, y, 13, 4, 2.6f);
             label.color = BoardStyle.Secondary;
-            var value = Label(root, "", x + 13, y, 22, 4, 2.9f);
+            var value = Label(root, Metrics[i] + " value", "", x + 13, y, 22, 4, 2.9f);
             _metrics[i] = (label, value);
         }
         _metrics[2].Value.raycastTarget = true;
@@ -119,7 +141,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         var close = Button(root, "Close", null, 66, 51, 8, Color.white);
         close.SetAvailable(true);
         close.Button.onClick.AddListener(Hide);
-        var closeText = Label((RectTransform)close.Button.transform, "Close", 0, 0, 8, 8, 2.6f);
+        var closeText = Label((RectTransform)close.Button.transform, "close button", "Close", 0, 0, 8, 8, 2.6f);
         closeText.alignment = TextAlignmentOptions.Center;
     }
 
@@ -127,8 +149,8 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
     {
         var bl = score.Provider == RatingProvider.BeatLeader;
         var profile = score.Profile;
-        _name.text = score.Name ?? ScoreOverview.Missing;
-        _avatar.text = string.IsNullOrWhiteSpace(score.Name) ? ScoreOverview.Missing : StringInfo.GetNextTextElement(score.Name!);
+        SetText(_name, score.Name ?? ScoreOverview.Missing);
+        SetText(_avatar, string.IsNullOrWhiteSpace(score.Name) ? ScoreOverview.Missing : StringInfo.GetNextTextElement(score.Name!));
         _flag.sprite = flag?.Sprite;
         _flag.gameObject.SetActive(flag != null);
         _flagHint.text = flag?.Name ?? "";
@@ -137,8 +159,8 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
             var (w, h) = CountryFlagCatalog.Fit(flag.Width, flag.Height, 5, 3);
             BoardTable.Place(_flag.rectTransform, 17 + (5 - w) / 2, 14 + (3 - h) / 2, w, h);
         }
-        _rank.text = profile?.GlobalRank is { } rank ? "#" + Count(rank) : ScoreOverview.Missing;
-        _total.text = profile?.TotalPp is { } total ? total.ToString("N2", CultureInfo.InvariantCulture) + " PP" : ScoreOverview.Missing;
+        SetText(_rank, profile?.GlobalRank is { } rank ? "#" + Count(rank) : ScoreOverview.Missing);
+        SetText(_total, profile?.TotalPp is { } total ? total.ToString("N2", CultureInfo.InvariantCulture) + " PP" : ScoreOverview.Missing);
         _rank.gameObject.SetActive(bl || profile?.GlobalRank.HasValue == true);
         _total.gameObject.SetActive(bl || profile?.TotalPp.HasValue == true);
         _prestige.gameObject.SetActive(bl);
@@ -153,13 +175,13 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         }
 
         var time = ScoreDisplay.ResultTime(score.Provider, score.Timeset);
-        _metrics[0].Value.text = time?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ScoreOverview.Missing;
-        _metrics[1].Value.text = score.Headset;
-        _metrics[2].Value.text = score.Controllers;
+        SetText(_metrics[0].Value, time?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ScoreOverview.Missing);
+        SetText(_metrics[1].Value, score.Headset);
+        SetText(_metrics[2].Value, score.Controllers);
         _controllerHint.text = !bl && score.Controllers.Contains(" / ", StringComparison.Ordinal)
             ? "Left controller / Right controller\n" + score.Controllers : score.Controllers;
-        _metrics[3].Value.text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
-        _metrics[4].Value.text = (100 * score.Accuracy).ToString("F2", CultureInfo.InvariantCulture) + "%";
+        SetText(_metrics[3].Value, score.Score.ToString("N0", CultureInfo.InvariantCulture));
+        SetText(_metrics[4].Value, (100 * score.Accuracy).ToString("F2", CultureInfo.InvariantCulture) + "%");
         SetMetric(6, Count(score.Details.Pauses), bl);
         SetMetric(7, Count(score.Details.BadCuts), true);
         SetMetric(8, Count(score.Details.MissedNotes), true);
@@ -174,18 +196,23 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         var (label, value) = _metrics[index];
         label.gameObject.SetActive(visible);
         value.gameObject.SetActive(visible);
-        value.text = text;
+        SetText(value, text);
     }
 
     internal void UpdatePoints(bool scoreSaberRanked)
     {
         if (_current != null)
-            _metrics[5].Value.text = _current.ApplicablePoints(scoreSaberRanked)?.ToString("N2", CultureInfo.InvariantCulture)
-                ?? ScoreOverview.Missing;
+            SetText(_metrics[5].Value, _current.ApplicablePoints(scoreSaberRanked)?.ToString("N2", CultureInfo.InvariantCulture)
+                ?? ScoreOverview.Missing);
     }
 
     internal void Hide()
     {
+        if (_renderingSnapshot != null)
+        {
+            if (owner != null) owner.StopCoroutine(_renderingSnapshot);
+            _renderingSnapshot = null;
+        }
         if (IsShown)
         {
             foreach (var hint in _hints)
@@ -205,6 +232,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         }
         _modal = null!;
         _hints.Clear();
+        _labels.Clear();
     }
 
     private static void Open(Uri? uri) { if (uri != null) Application.OpenURL(uri.AbsoluteUri); }
@@ -216,12 +244,28 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
 
     private static string Count(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? ScoreOverview.Missing;
 
-    private static TMP_Text Label(RectTransform root, string text, float x, float y, float w, float h, float size)
+    private TMP_Text Label(RectTransform root, string role, string text, float x, float y, float w, float h, float size)
     {
-        var label = BoardTable.CreateText(root, text);
+        var bounds = new GameObject("Score Details text bounds", typeof(RectTransform), typeof(RectMask2D))
+            { layer = root.gameObject.layer };
+        var rect = (RectTransform)bounds.transform;
+        rect.SetParent(root, false);
+        BoardTable.Place(rect, x, y, w, h);
+        var label = BoardTable.CreateText(rect, "");
         label.fontSize = size;
-        BoardTable.Place(label.rectTransform, x, y, w, h);
+        BoardTable.Place(label.rectTransform, 0, 0, w, h);
+        SetText(label, text);
+        _labels.Add((role, label));
         return label;
+    }
+
+    private static void SetText(TMP_Text label, string value)
+    {
+        if (label.text == value) return;
+        label.text = value;
+        label.margin = Vector4.zero;
+        var height = label.GetPreferredValues(value, float.PositiveInfinity, float.PositiveInfinity).y;
+        BoardTable.ApplyTextLineHeight(label, height, label.rectTransform.rect.height);
     }
 
     private HoverHint Hint(GameObject target, string label)
@@ -232,14 +276,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         return hint;
     }
 
-    private Sprite ActionIcon(int index)
-    {
-        var column = index % 4;
-        var top = index < 4 ? 0 : 437;
-        var bottom = index < 4 ? 437 : 887;
-        return icons.Tile("ScoreDetailsActions", index,
-            new Rect(ActionX[column] + 12, top + 12, ActionX[column + 1] - ActionX[column] - 24, bottom - top - 24));
-    }
+    private Sprite ActionIcon(int index) => icons.Tile("ScoreDetailsActions", index, new Rect(index * 64, 0, 64, 64));
 
     private Sprite TabIcon(int index) => icons.Tile("ScoreDetailsTabs", index, new Rect(index * 64, 0, 64, 64));
 

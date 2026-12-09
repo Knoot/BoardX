@@ -108,6 +108,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table.OverviewParent = gameObject;
             _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
+            _table.OverviewDebug = message => _logger?.Debug(message);
             _parsed = true;
         }
         UpdateBounds();

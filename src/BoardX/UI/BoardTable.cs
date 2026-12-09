@@ -50,6 +50,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     internal GameObject OverviewParent = null!;
     internal Func<LeaderboardPage, bool>? CanOpenOverview;
     internal Action<string>? OverviewError;
+    internal Action<string>? OverviewDebug;
 
     internal void Initialize(RectTransform root)
     {
@@ -207,6 +208,11 @@ internal sealed partial class BoardTable : MonoBehaviour
         Place(text.rectTransform, x + BoardStyle.Gap, y, Mathf.Max(0, width - 2 * BoardStyle.Gap), height);
         text.enableAutoSizing = false;
         text.fontSize = font;
+        ApplyTextLineHeight(text, lineHeight, height);
+    }
+
+    internal static void ApplyTextLineHeight(TMP_Text text, float lineHeight, float height)
+    {
         // Taller text layout margins leave the physical row and its hit area unchanged.
         var extra = Mathf.Max(0, lineHeight + .1f - height) / 2;
         text.margin = new Vector4(0, -extra, 0, -extra);
@@ -468,7 +474,8 @@ internal sealed partial class BoardTable : MonoBehaviour
             HideHint();
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
-            (_overview ??= new ScoreOverviewModal(_graphics, _icons)).Show(OverviewParent, score, flag, _scoreSaberAwardsPoints);
+            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug))
+                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints);
             _overviewRow = index;
         }
         catch (Exception error)

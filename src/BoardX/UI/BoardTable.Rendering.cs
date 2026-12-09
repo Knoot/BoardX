@@ -142,7 +142,7 @@ internal sealed partial class BoardTable
             $"rect={rect.rect} scale={rect.localScale}/{rect.lossyScale} active={rect.gameObject.activeInHierarchy}");
     }
 
-    private static void DescribeText(string role, TMP_Text? text, Action<string> log)
+    internal static void DescribeText(string role, TMP_Text? text, Action<string> log)
     {
         if (text == null || !text.isActiveAndEnabled) return;
         var rect = text.rectTransform;
