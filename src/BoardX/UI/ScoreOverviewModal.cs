@@ -22,6 +22,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         "Bad cuts", "Misses", "Walls", "Bombs", "Modifiers" };
     private readonly List<HoverHint> _hints = new();
     private readonly List<(string Role, TMP_Text Text)> _labels = new();
+    private readonly HashSet<TMP_Text> _pendingTypography = new();
     private readonly (TMP_Text Label, TMP_Text Value)[] _metrics = new (TMP_Text, TMP_Text)[Metrics.Length];
 
     [UIComponent("score-details")] private ModalView _modal = null!;
@@ -56,6 +57,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+        ApplyPendingTypography();
         if (!_snapshotCaptured && debug != null && owner.isActiveAndEnabled)
         {
             try { _renderingSnapshot = owner.StartCoroutine(CaptureRendering()); }
@@ -202,8 +204,11 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
     internal void UpdatePoints(bool scoreSaberRanked)
     {
         if (_current != null)
+        {
             SetText(_metrics[5].Value, _current.ApplicablePoints(scoreSaberRanked)?.ToString("N2", CultureInfo.InvariantCulture)
                 ?? ScoreOverview.Missing);
+            if (IsShown) ApplyPendingTypography();
+        }
     }
 
     internal void Hide()
@@ -233,6 +238,7 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         _modal = null!;
         _hints.Clear();
         _labels.Clear();
+        _pendingTypography.Clear();
     }
 
     private static void Open(Uri? uri) { if (uri != null) Application.OpenURL(uri.AbsoluteUri); }
@@ -259,13 +265,24 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         return label;
     }
 
-    private static void SetText(TMP_Text label, string value)
+    private void SetText(TMP_Text label, string value)
     {
         if (label.text == value) return;
         label.text = value;
+        _pendingTypography.Add(label);
+    }
+
+    // ModalView.Show activates the hierarchy synchronously, including TMP's Awake and OnEnable.
+    private void ApplyPendingTypography() => _pendingTypography.RemoveWhere(ApplyTypography);
+
+    private static bool ApplyTypography(TMP_Text label)
+    {
+        if (!label.isActiveAndEnabled) return false;
         label.margin = Vector4.zero;
-        var height = label.GetPreferredValues(value, float.PositiveInfinity, float.PositiveInfinity).y;
+        var height = label.GetPreferredValues(label.text, float.PositiveInfinity, float.PositiveInfinity).y;
         BoardTable.ApplyTextLineHeight(label, height, label.rectTransform.rect.height);
+        label.ForceMeshUpdate();
+        return true;
     }
 
     private HoverHint Hint(GameObject target, string label)
