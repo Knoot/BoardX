@@ -46,10 +46,23 @@ internal sealed partial class BoardTable
         _backgroundSurface = _graphics.Panel(root, _rounded, BoardStyle.Background);
         _headerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         _columnsSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
-        _ownSurface = _graphics.Panel(root, _rounded, BoardStyle.You);
         _footerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        for (var i = 0; i < _rowParents.Length; i++)
+        {
+            var parent = new GameObject("BoardX score row", typeof(RectTransform)) { layer = root.gameObject.layer };
+            var rect = (RectTransform)parent.transform;
+            rect.SetParent(root, false);
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = rect.offsetMax = Vector2.zero;
+            _rowParents[i] = rect;
+            var click = parent.AddComponent<ScoreRowClick>();
+            click.Table = this;
+            click.Row = i == BoardStyle.RowCount ? -1 : i;
+        }
+        _ownSurface = _graphics.Panel(_rowParents[BoardStyle.RowCount], _rounded, BoardStyle.You);
         for (var i = 0; i < _rowSurfaces.Length; i++)
-            _rowSurfaces[i] = _graphics.Panel(root, null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
+            _rowSurfaces[i] = _graphics.Panel(_rowParents[i], null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
         for (var i = 0; i < _ratingSurfaces.Length; i++)
             _ratingSurfaces[i] = _graphics.Panel(root, _rounded, BoardStyle.Surface);
 
@@ -196,6 +209,7 @@ internal sealed partial class BoardTable
 
     private void OnDestroy()
     {
+        _overview?.Dispose();
         _flags?.Dispose();
         _icons.Dispose();
     }

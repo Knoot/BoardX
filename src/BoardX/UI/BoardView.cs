@@ -53,7 +53,11 @@ public sealed class BoardView : BSMLResourceViewController
 
     internal void SetQuery(LeaderboardQuery? query, RatingProvider provider, bool load = true)
     {
-        if (!Equals(_query, query)) CancelReplayCheck();
+        if (!Equals(_query, query) || _provider != provider)
+        {
+            _table?.CloseOverview();
+            CancelReplayCheck();
+        }
         _query = query; _provider = provider;
         if (_visible && load) StartLoad(false);
     }
@@ -101,10 +105,9 @@ public sealed class BoardView : BSMLResourceViewController
             _table.SetPointsColumns(_pointsColumns);
             _table.SetScoreVisible(_scoreVisible);
             _table.SetDetailsColumns(_detailsColumns);
-            if (ReplayVerifier != null || ScoreSaberReplay != null) _table.VerifyReplay = (page, row) => _ = VerifyReplayAsync(page, row);
-            _table.CanStartReplay = ReplayFlow != null;
-            _table.HasBeatLeaderReplay = ReplayVerifier != null;
-            _table.HasScoreSaberReplay = ScoreSaberReplay != null;
+            _table.OverviewParent = gameObject;
+            _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
+            _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
             _parsed = true;
         }
         UpdateBounds();
@@ -291,11 +294,20 @@ public sealed class BoardView : BSMLResourceViewController
         }
         ReleaseNativeHeaderMask();
         CloseSettings?.Invoke();
+        _table?.CloseOverview();
         CancelReplayCheck();
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
     }
-    internal void Reload() { if (_visible) { CancelReplayCheck(); StartLoad(true); } }
+    internal void Reload()
+    {
+        if (!_visible) return;
+        _table?.CloseOverview();
+        CancelReplayCheck();
+        StartLoad(true);
+    }
+
+    internal void CloseScoreOverview() => _table?.CloseOverview();
 
     internal void CancelReplayCheck()
     {

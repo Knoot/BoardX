@@ -113,8 +113,10 @@ public readonly struct ScorePlayDetails
     public int? WallsHit { get; }
     public int? Pauses { get; }
     public bool? FullCombo { get; }
+    public ScoreDevice? Device { get; }
 
-    internal ScorePlayDetails(int? badCuts, int? missedNotes, int? bombCuts, int? wallsHit, int? pauses, bool? fullCombo)
+    internal ScorePlayDetails(int? badCuts, int? missedNotes, int? bombCuts, int? wallsHit, int? pauses, bool? fullCombo,
+        ScoreDevice? device = null)
     {
         BadCuts = badCuts;
         MissedNotes = missedNotes;
@@ -122,11 +124,28 @@ public readonly struct ScorePlayDetails
         WallsHit = wallsHit;
         Pauses = pauses;
         FullCombo = fullCombo;
+        Device = device;
     }
 }
 
 public sealed record ScoreClan(string? Id, string Tag, string? Name, uint? Color);
-public sealed record ScoreProfile(string? Country, IReadOnlyList<ScoreClan> Clans);
+public sealed record ScoreProfile(string? Country, IReadOnlyList<ScoreClan> Clans)
+{
+    public string? Name { get; init; }
+    public string? AvatarUrl { get; init; }
+    public int? GlobalRank { get; init; }
+    public int? CountryRank { get; init; }
+    public double? TotalPp { get; init; }
+    public int? Prestige { get; init; }
+    public int? Level { get; init; }
+    public int? Experience { get; init; }
+    public string? Realm { get; init; }
+    public ScoreSocialLinks? Socials { get; init; }
+}
+
+public sealed record ScoreSocialLinks(Uri? Twitter, Uri? Twitch, Uri? YouTube);
+public sealed record ScoreDevice(string? Headset, int? HeadsetId, string? Controller, int? ControllerId,
+    string? LeftController, string? RightController);
 
 public readonly record struct PlayMatchFields(long? BaseScore, DateTimeOffset? PublishedAt, int? MaxCombo);
 

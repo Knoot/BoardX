@@ -86,10 +86,31 @@ internal static class BoardStyle
 internal sealed class BoardIcons : IDisposable
 {
     private readonly Dictionary<string, Sprite> _sprites = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Texture2D> _textures = new(StringComparer.Ordinal);
 
     internal Sprite Get(string name)
     {
         if (_sprites.TryGetValue(name, out var saved)) return saved;
+        var texture = Texture(name);
+        var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * .5f);
+        _sprites.Add(name, sprite);
+        return sprite;
+    }
+
+    internal Sprite Tile(string sheet, int index, Rect topLeft)
+    {
+        var key = sheet + ":" + index;
+        if (_sprites.TryGetValue(key, out var saved)) return saved;
+        var texture = Texture(sheet);
+        var rect = new Rect(topLeft.x, texture.height - topLeft.yMax, topLeft.width, topLeft.height);
+        var sprite = Sprite.Create(texture, rect, Vector2.one * .5f, 100, 0, SpriteMeshType.FullRect);
+        _sprites.Add(key, sprite);
+        return sprite;
+    }
+
+    private Texture2D Texture(string name)
+    {
+        if (_textures.TryGetValue(name, out var cached)) return cached;
         using var resource = typeof(BoardIcons).Assembly.GetManifestResourceStream("BoardX.UI.Icons." + name + ".png")
             ?? throw new InvalidOperationException("Missing BoardX icon " + name);
         using var bytes = new MemoryStream();
@@ -101,18 +122,15 @@ internal sealed class BoardIcons : IDisposable
             UnityEngine.Object.Destroy(texture);
             throw new InvalidOperationException("Invalid BoardX icon " + name);
         }
-        var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * .5f);
-        _sprites.Add(name, sprite);
-        return sprite;
+        _textures.Add(name, texture);
+        return texture;
     }
 
     public void Dispose()
     {
-        foreach (var sprite in _sprites.Values)
-        {
-            UnityEngine.Object.Destroy(sprite.texture);
-            UnityEngine.Object.Destroy(sprite);
-        }
+        foreach (var sprite in _sprites.Values) UnityEngine.Object.Destroy(sprite);
+        foreach (var texture in _textures.Values) UnityEngine.Object.Destroy(texture);
         _sprites.Clear();
+        _textures.Clear();
     }
 }

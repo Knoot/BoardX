@@ -44,10 +44,12 @@ internal sealed partial class BoardTable : MonoBehaviour
     private float _playerLineHeight;
     internal bool HasScores => _page?.Rows.Count > 0;
     private string? _replayStatus;
-    internal Action<LeaderboardPage, ScoreRow>? VerifyReplay { get; set; }
-    internal bool CanStartReplay { get; set; }
-    internal bool HasBeatLeaderReplay { get; set; }
-    internal bool HasScoreSaberReplay { get; set; }
+    private readonly RectTransform[] _rowParents = new RectTransform[BoardStyle.RowCount + 1];
+    private ScoreOverviewModal? _overview;
+    private int _overviewRow;
+    internal GameObject OverviewParent = null!;
+    internal Func<LeaderboardPage, bool>? CanOpenOverview;
+    internal Action<string>? OverviewError;
 
     internal void Initialize(RectTransform root)
     {
@@ -65,23 +67,17 @@ internal sealed partial class BoardTable : MonoBehaviour
             _headers[column].color = BoardStyle.Secondary;
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
-                var cell = _cells[row, column] = CreateText(root, "");
+                var cell = _cells[row, column] = CreateText(_rowParents[row], "");
                 if (Columns[column].HasHint || column == PlayerColumn)
                 {
                     cell.raycastTarget = true;
                     _cellHints[row, column] = CreateHint(cell);
-                    if (column == PlayerColumn)
-                    {
-                        var click = cell.gameObject.AddComponent<ReplayCheckClick>();
-                        click.Table = this;
-                        click.Row = row;
-                    }
                 }
             }
         }
         for (var column = 0; column < Columns.Length; ++column)
         {
-            var cell = _ownCells[column] = CreateText(root, "");
+            var cell = _ownCells[column] = CreateText(_rowParents[BoardStyle.RowCount], "");
             cell.color = BoardStyle.Text;
             if (Columns[column].HasHint)
             {
@@ -238,6 +234,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var i = 0; i < _page.Rows.Count; ++i)
             PaintPrimaryPoints(_cells[i, _primaryPointsColumn], _page.Rows[i].Pp);
         UpdateOwnRow();
+        _overview?.UpdatePoints(_scoreSaberAwardsPoints);
         UpdateHints();
     }
 
@@ -274,6 +271,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             HideHint();
             return;
         }
+        CloseOverview();
         _provider = provider;
         _state = state; _page = state.Page; _secondary = null; _personal = null;
         HideHint();
@@ -281,11 +279,13 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var i = 0; i < BoardStyle.RowCount; ++i)
         {
             var row = _page != null && i < _page.Rows.Count ? _page.Rows[i] : null;
+            _rowSurfaces[i].raycastTarget = row != null;
             var values = row == null ? default : new RowData(row.Rank, SafeName(row.Name), row.ModifiedScore,
                 row.Accuracy, row.Timeset, row.PlayDetails, _provider, now);
             for (var column = 0; column < Columns.Length; ++column)
             {
                 var cell = _cells[i, column];
+                if (_cellHints[i, column] != null) cell.raycastTarget = row != null;
                 Paint(cell, row == null || Columns[column].Rating.HasValue ? new CellValue("") : Columns[column].Format(values));
             }
             if (row != null) PaintPrimaryPoints(_cells[i, _primaryPointsColumn], row.Pp);
@@ -337,6 +337,8 @@ internal sealed partial class BoardTable : MonoBehaviour
     internal void RenderPersonal(PersonalScoreSnapshot snapshot)
     {
         if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(_personal, snapshot)) return;
+        if (_overviewRow == -1 && (snapshot.Status != PersonalStatus.Available || !ReferenceEquals(snapshot.Score, _personal?.Score)))
+            CloseOverview();
         _personal = snapshot;
         UpdateOwnRow();
         UpdateHints();
@@ -345,6 +347,10 @@ internal sealed partial class BoardTable : MonoBehaviour
     private void UpdateOwnRow()
     {
         _ownPageRow = -1;
+        var interactive = _page != null && _personal is { Status: PersonalStatus.Available, Score: not null };
+        _ownSurface.raycastTarget = interactive;
+        for (var column = 0; column < Columns.Length; ++column)
+            if (_ownHints[column] != null) _ownCells[column].raycastTarget = interactive;
         foreach (var cell in _ownCells) Paint(cell, new CellValue(""));
         if (_page == null) { LayoutPlayer(BoardStyle.RowCount, null, ""); _ownStatus.text = ""; return; }
         if (_personal?.Status != PersonalStatus.Available || _personal.Score == null)
@@ -446,33 +452,34 @@ internal sealed partial class BoardTable : MonoBehaviour
             return cell == null ? "" : SecondaryHint(cell);
         }
         if (_page == null || row >= _page.Rows.Count) return "";
-        if (column == PlayerColumn)
-        {
-            var score = _page.Rows[row];
-            if (_page.Query.Provider == RatingProvider.BeatLeader && HasBeatLeaderReplay && score.BeatLeaderReplayUri != null
-                && (CanStartReplay || !HasScoreSaberReplay))
-                return CanStartReplay ? "Click to watch BL replay" : "Click to verify BL replay";
-            return CanCheckReplay(_page, score)
-                ? (_page.Query.Provider == RatingProvider.BeatLeader
-                    ? "Click to try this player's SS replay" : "Click to watch SS replay")
-                : "";
-        }
+        if (column == PlayerColumn) return "Click for score details";
         if (column == _primaryPointsColumn)
             return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
         if (_secondary == null) return "";
         return SecondaryHint(column == _otherPointsColumn ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber);
     }
 
-    internal void CheckReplayAt(int index)
+    internal void OpenOverview(int index)
     {
-        if (_page == null || index >= _page.Rows.Count) return;
-        var row = _page.Rows[index];
-        if (CanCheckReplay(_page, row)) VerifyReplay?.Invoke(_page, row);
+        if (_page == null || OverviewParent == null || CanOpenOverview?.Invoke(_page) != true || _overview?.IsShown == true
+            || ScoreOverview.Select(_page, _personal, index) is not { } score) return;
+        try
+        {
+            HideHint();
+            var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
+            var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
+            (_overview ??= new ScoreOverviewModal(_graphics, _icons)).Show(OverviewParent, score, flag, _scoreSaberAwardsPoints);
+            _overviewRow = index;
+        }
+        catch (Exception error)
+        {
+            _overview?.Dispose();
+            _overview = null;
+            OverviewError?.Invoke(error.Message);
+        }
     }
 
-    private bool CanCheckReplay(LeaderboardPage page, ScoreRow row) =>
-        page.Query.Provider == RatingProvider.ScoreSaber ? HasScoreSaberReplay && row.HasScoreSaberReplay
-        : (HasBeatLeaderReplay && row.BeatLeaderReplayUri != null) || (HasScoreSaberReplay && page.Map.Mode == "Standard");
+    internal void CloseOverview() => _overview?.Hide();
 
     internal void SetReplayStatus(string? status)
     {
@@ -551,7 +558,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         text.enableAutoSizing = true;
     }
 
-    private static TMP_Text CreateText(RectTransform parent, string text)
+    internal static TMP_Text CreateText(RectTransform parent, string text)
     {
         var result = BeatSaberUI.CreateText(parent, text, Vector2.zero, Vector2.one);
         result.color = BoardStyle.Text;
@@ -559,19 +566,19 @@ internal sealed partial class BoardTable : MonoBehaviour
         result.alignment = TextAlignmentOptions.MidlineLeft; result.overflowMode = TextOverflowModes.Ellipsis;
         return result;
     }
-    private static void Place(RectTransform rect, float x, float y, float width, float height)
+    internal static void Place(RectTransform rect, float x, float y, float width, float height)
     {
         rect.anchorMin = rect.anchorMax = new Vector2(0, 1); rect.pivot = new Vector2(0, 1);
         rect.anchoredPosition = new Vector2(x, -y); rect.sizeDelta = new Vector2(width, height);
     }
 }
 
-internal sealed class ReplayCheckClick : MonoBehaviour, IPointerClickHandler
+internal sealed class ScoreRowClick : MonoBehaviour, IPointerClickHandler
 {
     internal BoardTable Table = null!;
     internal int Row;
     public void OnPointerClick(PointerEventData eventData)
     {
-        if (eventData.button == PointerEventData.InputButton.Left) Table.CheckReplayAt(Row);
+        if (eventData.button == PointerEventData.InputButton.Left) Table.OpenOverview(Row);
     }
 }

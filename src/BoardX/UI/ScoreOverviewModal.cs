@@ -1,0 +1,274 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using BeatSaberMarkupLanguage;
+using BeatSaberMarkupLanguage.Attributes;
+using BoardX.Core;
+using HMUI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using Object = UnityEngine.Object;
+
+namespace BoardX.UI;
+
+internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons) : IDisposable
+{
+    private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
+    private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
+        "Bad cuts", "Misses", "Walls", "Bombs", "Modifiers" };
+    private static readonly int[] ActionX = { 0, 445, 886, 1328, 1774 };
+    private readonly List<HoverHint> _hints = new();
+    private readonly (TMP_Text Label, TMP_Text Value)[] _metrics = new (TMP_Text, TMP_Text)[Metrics.Length];
+
+    [UIComponent("score-details")] private ModalView _modal = null!;
+    private TMP_Text _name = null!;
+    private TMP_Text _avatar = null!;
+    private TMP_Text _rank = null!;
+    private TMP_Text _prestige = null!;
+    private TMP_Text _total = null!;
+    private Image _flag = null!;
+    private HoverHint _flagHint = null!;
+    private HoverHint _controllerHint = null!;
+    private IconButton _follow = null!;
+    private IconButton _hide = null!;
+    private IconButton _profile = null!;
+    private IconButton[] _socials = null!;
+    private IconButton _ssReplay = null!;
+    private ScoreOverview? _current;
+
+    internal bool IsShown => _modal != null && _modal.isShown;
+
+    internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked)
+    {
+        if (IsShown) return;
+        if (_modal == null)
+        {
+            try { Create(parent); }
+            catch { Dispose(); throw; }
+        }
+        _current = score;
+        Assign(score, flag);
+        UpdatePoints(scoreSaberRanked);
+        (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+    }
+
+    private void Create(GameObject parent)
+    {
+        using var resource = typeof(ScoreOverviewModal).Assembly.GetManifestResourceStream("BoardX.UI.ScoreDetails.bsml")
+            ?? throw new InvalidOperationException("Score Details markup is missing.");
+        using var reader = new StreamReader(resource);
+        BSMLParser.Instance.Parse(reader.ReadToEnd(), parent, this);
+        _modal.blockerClickedEvent += Hide;
+        var root = (RectTransform)_modal.transform;
+
+        var background = graphics.Panel(root, null, BoardStyle.Background, input: true);
+        BoardTable.Place(background.rectTransform, 0, 0, 78, 62);
+        var header = graphics.Panel(root, null, BoardStyle.Surface);
+        BoardTable.Place(header.rectTransform, 2, 2, 74, 17);
+        var avatarBackground = graphics.Panel(root, null, BoardStyle.Alternate);
+        BoardTable.Place(avatarBackground.rectTransform, 4, 4, 11, 12);
+        _avatar = Label(root, "", 4, 4, 11, 12, 5);
+        _avatar.alignment = TextAlignmentOptions.Center;
+        _avatar.color = BoardStyle.Accent;
+        _flag = graphics.Panel(root, null, Color.white, input: true);
+        _flagHint = Hint(_flag.gameObject, "");
+        _name = Label(root, "", 17, 4, 39, 5, 4);
+        _rank = Label(root, "", 17, 10, 14, 4, 3);
+        _prestige = Label(root, "◇", 32, 10, 6, 4, 3);
+        _prestige.color = BoardStyle.Secondary;
+        Hint(_prestige.gameObject, "Prestige icon unavailable");
+        _prestige.raycastTarget = true;
+        _total = Label(root, "", 38, 10, 19, 4, 3);
+        _total.color = BoardStyle.Accent;
+
+        _follow = Button(root, "Follow / unfollow", ActionIcon(0), 57, 3, 5, Color.white);
+        _hide = Button(root, "Hide player", ActionIcon(2), 63, 3, 5, Color.white);
+        _profile = Button(root, "Open profile", ActionIcon(3), 69, 3, 5, Color.white);
+        _profile.Button.onClick.AddListener(() => Open(_current?.ProfileLink()));
+        var brands = new[] { new Color32(29, 161, 242, 255), new Color32(145, 70, 255, 255), new Color32(255, 0, 0, 255) };
+        _socials = new IconButton[3];
+        var services = new[] { "Twitter", "Twitch", "YouTube" };
+        for (var i = 0; i < services.Length; i++)
+        {
+            var index = i;
+            _socials[i] = Button(root, services[i], ActionIcon(i + 4), 57 + 6 * i, 10, 5, brands[i]);
+            _socials[i].Button.onClick.AddListener(() => Open(Social(_current?.Profile?.Socials, index)));
+        }
+        _ssReplay = Button(root, "Replay unavailable", TabIcon(5), 63, 3, 5, Color.white);
+
+        for (var i = 0; i < Metrics.Length; i++)
+        {
+            var x = i < 6 ? 4 : 41;
+            var y = 21 + i % 6 * 4.5f;
+            var label = Label(root, Metrics[i], x, y, 13, 4, 2.6f);
+            label.color = BoardStyle.Secondary;
+            var value = Label(root, "", x + 13, y, 22, 4, 2.9f);
+            _metrics[i] = (label, value);
+        }
+        _metrics[2].Value.raycastTarget = true;
+        _controllerHint = Hint(_metrics[2].Value.gameObject, "");
+
+        for (var i = 0; i < Tabs.Length; i++)
+        {
+            var tab = Button(root, Tabs[i], TabIcon(i), 5 + i * 10, 51, 8, Color.white);
+            tab.SetAvailable(i == 0);
+            if (i == 0) tab.Button.targetGraphic.color = BoardStyle.You;
+        }
+        var close = Button(root, "Close", null, 66, 51, 8, Color.white);
+        close.SetAvailable(true);
+        close.Button.onClick.AddListener(Hide);
+        var closeText = Label((RectTransform)close.Button.transform, "Close", 0, 0, 8, 8, 2.6f);
+        closeText.alignment = TextAlignmentOptions.Center;
+    }
+
+    private void Assign(ScoreOverview score, CountryFlags.Flag? flag)
+    {
+        var bl = score.Provider == RatingProvider.BeatLeader;
+        var profile = score.Profile;
+        _name.text = score.Name ?? ScoreOverview.Missing;
+        _avatar.text = string.IsNullOrWhiteSpace(score.Name) ? ScoreOverview.Missing : StringInfo.GetNextTextElement(score.Name!);
+        _flag.sprite = flag?.Sprite;
+        _flag.gameObject.SetActive(flag != null);
+        _flagHint.text = flag?.Name ?? "";
+        if (flag != null)
+        {
+            var (w, h) = CountryFlagCatalog.Fit(flag.Width, flag.Height, 5, 3);
+            BoardTable.Place(_flag.rectTransform, 17 + (5 - w) / 2, 14 + (3 - h) / 2, w, h);
+        }
+        _rank.text = profile?.GlobalRank is { } rank ? "#" + Count(rank) : ScoreOverview.Missing;
+        _total.text = profile?.TotalPp is { } total ? total.ToString("N2", CultureInfo.InvariantCulture) + " PP" : ScoreOverview.Missing;
+        _rank.gameObject.SetActive(bl || profile?.GlobalRank.HasValue == true);
+        _total.gameObject.SetActive(bl || profile?.TotalPp.HasValue == true);
+        _prestige.gameObject.SetActive(bl);
+        _follow.Button.gameObject.SetActive(bl);
+        _hide.Button.gameObject.SetActive(bl);
+        _ssReplay.Button.gameObject.SetActive(!bl);
+        _profile.SetAvailable(score.ProfileLink() != null);
+        for (var i = 0; i < _socials.Length; i++)
+        {
+            _socials[i].Button.gameObject.SetActive(bl);
+            _socials[i].SetAvailable(bl && Social(profile?.Socials, i) != null);
+        }
+
+        var time = ScoreDisplay.ResultTime(score.Provider, score.Timeset);
+        _metrics[0].Value.text = time?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ScoreOverview.Missing;
+        _metrics[1].Value.text = score.Headset;
+        _metrics[2].Value.text = score.Controllers;
+        _controllerHint.text = !bl && score.Controllers.Contains(" / ", StringComparison.Ordinal)
+            ? "Left controller / Right controller\n" + score.Controllers : score.Controllers;
+        _metrics[3].Value.text = score.Score.ToString("N0", CultureInfo.InvariantCulture);
+        _metrics[4].Value.text = (100 * score.Accuracy).ToString("F2", CultureInfo.InvariantCulture) + "%";
+        SetMetric(6, Count(score.Details.Pauses), bl);
+        SetMetric(7, Count(score.Details.BadCuts), true);
+        SetMetric(8, Count(score.Details.MissedNotes), true);
+        SetMetric(9, Count(score.Details.WallsHit), bl);
+        SetMetric(10, Count(score.Details.BombCuts), bl);
+        SetMetric(11, score.Modifiers == null ? ScoreOverview.Missing
+            : string.IsNullOrWhiteSpace(score.Modifiers) ? "None" : score.Modifiers, true);
+    }
+
+    private void SetMetric(int index, string text, bool visible)
+    {
+        var (label, value) = _metrics[index];
+        label.gameObject.SetActive(visible);
+        value.gameObject.SetActive(visible);
+        value.text = text;
+    }
+
+    internal void UpdatePoints(bool scoreSaberRanked)
+    {
+        if (_current != null)
+            _metrics[5].Value.text = _current.ApplicablePoints(scoreSaberRanked)?.ToString("N2", CultureInfo.InvariantCulture)
+                ?? ScoreOverview.Missing;
+    }
+
+    internal void Hide()
+    {
+        if (IsShown)
+        {
+            foreach (var hint in _hints)
+                if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
+            _modal.Hide(false, null);
+        }
+        _current = null;
+    }
+
+    public void Dispose()
+    {
+        Hide();
+        if (_modal != null)
+        {
+            _modal.blockerClickedEvent -= Hide;
+            Object.Destroy(_modal.gameObject);
+        }
+        _modal = null!;
+        _hints.Clear();
+    }
+
+    private static void Open(Uri? uri) { if (uri != null) Application.OpenURL(uri.AbsoluteUri); }
+
+    private static Uri? Social(ScoreSocialLinks? links, int index) => index switch
+    {
+        0 => links?.Twitter, 1 => links?.Twitch, _ => links?.YouTube
+    };
+
+    private static string Count(int? value) => value?.ToString(CultureInfo.InvariantCulture) ?? ScoreOverview.Missing;
+
+    private static TMP_Text Label(RectTransform root, string text, float x, float y, float w, float h, float size)
+    {
+        var label = BoardTable.CreateText(root, text);
+        label.fontSize = size;
+        BoardTable.Place(label.rectTransform, x, y, w, h);
+        return label;
+    }
+
+    private HoverHint Hint(GameObject target, string label)
+    {
+        var hint = BeatSaberUI.DiContainer.InstantiateComponent<HoverHint>(target);
+        hint.text = label;
+        _hints.Add(hint);
+        return hint;
+    }
+
+    private Sprite ActionIcon(int index)
+    {
+        var column = index % 4;
+        var top = index < 4 ? 0 : 437;
+        var bottom = index < 4 ? 437 : 887;
+        return icons.Tile("ScoreDetailsActions", index,
+            new Rect(ActionX[column] + 12, top + 12, ActionX[column + 1] - ActionX[column] - 24, bottom - top - 24));
+    }
+
+    private Sprite TabIcon(int index) => icons.Tile("ScoreDetailsTabs", index, new Rect(index * 64, 0, 64, 64));
+
+    private IconButton Button(RectTransform root, string name, Sprite? sprite, float x, float y, float size, Color color)
+    {
+        var surface = graphics.Panel(root, null, BoardStyle.Surface, input: true);
+        surface.gameObject.name = "BoardX " + name;
+        BoardTable.Place(surface.rectTransform, x, y, size, size);
+        var button = surface.gameObject.AddComponent<Button>();
+        button.targetGraphic = surface;
+        button.transition = Selectable.Transition.None;
+        var icon = graphics.Panel(surface.rectTransform, null, color);
+        icon.sprite = sprite;
+        icon.enabled = sprite != null;
+        icon.preserveAspect = true;
+        BoardTable.Place(icon.rectTransform, .6f, .6f, size - 1.2f, size - 1.2f);
+        Hint(surface.gameObject, name);
+        var control = new IconButton(button, icon, color);
+        control.SetAvailable(false);
+        return control;
+    }
+
+    private sealed class IconButton(Button button, Image image, Color color)
+    {
+        internal readonly Button Button = button;
+        internal void SetAvailable(bool enabled)
+        {
+            Button.interactable = enabled;
+            image.color = new Color(color.r, color.g, color.b, enabled ? 1 : .33f);
+        }
+    }
+}

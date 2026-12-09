@@ -95,7 +95,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var pp = token.Value<double?>("pp");
         ScoreJson.Validate(rank, score, accuracy, pp);
         return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
-            player.Value<string>("name") ?? "?", scopedRank ?? rank, score, accuracy, pp, ScoreJson.ReadString(token["createdAt"]),
+            ScoreJson.ReadString(player["name"]) ?? "?", scopedRank ?? rank, score, accuracy, pp, ScoreJson.ReadString(token["createdAt"]),
             ScoreJson.ModifierList(token["mods"]),
             hasScoreSaberReplay: token["hasReplay"]?.Type == JTokenType.Boolean && token.Value<bool>("hasReplay"),
             playDetails: ScoreJson.PlayDetails(token, RatingProvider.ScoreSaber), profile: ScoreJson.Profile(player, RatingProvider.ScoreSaber), matchFields: ScoreJson.MatchFields(token, RatingProvider.ScoreSaber));

@@ -44,7 +44,23 @@ internal static class ScoreJson
             beatLeader || accSaber ? Count(score[beatLeader ? "bombCuts" : "bombHits"]) : null,
             beatLeader || accSaber ? Count(score[beatLeader ? "wallsHit" : "wallHits"]) : null,
             beatLeader || accSaber ? Count(score["pauses"]) : null,
-            !accSaber && fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null);
+            !accSaber && fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null,
+            ReadDevice(score, provider));
+    }
+
+    private static ScoreDevice? ReadDevice(JToken score, RatingProvider provider)
+    {
+        if (provider == RatingProvider.AccSaberReloaded) return null;
+        var ss = score["device"] as JObject;
+        var beatLeader = provider == RatingProvider.BeatLeader;
+        var headset = Text(beatLeader ? score["headsetName"] : ss?["hmd"]);
+        var headsetId = Count(score[beatLeader ? "hmd" : "legacyHmdId"]);
+        var controller = beatLeader ? Text(score["controllerName"]) : null;
+        var controllerId = beatLeader ? Count(score["controller"]) : null;
+        var left = beatLeader ? null : Text(ss?["controllerLeft"]);
+        var right = beatLeader ? null : Text(ss?["controllerRight"]);
+        return headset != null || headsetId.HasValue || controller != null || controllerId.HasValue || left != null || right != null
+            ? new ScoreDevice(headset, headsetId, controller, controllerId, left, right) : null;
     }
 
     internal static PlayMatchFields MatchFields(JToken score, RatingProvider provider)
@@ -96,9 +112,53 @@ internal static class ScoreJson
                     ? parsed : null;
                 (clans ??= new()).Add(new ScoreClan(id, tag, ReadString(clan["name"]), rgb));
             }
-        return country == null && clans == null ? null : new ScoreProfile(country,
-            clans == null ? Array.Empty<ScoreClan>() : clans.AsReadOnly());
+        var name = Text(player["name"]);
+        var avatar = Text(player["avatar"]);
+        var beatLeader = provider == RatingProvider.BeatLeader;
+        var rank = beatLeader ? Count(player["rank"]) : null;
+        var countryRank = beatLeader ? Count(player["countryRank"]) : null;
+        var pp = beatLeader ? NonNegativeNumber(player["pp"]) : null;
+        var prestige = beatLeader ? Count(player["prestige"]) : null;
+        var level = beatLeader ? Count(player["level"]) : null;
+        var experience = beatLeader ? Count(player["experience"]) : null;
+        var socials = beatLeader ? ReadSocialLinks(player["socials"]) : null;
+        if (country == null && clans == null && name == null && avatar == null && rank == null && countryRank == null
+            && pp == null && prestige == null && level == null && experience == null && socials == null) return null;
+        return new ScoreProfile(country, clans == null ? Array.Empty<ScoreClan>() : clans.AsReadOnly())
+        {
+            Name = name, AvatarUrl = avatar, GlobalRank = rank, CountryRank = countryRank, TotalPp = pp,
+            Prestige = prestige, Level = level, Experience = experience, Socials = socials
+        };
     }
+
+    private static ScoreSocialLinks? ReadSocialLinks(JToken? value)
+    {
+        if (value is not JArray entries) return null;
+        Uri? twitter = null, twitch = null, youtube = null;
+        foreach (var entry in entries)
+        {
+            if (entry is not JObject social || social["hidden"]?.Type != JTokenType.Boolean || social.Value<bool>("hidden")
+                || !Uri.TryCreate(ReadString(social["link"]), UriKind.Absolute, out var link)
+                || link.Scheme != Uri.UriSchemeHttps || !link.IsDefaultPort || link.UserInfo.Length != 0) continue;
+            switch (ReadString(social["service"])?.ToUpperInvariant())
+            {
+                case "TWITTER" when link.Host is "twitter.com" or "www.twitter.com" or "x.com" or "www.x.com":
+                    twitter ??= link; break;
+                case "TWITCH" when link.Host is "twitch.tv" or "www.twitch.tv":
+                    twitch ??= link; break;
+                case "YOUTUBE" when link.Host is "youtube.com" or "www.youtube.com" or "m.youtube.com" or "youtu.be":
+                    youtube ??= link; break;
+            }
+        }
+        return twitter == null && twitch == null && youtube == null ? null : new ScoreSocialLinks(twitter, twitch, youtube);
+    }
+
+    private static double? NonNegativeNumber(JToken? value) =>
+        value?.Type is JTokenType.Float or JTokenType.Integer
+        && double.TryParse(value.ToString(Formatting.None), NumberStyles.Float, CultureInfo.InvariantCulture, out var number)
+        && number >= 0 && !double.IsInfinity(number) ? number : null;
+
+    internal static string? Text(JToken? value) => ReadString(value)?.Trim() is { Length: > 0 } text ? text : null;
 
     internal static string? ReadString(JToken? value) => value?.Type == JTokenType.String ? value.Value<string>() : null;
 

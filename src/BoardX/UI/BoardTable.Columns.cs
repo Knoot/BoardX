@@ -202,7 +202,7 @@ internal sealed partial class BoardTable
         if (decoration == null && (flag != null || clans?.Count > 0))
             decoration = _decorations[row] = new PlayerDecoration();
         if (decoration != null)
-            LayoutFlag(decoration, flag, left, y, height);
+            LayoutFlag(_rowParents[row], decoration, flag, left, y, height);
         if (showCountry)
         {
             left += FlagWidth + BoardStyle.Gap;
@@ -222,7 +222,7 @@ internal sealed partial class BoardTable
                     if (decoration.Badges[i] is { } hidden) hidden.Background.gameObject.SetActive(false);
                     continue;
                 }
-                var badge = decoration.Badges[i] ??= CreateBadge();
+                var badge = decoration.Badges[i] ??= CreateBadge(_rowParents[row]);
                 var clan = clans[i];
                 var label = SafeName(clan.Tag);
                 var size = Mathf.Min(8, MeasureText(badge.Text, label).x + 1);
@@ -260,12 +260,12 @@ internal sealed partial class BoardTable
         Place(rect, left, y, width, height);
     }
 
-    private void LayoutFlag(PlayerDecoration decoration, CountryFlags.Flag? flag, float left, float y, float rowHeight)
+    private void LayoutFlag(RectTransform parent, PlayerDecoration decoration, CountryFlags.Flag? flag, float left, float y, float rowHeight)
     {
         if (decoration.Country == null)
         {
             if (flag == null) return;
-            var image = _graphics.Panel(_root, null, Color.white, input: true);
+            var image = _graphics.Panel(parent, null, Color.white, input: true);
             var hint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(image.gameObject);
             decoration.Country = new FlagCell(image, hint);
         }
@@ -284,9 +284,9 @@ internal sealed partial class BoardTable
         Place(cell.Image.rectTransform, left + (FlagWidth - width) / 2, y + (rowHeight - height) / 2, width, height);
     }
 
-    private Badge CreateBadge()
+    private Badge CreateBadge(RectTransform parent)
     {
-        var background = _graphics.Panel(_root, _rounded, BoardStyle.Secondary);
+        var background = _graphics.Panel(parent, _rounded, BoardStyle.Secondary);
         var text = CreateText(background.rectTransform, "");
         text.alignment = TextAlignmentOptions.Midline;
         text.fontSize = BadgeFont;

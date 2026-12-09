@@ -52,3 +52,17 @@ BL timeset разбирается как Unix-секунды, SS createdAt ка�
 Mistakes в BL суммирует badCuts, missedNotes, bombCuts и wallsHit. В SS положительная сумма доступных счётчиков имеет плюс. Если присутствует ненулевой счётчик, он важнее противоречивого FC. Четыре достоверных нуля без подтверждения FC дают нейтральный 0. Неполные нули без подтверждения дают прочерк. Цвета FC и ошибок — #3CB371 и #FF6464. Паузы учитываются только из первичного значения BL.
 
 Country и Clans извлекаются из вложенного player и хранятся отдельно от идентичности. У SS выводится только страна. Наличие страны в профильном поле проверяется отдельно от установленной ранее проверки совместимости ответов Country. Модели сохраняют профиль через срез блока, личную строку и копирование очков. Новые обращения к API не добавлены.
+
+## Score Details — Overview в 0.15.0
+
+| Данные | BeatLeader | ScoreSaber |
+| --- | --- | --- |
+| Профиль | `player.name`, `country`, `avatar`, `rank`, `countryRank`, `pp`, `prestige`, `level`, `experience`, `socials` | `player.name`, `country`, `avatar` |
+| Гарнитура | `headsetName`, запасной вариант по подтверждённому `hmd` | `device.hmd`, запасной вариант по подтверждённому `legacyHmdId` |
+| Контроллеры | `controllerName`, запасной вариант по подтверждённому `controller` | `device.controllerLeft` и `device.controllerRight` хранятся отдельно |
+| Результат | `timeset`, `modifiedScore`, `accuracy`, применимые `pp`, `fullCombo`, `maxCombo`, `modifiers` | `createdAt`, `modifiedScore`, `accuracy`, `pp` при Ranked, `fullCombo`, `maxCombo`, `mods` |
+| Счётчики | `badCuts`, `missedNotes`, `pauses`, `wallsHit`, `bombCuts` | `badCuts`, `missedNotes` |
+
+Сверены сохранённые страницы и личные ответы обоих провайдеров, OpenAPI и маппер ScoreSaber. Для SS публичная таблица Resonation сопоставлена с сохранёнными строками по очкам. Подтверждены ID 1 (Rift CV1), 16 (Rift S) и 32 (Quest). Прочие legacy ID сохраняются в DTO и дают прочерк до подтверждения. Контроллеры не выводятся из гарнитуры. `experience` BL хранится как накопленный опыт текущего уровня. [BeatLeader API](https://api.beatleader.com/swagger/index.html) · [ScoreSaber API](https://scoresaber.com/api/docs/) · [Маппер ScoreSaber](https://github.com/ScoreSaber/pc-mod/blob/main/src/Core/Api/GeneratedModelMapper.cs) · [Resonation](https://scoresaber.com/map/98941).
+
+В плашку профиля попадают данные выбранного первичного результата. Тело результата хранит устройство и статистику прохождения. Срезы и индекс блоков сохраняют первичные строки, а копии для личного результата передают тот же DTO профиля и `ScorePlayDetails`. Неизвестные значения остаются nullable, нули сохраняются, формат PP использует правила первичной таблицы. Профиль SS предусматривает необязательный realm, ранги и суммарные PP для будущего `/api/v2/players/{id}/basic`. Открытие окна не обращается к этому маршруту и не загружает картинки аватаров.

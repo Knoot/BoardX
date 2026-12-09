@@ -253,6 +253,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer.SetActive(_menuActive);
         if (!_menuActive)
         {
+            _view?.CloseScoreOverview();
             if (_map != null) _session.InvalidatePersonalAfterPlay(_map);
             _detail = null;
             _map = null;
@@ -524,6 +525,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scopeResolution = null;
         var query = _query;
         if (!AcceptSelection || _view?.Visible != true) return;
+        if (refresh || !Equals(query, _session.State.Page?.Query)) _view.CloseScoreOverview();
         if (query == null || query.Selection == LeaderboardScope.Global
             || !refresh && query.PlayerId != null && (query.Selection == LeaderboardScope.Following || query.Country != null))
         {
