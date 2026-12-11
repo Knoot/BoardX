@@ -36,6 +36,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private readonly LocalPlayerSource _localPlayer;
     private readonly CompatibilityChecker _compatibility = new();
     private readonly DiContainer _menu;
+    private ReplayTabController? _replayTab;
     private readonly SoloFreePlayFlowCoordinator? _soloFlow;
     private readonly BeatmapLevelsModel? _levels;
     private readonly GameScenesManager? _scenes;
@@ -135,16 +136,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 case 3: GoToLastPage(); break;
             }
         };
-        var replayCheck = _compatibility.CheckReplayNavigator(_menu);
-        _view.ReplayVerifier = _compatibility.ReplayVerification;
-        _view.ReplayFlow = _soloFlow;
-        try
-        {
-            _view.ScoreSaberReplay = ScoreSaberReplay.TryCreate(_menu, _levels, _personalScores);
-            _logger.Debug(_view.ScoreSaberReplay != null ? "SS replay · services resolved" : "SS replay · services unavailable");
-        }
-        catch (Exception error) { _logger.Debug("SS replay · " + error.GetBaseException().GetType().Name); }
-        _logger.Info(replayCheck);
+        _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug);
     }
 
     public override bool ShowForLevel(BeatmapKey? selectedLevel) => _registered;
@@ -260,7 +252,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _replayMap = null;
             _pageNumber = 1;
             StopLoading("menuExit");
-            _view?.CancelReplayCheck();
+            _replayTab?.Close();
         }
         else
         {
@@ -626,6 +618,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (_disposed) return;
         DisableBoard();
+        _replayTab?.Dispose();
         _disposed = true;
         _settingsMenu?.RemoveSettingsMenu(_modSettings);
         _settingsMenu = null;

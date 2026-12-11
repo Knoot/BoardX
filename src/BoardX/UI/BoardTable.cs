@@ -43,7 +43,8 @@ internal sealed partial class BoardTable : MonoBehaviour
     private float _bodyLineHeight;
     private float _playerLineHeight;
     internal bool HasScores => _page?.Rows.Count > 0;
-    private string? _replayStatus;
+    internal ReplayTabController? Replay;
+    internal Func<BeatmapKey?>? ReplayKey;
     private readonly RectTransform[] _rowParents = new RectTransform[BoardStyle.RowCount + 1];
     private ScoreOverviewModal? _overview;
     private int _overviewRow;
@@ -402,7 +403,6 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     private void UpdateStatus()
     {
-        if (_replayStatus != null) { _status.text = _replayStatus; return; }
         if (_page == null) { _status.text = _state?.Message ?? ""; return; }
         if (_page.Rows.Count == 0)
         {
@@ -472,10 +472,12 @@ internal sealed partial class BoardTable : MonoBehaviour
         try
         {
             HideHint();
+            var page = _page;
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
-            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug))
-                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints);
+            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay))
+                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
+                    () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true);
             _overviewRow = index;
         }
         catch (Exception error)
@@ -487,13 +489,6 @@ internal sealed partial class BoardTable : MonoBehaviour
     }
 
     internal void CloseOverview() => _overview?.Hide();
-
-    internal void SetReplayStatus(string? status)
-    {
-        if (_replayStatus == status) return;
-        _replayStatus = status;
-        UpdateStatus();
-    }
 
     private string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
     {

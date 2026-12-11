@@ -45,6 +45,12 @@ public class BoardConfig
     public virtual bool ShowMistakes { get; set; } = true;
     public virtual bool ShowPauses { get; set; }
 
+    public virtual bool ReplaySettingsInitialized { get; set; }
+    public virtual bool ReplayEnableUi { get; set; } = true;
+    public virtual bool ReplayLoadEnvironment { get; set; }
+    public virtual bool ReplayLoadJumpDistance { get; set; } = true;
+    public virtual bool ReplayIgnoreModifiers { get; set; }
+
     public string EffectivePrimary(bool beatLeaderActive, bool scoreSaberActive)
         => Core.PrimarySelection.Resolve(PrimaryLeaderboard, beatLeaderActive, scoreSaberActive);
 }

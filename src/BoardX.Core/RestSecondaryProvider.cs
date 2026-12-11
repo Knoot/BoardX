@@ -107,7 +107,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     private static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row) =>
         new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank,
-            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields);
+            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields, beatLeaderReplayUri: row.BeatLeaderReplayUri);
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores, int blockNumber)
     {
@@ -190,7 +190,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         {
             var row = ScoreSaberProvider.ParseScore(root);
             return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
-                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields);
+                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields, beatLeaderReplayUri: row.BeatLeaderReplayUri);
         }
         var isAs = query.Provider == RatingProvider.AccSaberReloaded;
         if (isAs)
@@ -218,7 +218,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             OptionalId(root["blScoreId"]), OptionalId(root["ssScoreId"]), root.Value<int?>("rank"),
             playDetails: ScoreJson.PlayDetails(root, query.Provider),
             profile: isAs ? null : ScoreJson.Profile(player, RatingProvider.BeatLeader),
-            matchFields: ScoreJson.MatchFields(root, query.Provider));
+            matchFields: ScoreJson.MatchFields(root, query.Provider), beatLeaderReplayUri: isAs ? null : BeatLeaderProvider.ReplayUri(root["replay"]));
     }
 
     private static string? OptionalId(JToken? value) => value?.Type == JTokenType.Integer ? value.ToString(Formatting.None)

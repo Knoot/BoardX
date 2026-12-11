@@ -142,6 +142,7 @@ public sealed class ScoreOverviewTests
         var secondary = new RestSecondaryProvider(transport, blocks: blocks);
         var converted = secondary.FindInBlocks(secondaryQuery);
         Assert.That(converted!.Profile, Is.SameAs(row.Profile));
+        Assert.That(converted.WithPoints(null).BeatLeaderReplayUri, Is.EqualTo(row.BeatLeaderReplayUri));
         Assert.That(converted.WithPoints(null).PlayDetails.Device, Is.SameAs(row.PlayDetails.Device));
         Assert.That(converted.MatchFields.MaxCombo, Is.EqualTo(111));
 
@@ -150,6 +151,7 @@ public sealed class ScoreOverviewTests
         var overview = ScoreOverview.Select(cached, own, -1);
         Assert.That(overview!.Name, Is.EqualTo(row.Profile!.Name));
         Assert.That(overview.Profile, Is.SameAs(row.Profile));
+        Assert.That(overview.ReplayUri!.Host, Is.EqualTo("cdn.replays.beatleader.com"));
         Assert.That(overview.Details.Device, Is.SameAs(row.PlayDetails.Device));
         Assert.That(ScoreOverview.Select(page, own, -1), Is.Null);
         var offPage = blocks.TryLoadVisual(new LeaderboardQuery(query.Provider, Map, 2))!;
@@ -174,6 +176,7 @@ public sealed class ScoreOverviewTests
         player["level"] = 7;
         player["experience"] = 42;
         score["hmd"] = 512;
+        score["replay"] = "https://cdn.replays.beatleader.com/fixture.bsor";
         score["controller"] = 1;
         score["pauses"] = 0;
         score["bombCuts"] = 2;

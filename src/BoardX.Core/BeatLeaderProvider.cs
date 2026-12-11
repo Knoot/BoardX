@@ -155,7 +155,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
     }
 
-    private static Uri? ReplayUri(JToken? token)
+    internal static Uri? ReplayUri(JToken? token)
     {
         if (token?.Type != JTokenType.String || !Uri.TryCreate(token.Value<string>(), UriKind.Absolute, out var uri))
             return null;

@@ -14,8 +14,8 @@ using Object = UnityEngine.Object;
 
 namespace BoardX.UI;
 
-internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
-    Action<string>? debug) : IDisposable
+internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
+    Action<string>? debug, ReplayTabController? replay) : IDisposable
 {
     private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
     private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
@@ -38,14 +38,14 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
     private IconButton _hide = null!;
     private IconButton _profile = null!;
     private IconButton[] _socials = null!;
-    private IconButton _ssReplay = null!;
     private ScoreOverview? _current;
     private Coroutine? _renderingSnapshot;
     private bool _snapshotCaptured;
 
     internal bool IsShown => _modal != null && _modal.isShown;
 
-    internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked)
+    internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked,
+        BeatmapKey? key, Func<bool> current)
     {
         if (IsShown) return;
         if (_modal == null)
@@ -54,6 +54,9 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
             catch { Dispose(); throw; }
         }
         _current = score;
+        _replayKey = key;
+        _isCurrent = current;
+        SelectTab(false);
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
@@ -120,15 +123,16 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
             _socials[i] = Button(root, services[i], ActionIcon(i + 4), 57 + 6 * i, 10, 5, brands[i]);
             _socials[i].Button.onClick.AddListener(() => Open(Social(_current?.Profile?.Socials, index)));
         }
-        _ssReplay = Button(root, "Replay unavailable", TabIcon(5), 63, 3, 5, Color.white);
+        var overview = _overviewContent = Content(root, "Overview content");
+        CreateReplayContent(root);
 
         for (var i = 0; i < Metrics.Length; i++)
         {
             var x = i < 6 ? 4 : 41;
             var y = 21 + i % 6 * 4.5f;
-            var label = Label(root, Metrics[i] + " label", Metrics[i], x, y, 13, 4, 2.6f);
+            var label = Label(overview, Metrics[i] + " label", Metrics[i], x, y, 13, 4, 2.6f);
             label.color = BoardStyle.Secondary;
-            var value = Label(root, Metrics[i] + " value", "", x + 13, y, 22, 4, 2.9f);
+            var value = Label(overview, Metrics[i] + " value", "", x + 13, y, 22, 4, 2.9f);
             _metrics[i] = (label, value);
         }
         _metrics[2].Value.raycastTarget = true;
@@ -137,8 +141,9 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         for (var i = 0; i < Tabs.Length; i++)
         {
             var tab = Button(root, Tabs[i], TabIcon(i), 5 + i * 10, 51, 8, Color.white);
-            tab.SetAvailable(i == 0);
-            if (i == 0) tab.Button.targetGraphic.color = BoardStyle.You;
+            tab.SetAvailable(i is 0 or 5);
+            if (i == 0) { _overviewTab = tab; tab.Button.onClick.AddListener(() => SelectTab(false)); }
+            if (i == 5) { _replayTab = tab; tab.Button.onClick.AddListener(() => SelectTab(true)); }
         }
         var close = Button(root, "Close", null, 66, 51, 8, Color.white);
         close.SetAvailable(true);
@@ -168,7 +173,6 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         _prestige.gameObject.SetActive(bl);
         _follow.Button.gameObject.SetActive(bl);
         _hide.Button.gameObject.SetActive(bl);
-        _ssReplay.Button.gameObject.SetActive(!bl);
         _profile.SetAvailable(score.ProfileLink() != null);
         for (var i = 0; i < _socials.Length; i++)
         {
@@ -213,6 +217,9 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
 
     internal void Hide()
     {
+        if (_replayVisible) SelectTab(false);
+        _isCurrent = null;
+        _replayKey = null;
         if (_renderingSnapshot != null)
         {
             if (owner != null) owner.StopCoroutine(_renderingSnapshot);
@@ -310,19 +317,21 @@ internal sealed class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcon
         icon.enabled = sprite != null;
         icon.preserveAspect = true;
         BoardTable.Place(icon.rectTransform, .6f, .6f, size - 1.2f, size - 1.2f);
-        Hint(surface.gameObject, name);
-        var control = new IconButton(button, icon, color);
+        var hint = Hint(surface.gameObject, name);
+        var control = new IconButton(button, icon, color, hint);
         control.SetAvailable(false);
         return control;
     }
 
-    private sealed class IconButton(Button button, Image image, Color color)
+    private sealed class IconButton(Button button, Image image, Color color, HoverHint hint)
     {
         internal readonly Button Button = button;
+        internal readonly Image Icon = image;
+        internal readonly HoverHint Hint = hint;
         internal void SetAvailable(bool enabled)
         {
             Button.interactable = enabled;
-            image.color = new Color(color.r, color.g, color.b, enabled ? 1 : .33f);
+            Icon.color = new Color(color.r, color.g, color.b, enabled ? 1 : .33f);
         }
     }
 }

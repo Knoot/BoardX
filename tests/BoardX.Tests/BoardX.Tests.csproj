@@ -8,6 +8,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/BoardX/BeatLeaderContract.cs" Link="BeatLeaderContract.cs" />
+    <Compile Include="../../src/BoardX/ReplayContracts.cs" Link="ReplayContracts.cs" />
+    <Compile Include="../../src/BoardX/ReplaySettingsCopy.cs" Link="ReplaySettingsCopy.cs" />
     <Compile Include="../../src/BoardX/UI/CountryFlagCatalog.cs" Link="CountryFlagCatalog.cs" />
     <EmbeddedResource Include="../../src/BoardX/UI/Icons/Flags/*.png" LogicalName="BoardX.UI.Icons.Flags.%(Filename)%(Extension)" />
     <ProjectReference Include="../../src/BoardX.Core/BoardX.Core.csproj" />

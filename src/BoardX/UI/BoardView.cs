@@ -38,11 +38,7 @@ public sealed class BoardView : BSMLResourceViewController
     private bool _parsed;
     private bool _renderingSnapshotCaptured;
     private Coroutine? _renderingSnapshot;
-    private CancellationTokenSource? _replayCheck;
-    private bool _discardReplayCheck;
-    internal ReplayVerification? ReplayVerifier { get; set; }
-    internal SoloFreePlayFlowCoordinator? ReplayFlow { get; set; }
-    internal ScoreSaberReplay? ScoreSaberReplay { get; set; }
+    internal ReplayTabController? Replay { get; set; }
     internal BeatmapKey? ReplayMapKey { get; set; }
 
     internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
@@ -56,7 +52,7 @@ public sealed class BoardView : BSMLResourceViewController
         if (!Equals(_query, query) || _provider != provider)
         {
             _table?.CloseOverview();
-            CancelReplayCheck();
+
         }
         _query = query; _provider = provider;
         if (_visible && load) StartLoad(false);
@@ -106,6 +102,8 @@ public sealed class BoardView : BSMLResourceViewController
             _table.SetScoreVisible(_scoreVisible);
             _table.SetDetailsColumns(_detailsColumns);
             _table.OverviewParent = gameObject;
+            _table.Replay = Replay;
+            _table.ReplayKey = () => ReplayMapKey;
             _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
             _table.OverviewDebug = message => _logger?.Debug(message);
@@ -296,7 +294,7 @@ public sealed class BoardView : BSMLResourceViewController
         ReleaseNativeHeaderMask();
         CloseSettings?.Invoke();
         _table?.CloseOverview();
-        CancelReplayCheck();
+
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
     }
@@ -304,50 +302,12 @@ public sealed class BoardView : BSMLResourceViewController
     {
         if (!_visible) return;
         _table?.CloseOverview();
-        CancelReplayCheck();
+
         StartLoad(true);
     }
 
     internal void CloseScoreOverview() => _table?.CloseOverview();
 
-    internal void CancelReplayCheck()
-    {
-        _discardReplayCheck = true;
-        _replayCheck?.Cancel();
-        _table?.SetReplayStatus(null);
-    }
-
-    private async Task VerifyReplayAsync(LeaderboardPage page, ScoreRow row)
-    {
-        if (!_visible || _replayCheck != null || !Equals(page.Query, _query)) return;
-        using var check = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        _replayCheck = check;
-        _discardReplayCheck = false;
-        _table?.SetReplayStatus("Loading replay…");
-        string result;
-        try
-        {
-            string? bl = null;
-            if (page.Query.Provider == RatingProvider.BeatLeader && ReplayVerifier != null && row.BeatLeaderReplayUri != null
-                && (ReplayFlow != null || ScoreSaberReplay == null))
-                bl = await ReplayVerifier.CheckAsync(row, page.Map, ReplayFlow, check.Token);
-            check.Token.ThrowIfCancellationRequested();
-            result = bl ?? (ScoreSaberReplay != null && ReplayMapKey is BeatmapKey key
-                ? await ScoreSaberReplay.PlayAsync(page, row, key, check.Token) : "Replay unavailable");
-        }
-        catch (OperationCanceledException) { result = "Replay check timed out"; }
-        catch (Exception error)
-        {
-            _logger?.Warn("BoardX replay: " + error.GetBaseException().GetType().Name);
-            result = "Replay check failed";
-        }
-        finally { _replayCheck = null; }
-        if (_visible && !_discardReplayCheck && Equals(page.Query, _query))
-        {
-            _table?.SetReplayStatus(result);
-            _logger?.Info("BoardX replay: " + result);
-        }
-    }
     private void StartLoad(bool refresh)
     {
         if (_session == null || !_parsed || CanLoad?.Invoke() == false) return;

@@ -1,0 +1,289 @@
+using System;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using BoardX.Core;
+using HMUI;
+using Zenject;
+
+namespace BoardX;
+
+// The menu owner outlives individual openings of Score Details.
+internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, BeatmapLevelsModel? levels,
+    FlowCoordinator? flow, Action<string> log) : IDisposable
+{
+    private static int _operationGate;
+    private static event Action? OperationReleased;
+    private ReplayVerification? _bl;
+    private ScoreSaberReplay? _ss;
+    private string? _blError, _ssError;
+    private ScoreOverview? _score;
+    private BeatmapKey? _key;
+    private Func<bool>? _current;
+    private IDisposable? _indexEvents, _headerEvent;
+    private object? _header;
+    private SynchronizationContext? _main;
+    private Operation? _operation;
+    private int _revision;
+    private bool _indexing;
+
+    internal event Action? Changed;
+    internal string Status { get; private set; } = "";
+    internal bool BeatLeader => _score?.Provider == RatingProvider.BeatLeader;
+    internal bool Busy => Volatile.Read(ref _operationGate) != 0;
+    internal bool Saved => _header != null;
+    internal bool Indexing => _indexing || _bl?.IsIndexing == true;
+    internal bool CanCancelWatch => CanCancel(false);
+    internal bool CanCancelSave => CanCancel(true);
+    internal string? SettingsError => _bl == null ? _blError : null;
+    internal string? WatchError => BeatLeader
+        ? _blError ?? _bl?.WatchError ?? (_bl?.IsPlaying == true ? "BeatLeader replay already active" : null)
+            ?? (_score?.ReplayUri == null && !Saved ? _bl?.DownloadError ?? "Replay unavailable" : null)
+            ?? (!Saved ? _bl?.DownloadError : null)
+        : _ssError ?? (_score?.HasScoreSaberReplay != true || _key == null ? "SS replay unavailable" : null);
+    internal string? SaveError => _blError ?? _bl?.ManagerError
+        ?? (Saved ? (flow == null ? "Replay Manager navigator unavailable" : null)
+            : _bl?.DownloadError ?? (_score?.ReplayUri == null ? "Replay unavailable" : null));
+
+    private sealed class Operation(bool save, int revision)
+    {
+        internal readonly bool Save = save;
+        internal readonly int Revision = revision;
+        internal readonly CancellationTokenSource Cancellation = new();
+        internal bool HandedOff;
+        internal bool DownloadStarted;
+        internal string? Progress;
+        internal int ProgressPosted;
+    }
+
+    private bool CanCancel(bool save) => _operation is { HandedOff: false, DownloadStarted: true } op && op.Save == save
+        && op.Revision == _revision && !op.Cancellation.IsCancellationRequested;
+
+    internal ReplayOptions Options => new(config.ReplayEnableUi, config.ReplayLoadEnvironment,
+        config.ReplayLoadJumpDistance, config.ReplayIgnoreModifiers);
+
+    internal void Toggle(int index)
+    {
+        if (!BeatLeader || SettingsError != null) return;
+        switch (index)
+        {
+            case 0: config.ReplayEnableUi = !config.ReplayEnableUi; break;
+            case 1: config.ReplayLoadEnvironment = !config.ReplayLoadEnvironment; break;
+            case 2: config.ReplayLoadJumpDistance = !config.ReplayLoadJumpDistance; break;
+            case 3: config.ReplayIgnoreModifiers = !config.ReplayIgnoreModifiers; break;
+        }
+        Changed?.Invoke();
+    }
+
+    internal void Open(ScoreOverview score, BeatmapKey? key, Func<bool> current)
+    {
+        Close();
+        _score = score;
+        _key = key;
+        _current = current;
+        _main = SynchronizationContext.Current;
+        OperationReleased += OnOperationReleased;
+        Status = Busy ? "Waiting for replay operation" : "";
+        if (BeatLeader)
+        {
+            try { _bl ??= new ReplayVerification(log); _blError = null; }
+            catch (Exception error) { _blError = error.Message; log(_blError); }
+            InitializeSettings();
+            if (_bl is { ManagerError: null } bl)
+            {
+                var revision = _revision;
+                try { _indexEvents = bl.ObserveIndex(() => Post(revision, Recheck)); }
+                catch (Exception error) { log("BL replay index observation: " + error.GetType().Name); }
+                _ = Index(bl, revision);
+            }
+        }
+        else ResolveScoreSaber();
+        Changed?.Invoke();
+    }
+
+    private void ResolveScoreSaber()
+    {
+        try { _ss = ScoreSaberReplay.Create(menu, levels, log); _ssError = null; }
+        catch (Exception error) { _ss = null; _ssError = error.Message; log(_ssError); }
+    }
+
+    private void InitializeSettings()
+    {
+        if (config.ReplaySettingsInitialized) return;
+        var options = new ReplayOptions(true, false, true, false);
+        var source = "BoardX defaults";
+        try { if (_bl != null) { options = _bl.Import(); source = "BeatLeader"; } }
+        catch (Exception) { }
+        config.ReplayEnableUi = options.EnableUi;
+        config.ReplayLoadEnvironment = options.Environment;
+        config.ReplayLoadJumpDistance = options.JumpDistance;
+        config.ReplayIgnoreModifiers = options.IgnoreModifiers;
+        config.ReplaySettingsInitialized = true;
+        log("Replay settings initialized from " + source);
+    }
+
+    private async Task Index(ReplayVerification bl, int revision)
+    {
+        _indexing = true;
+        Changed?.Invoke();
+        try { await bl.IndexAsync(); }
+        catch (Exception error) { log("BL replay index: " + error.GetType().Name); }
+        if (revision != _revision) return;
+        _indexing = false;
+        Recheck();
+    }
+
+    private void Recheck()
+    {
+        if (_score == null || _bl == null) return;
+        try
+        {
+            var header = Indexing ? null : _bl.Find(_score);
+            if (!ReferenceEquals(_header, header))
+            {
+                _headerEvent?.Dispose();
+                _headerEvent = null;
+                _header = header;
+                var revision = _revision;
+                if (header != null) _headerEvent = _bl.ObserveHeader(header, () => Post(revision, Recheck));
+            }
+        }
+        catch (Exception error) { log("BL replay lookup: " + error.GetType().Name); }
+        Changed?.Invoke();
+    }
+
+    private void Post(int revision, Action apply)
+    {
+        _main?.Post(_ =>
+        {
+            if (revision == _revision && _score != null) apply();
+        }, null);
+    }
+
+    private void OnOperationReleased() => Post(_revision, () =>
+    {
+        if (Status == "Waiting for replay operation") Status = "";
+        Changed?.Invoke();
+    });
+
+    internal void Close()
+    {
+        OperationReleased -= OnOperationReleased;
+        _revision++;
+        _score = null;
+        _current = null;
+        _key = null;
+        _header = null;
+        _indexing = false;
+        _indexEvents?.Dispose();
+        _headerEvent?.Dispose();
+        _indexEvents = _headerEvent = null;
+        if (_operation is { HandedOff: false } operation && !operation.Cancellation.IsCancellationRequested)
+            operation.Cancellation.Cancel();
+    }
+
+    public void Dispose()
+    {
+        Close();
+        _bl?.Dispose();
+        Changed = null;
+    }
+
+    internal async Task Act(bool save)
+    {
+        if (CanCancel(save))
+        {
+            var cancelling = _operation!;
+            Publish("Cancelling");
+            cancelling.Cancellation.Cancel();
+            return;
+        }
+        var score = _score;
+        if (score == null || _current?.Invoke() != true || Busy || (BeatLeader && Indexing)) return;
+        if (!BeatLeader && !save && _ss == null) ResolveScoreSaber();
+        if ((save ? SaveError : WatchError) is { } unavailable)
+        {
+            Publish(unavailable);
+            return;
+        }
+        if (Interlocked.CompareExchange(ref _operationGate, 1, 0) != 0) return;
+        var operation = new Operation(save, _revision);
+        _operation = operation;
+        var options = Options;
+        var token = operation.Cancellation.Token;
+        var outcome = "Replay operation failed";
+        try
+        {
+            log(save ? "BL replay save/open accepted" : score.Provider + " replay watch accepted");
+            if (save && Saved)
+            {
+                Handoff();
+                _bl!.Open(score, menu, flow!);
+                outcome = "Opened in Replay Manager";
+            }
+            else
+            {
+                Publish("Loading replay");
+                outcome = save
+                    ? await _bl!.SaveAsync(score, Progress, Handoff, token)
+                    : score.Provider == RatingProvider.BeatLeader
+                        ? await _bl!.WatchAsync(score, options, Progress, Handoff, log, token)
+                        : await _ss!.PlayAsync(score, _key!.Value, () => Progress("Downloading replay"), Handoff, token);
+            }
+        }
+        catch (OperationCanceledException) { outcome = "Replay operation cancelled"; }
+        catch (Exception error)
+        {
+            outcome = error is ReplayUnavailableException ? error.Message : "Replay service failed";
+            log("Replay error: " + error.GetBaseException().GetType().Name);
+        }
+        finally
+        {
+            _operation = null;
+            operation.Cancellation.Dispose();
+            Interlocked.Exchange(ref _operationGate, 0);
+            OperationReleased?.Invoke();
+            log(outcome);
+            if (operation.Revision == _revision && _score != null)
+            {
+                Publish(outcome);
+                if (BeatLeader) Recheck();
+            }
+            else if (_score != null) { Status = ""; Changed?.Invoke(); }
+        }
+
+        void Progress(string status)
+        {
+            Volatile.Write(ref operation.Progress, status);
+            if (Interlocked.Exchange(ref operation.ProgressPosted, 1) != 0) return;
+            Post(operation.Revision, () =>
+            {
+                Interlocked.Exchange(ref operation.ProgressPosted, 0);
+                if (ReferenceEquals(_operation, operation) && !operation.HandedOff && !token.IsCancellationRequested
+                    && Volatile.Read(ref operation.Progress) is { } latest)
+                {
+                    operation.DownloadStarted = latest.StartsWith("Downloading", StringComparison.Ordinal);
+                    Publish(latest);
+                }
+            });
+        }
+        void Handoff()
+        {
+            token.ThrowIfCancellationRequested();
+            if (operation.Revision != _revision || _current?.Invoke() != true) throw new OperationCanceledException();
+            operation.HandedOff = true;
+            var status = save && !Saved ? "Saving replay" : "Handing off to replay service";
+            log(status);
+            Publish(status);
+        }
+    }
+
+    private void Publish(string message)
+    {
+        if (Status == message) return;
+        Status = message;
+        Changed?.Invoke();
+    }
+}
+
+internal sealed class ReplayUnavailableException(string? message) : InvalidOperationException(message ?? "Replay service unavailable");
