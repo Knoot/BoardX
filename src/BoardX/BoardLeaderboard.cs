@@ -112,7 +112,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
         _view.VisibilityChanged = OnVisibilityChanged;
-        _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null && !_handoffPending;
+        _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null
+            && !_handoffPending && _replayReturn == null;
         _view.CanMaskNativeHeader = () => AcceptSelection;
         _view.SetPointsColumns(_columnSettings.Selection);
         _view.SetScoreVisible(_columnSettings.Score);
@@ -136,7 +137,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 case 3: GoToLastPage(); break;
             }
         };
-        _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug);
+        _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug, CaptureReplayPage);
         _view.ResolveReplayMapKey = () => _replayMap;
     }
 
@@ -192,6 +193,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        RejectReplayPage("disabled");
         UpdateShadowObserver();
         SceneManager.activeSceneChanged -= OnSceneChanged;
         if (_scenes != null)
@@ -246,6 +248,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer.SetActive(_menuActive);
         if (!_menuActive)
         {
+            _replayReturn?.ExitMenu();
+            _restoredReplayPage = null;
             _view?.CloseScoreOverview();
             if (_map != null) _session.InvalidatePersonalAfterPlay(_map);
             _detail = null;
@@ -300,7 +304,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _settings.ShadowMode, false);
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
-                if (!BeginHandoff()) RestoreIndependentContext();
+                if (_replayReturn != null || _restoredReplayPage?.Equals(_query) == true) ReconcileMode();
+                else if (!BeginHandoff()) RestoreIndependentContext();
                 UpdatePanel();
             }
             return;
@@ -438,6 +443,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!AcceptSelection) return;
         var map = ToMap(beatmapKey);
+        if (_replayReturn is { } replay && (map != null || !string.IsNullOrEmpty(beatmapKey.levelId))
+            && !replay.Selection.Map.Equals(map))
+            RejectReplayPage("mapChanged");
+        if (_restoredReplayPage is { } restored && !restored.Map.Equals(map))
+            _restoredReplayPage = null;
         _replayMap = map == null ? null : beatmapKey;
         if (Equals(_map, map)) return;
         _pageNumber = 1;
@@ -495,6 +505,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectScope(LeaderboardScope scope)
     {
         if (!AcceptSelection || scope == SelectedScope && scope == SavedScope) return;
+        RejectReplayPage("scopeChanged");
         if (_handoff != null) ResetShadowNavigation();
         _restoreIndependentPage = false;
         _independentPage = null;
@@ -516,11 +527,24 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scopeResolution = null;
         var query = _query;
         if (!AcceptSelection || _view?.Visible != true) return;
+        var replay = _replayReturn;
+        if (replay != null)
+        {
+            if (!replay.Confirmed || _map == null) return;
+            if (!replay.Selection.Map.Equals(_map))
+            {
+                RejectReplayPage("mapChanged");
+                RestoreIndependentContext();
+                return;
+            }
+            ResetShadowNavigation();
+            query = new LeaderboardQuery(replay.Selection.Provider, _map, 1, replay.Selection.Selection);
+        }
         if (refresh || !Equals(query, _session.State.Page?.Query)) _view.CloseScoreOverview();
         if (query == null || query.Selection == LeaderboardScope.Global
             || !refresh && query.PlayerId != null && (query.Selection == LeaderboardScope.Following || query.Country != null))
         {
-            query = ApplyIndependentPage(query);
+            query = replay != null && query != null ? ApplyReplayPage(query) : ApplyIndependentPage(query);
             _view.SetQuery(query, CurrentProvider, load: !refresh);
             if (refresh) _view.Reload();
             return;
@@ -535,7 +559,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             var resolved = await resolution;
             if (!ReferenceEquals(_scopeResolution, request) || request.IsCancellationRequested || _view?.Visible != true) return;
             _scopeResolution = null;
-            resolved = ApplyIndependentPage(resolved)!;
+            resolved = replay != null ? ApplyReplayPage(resolved) : ApplyIndependentPage(resolved)!;
             _query = resolved;
             _view.SetQuery(resolved, resolved.Provider, load: !refresh);
             if (refresh) _view.Reload();
@@ -549,6 +573,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectPrimary(string primary)
     {
         if (_disposed || _settings.PrimaryLeaderboard == primary) return;
+        RejectReplayPage("providerChanged");
         if (_handoff != null) ResetShadowNavigation();
         _settings.PrimaryLeaderboard = primary;
         _restoreIndependentPage = false;
@@ -567,6 +592,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectPage(int? target)
     {
         if (_disposed || !target.HasValue) return;
+        RejectReplayPage("manualPageChanged");
         if (_handoff != null) ResetShadowNavigation();
         _restoreIndependentPage = false;
         _pageNumber = target.Value;
@@ -593,6 +619,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnStateChanged(LeaderboardState state)
     {
+        CheckRestoredReplayPage(state);
         RecordHandoffPrimary(state);
         UpdatePanel();
     }

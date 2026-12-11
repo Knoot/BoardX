@@ -57,7 +57,8 @@ internal sealed class ScoreSaberReplay
         }
     }
 
-    internal async Task<string> PlayAsync(ScoreOverview score, BeatmapKey key, Action downloading, Action handoff, CancellationToken token)
+    internal async Task<string> PlayAsync(ScoreOverview score, BeatmapKey key, Action downloading, Action handoff,
+        Action confirmedLaunch, CancellationToken token)
     {
         var unavailable = ReplayRules.ScoreSaberUnavailable(score, BoardLeaderboard.ToMap(key)?.Equals(score.Map) == true);
         if (unavailable != null) return unavailable;
@@ -87,6 +88,7 @@ internal sealed class ScoreSaberReplay
             ? new object[] { bytes, level, key, gameplay, score.PlayerId, score.Name ?? "?" }
             : new object[] { bytes, level, key, gameplay, score.Name ?? "?" };
         await (Task)_load.Invoke(_loader, args)!;
+        confirmedLaunch();
         return "Replay handed to ScoreSaber";
     }
 

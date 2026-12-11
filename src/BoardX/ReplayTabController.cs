@@ -10,7 +10,7 @@ namespace BoardX;
 
 // The menu owner outlives individual openings of Score Details.
 internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, BeatmapLevelsModel? levels,
-    FlowCoordinator? flow, Action<string> log) : IDisposable
+    FlowCoordinator? flow, Action<string> log, Func<ScoreOverview, Action<bool>?> capturePage) : IDisposable
 {
     private static int _operationGate;
     private static event Action? OperationReleased;
@@ -234,6 +234,8 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         var options = Options;
         var token = operation.Cancellation.Token;
         var outcome = "Replay operation failed";
+        Action<bool>? completeReturn = null;
+        var launched = false;
         try
         {
             log(save ? "BL replay save/open accepted" : score.Provider + " replay watch accepted");
@@ -249,8 +251,8 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
                 outcome = save
                     ? await _bl!.SaveAsync(score, Progress, Handoff, token)
                     : score.Provider == RatingProvider.BeatLeader
-                        ? await _bl!.WatchAsync(score, options, Progress, Handoff, log, token)
-                        : await _ss!.PlayAsync(score, _key!.Value, () => Progress("Downloading replay"), Handoff, token);
+                        ? await _bl!.WatchAsync(score, options, Progress, Handoff, () => launched = true, log, token)
+                        : await _ss!.PlayAsync(score, _key!.Value, () => Progress("Downloading replay"), Handoff, () => launched = true, token);
             }
         }
         catch (OperationCanceledException) { outcome = "Replay operation cancelled"; }
@@ -264,6 +266,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
             _operation = null;
             operation.Cancellation.Dispose();
             Interlocked.Exchange(ref _operationGate, 0);
+            completeReturn?.Invoke(launched);
             OperationReleased?.Invoke();
             log(outcome);
             if (operation.Revision == _revision && _score != null)
@@ -294,6 +297,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
             token.ThrowIfCancellationRequested();
             if (operation.Revision != _revision || _current?.Invoke() != true) throw new OperationCanceledException();
             operation.HandedOff = true;
+            if (!save) completeReturn = capturePage(score);
             var status = save && !Saved ? "Saving replay" : "Handing off to replay service";
             log(status);
             Publish(status);

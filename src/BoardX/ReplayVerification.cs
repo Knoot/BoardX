@@ -256,7 +256,7 @@ internal sealed class ReplayVerification : IDisposable
     }
 
     internal async Task<string> WatchAsync(ScoreOverview score, ReplayOptions options,
-        Action<string> progress, Action handoff, Action<string> log, CancellationToken token)
+        Action<string> progress, Action handoff, Action confirmedLaunch, Action<string> log, CancellationToken token)
     {
         var launch = _launch ?? throw new ReplayUnavailableException(WatchError);
         if (IsPlaying) return "BeatLeader replay already active";
@@ -314,6 +314,7 @@ internal sealed class ReplayVerification : IDisposable
                 finish.Dispose();
         }
         if (!confirmed) return "BeatLeader replay launch not confirmed";
+        confirmedLaunch();
         if (int.TryParse(score.ScoreId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0)
         {
             try
