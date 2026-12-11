@@ -137,6 +137,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             }
         };
         _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug);
+        _view.ResolveReplayMapKey = () => _replayMap;
     }
 
     public override bool ShowForLevel(BeatmapKey? selectedLevel) => _registered;
@@ -299,7 +300,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _settings.ShadowMode, false);
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
-                _view.ReplayMapKey = _replayMap;
                 if (!BeginHandoff()) RestoreIndependentContext();
                 UpdatePanel();
             }
@@ -439,7 +439,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (!AcceptSelection) return;
         var map = ToMap(beatmapKey);
         _replayMap = map == null ? null : beatmapKey;
-        if (_view?.Visible == true) _view.ReplayMapKey = _replayMap;
         if (Equals(_map, map)) return;
         _pageNumber = 1;
         _restoreIndependentPage = false;

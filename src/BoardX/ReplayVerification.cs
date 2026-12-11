@@ -214,7 +214,7 @@ internal sealed class ReplayVerification : IDisposable
         var contract = _download ?? throw new ReplayUnavailableException(DownloadError);
         var uri = score.ReplayUri ?? throw new ReplayUnavailableException("BL replay unavailable");
         token.ThrowIfCancellationRequested();
-        var request = contract.Send.Invoke(null, new object[] { uri.AbsoluteUri, CancellationToken.None })!;
+        var request = contract.Send.Invoke(null, new object[] { uri.OriginalString, CancellationToken.None })!;
         using var owned = (IDisposable)request;
         void Report()
         {

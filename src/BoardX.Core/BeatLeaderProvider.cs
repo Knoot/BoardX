@@ -148,20 +148,26 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             var score = token.Value<long?>("modifiedScore") ?? throw new JsonException("Missing score.");
             double? pp = token.Value<bool?>("withPp") == true ? token.Value<double?>("pp") : null;
             ScoreJson.Validate(rank, score, accuracy, pp);
+            var replay = ReplayUri(token["replay"], out var replayError);
             rows.Add(new ScoreRow(new PlayerIdentity("BeatLeader", id, player.Value<string>("platform")), ScoreJson.Id(token["id"]),
                 ScoreJson.ReadString(player["name"]) ?? "?", rank, score, accuracy, pp, ScoreJson.ReadString(token["timeset"]), ScoreJson.ReadString(token["modifiers"]),
-                ReplayUri(token["replay"]), playDetails: ScoreJson.PlayDetails(token, RatingProvider.BeatLeader), profile: ScoreJson.Profile(player, RatingProvider.BeatLeader), matchFields: ScoreJson.MatchFields(token, RatingProvider.BeatLeader)));
+                replay, playDetails: ScoreJson.PlayDetails(token, RatingProvider.BeatLeader), profile: ScoreJson.Profile(player, RatingProvider.BeatLeader),
+                matchFields: ScoreJson.MatchFields(token, RatingProvider.BeatLeader), replayLinkError: replayError));
         }
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
     }
 
-    internal static Uri? ReplayUri(JToken? token)
+    internal static Uri? ReplayUri(JToken? token, out string? error)
     {
-        if (token?.Type != JTokenType.String || !Uri.TryCreate(token.Value<string>(), UriKind.Absolute, out var uri))
-            return null;
-        return uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
-            && uri.Host == "cdn.replays.beatleader.com" && uri.Fragment.Length == 0
-            && uri.AbsolutePath.EndsWith(".bsor", StringComparison.OrdinalIgnoreCase) ? uri : null;
+        var source = ScoreJson.ReadString(token);
+        error = token == null || token.Type == JTokenType.Null ? "missing"
+            : source == null ? "not a string" : string.IsNullOrWhiteSpace(source) ? "empty" : null;
+        if (error != null) return null;
+        if (!Uri.TryCreate(source, UriKind.Absolute, out var uri) || !uri.IsWellFormedOriginalString())
+            error = "invalid absolute URL";
+        else if (uri.Scheme != Uri.UriSchemeHttps) error = "HTTPS required";
+        else if (uri.UserInfo.Length != 0) error = "embedded credentials";
+        return error == null ? uri : null;
     }
 
 }

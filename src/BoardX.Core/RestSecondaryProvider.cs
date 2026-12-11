@@ -107,7 +107,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     private static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row) =>
         new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank,
-            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields, beatLeaderReplayUri: row.BeatLeaderReplayUri);
+            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields,
+            beatLeaderReplayUri: row.BeatLeaderReplayUri, replayLinkError: row.ReplayLinkError);
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores, int blockNumber)
     {
@@ -213,12 +214,14 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         var points = root.Value<double?>(isAs ? "ap" : "pp");
         ScoreJson.Validate(1, score, accuracy, points);
         var modifiers = isAs ? ScoreJson.ModifierList(root["modifierIds"]) : ScoreJson.ReadString(root["modifiers"]);
+        string? replayError = null;
+        var replay = isAs ? null : BeatLeaderProvider.ReplayUri(root["replay"], out replayError);
         return new SecondaryScore(query, new PlayerIdentity(query.Provider.ToString(), playerId, isAs ? null : player?.Value<string>("platform")),
             scoreId, score, accuracy, points, ScoreJson.ReadString(root[isAs ? "timeSet" : "timeset"]), modifiers,
             OptionalId(root["blScoreId"]), OptionalId(root["ssScoreId"]), root.Value<int?>("rank"),
             playDetails: ScoreJson.PlayDetails(root, query.Provider),
             profile: isAs ? null : ScoreJson.Profile(player, RatingProvider.BeatLeader),
-            matchFields: ScoreJson.MatchFields(root, query.Provider), beatLeaderReplayUri: isAs ? null : BeatLeaderProvider.ReplayUri(root["replay"]));
+            matchFields: ScoreJson.MatchFields(root, query.Provider), beatLeaderReplayUri: replay, replayLinkError: replayError);
     }
 
     private static string? OptionalId(JToken? value) => value?.Type == JTokenType.Integer ? value.ToString(Formatting.None)

@@ -70,7 +70,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column] = CreateText(_rowParents[row], "");
-                if (Columns[column].HasHint || column == PlayerColumn)
+                if (Columns[column].HasHint)
                 {
                     cell.raycastTarget = true;
                     _cellHints[row, column] = CreateHint(cell);
@@ -436,7 +436,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (_state?.FromCache == true) pageInfo += " · cached scores";
             return _page.Provider + " · " + pageInfo + "\n" + _page.Map.Difficulty + " / " + _page.Map.Mode;
         }
-        if (!Columns[column].Rating.HasValue && column != PlayerColumn)
+        if (!Columns[column].Rating.HasValue)
         {
             if (row == -1 && _personal?.Score is { } personal)
                 return Columns[column].Format(new RowData(null, "", personal.Score, personal.Accuracy,
@@ -458,7 +458,6 @@ internal sealed partial class BoardTable : MonoBehaviour
             return cell == null ? "" : SecondaryHint(cell);
         }
         if (_page == null || row >= _page.Rows.Count) return "";
-        if (column == PlayerColumn) return "Click for score details";
         if (column == _primaryPointsColumn)
             return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
         if (_secondary == null) return "";
@@ -529,7 +528,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         SetHint(_statusHint, HintText(-2, 0));
         for (var column = 0; column < Columns.Length; ++column)
         {
-            if (!Columns[column].HasHint && column != PlayerColumn) continue;
+            if (!Columns[column].HasHint) continue;
             SetHint(_ownHints[column], HintText(-1, column));
             for (var row = 0; row < BoardStyle.RowCount; ++row)
                 SetHint(_cellHints[row, column], HintText(row, column));

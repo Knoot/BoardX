@@ -40,7 +40,9 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         ? _blError ?? _bl?.WatchError ?? (_bl?.IsPlaying == true ? "BeatLeader replay already active" : null)
             ?? (_score?.ReplayUri == null && !Saved ? _bl?.DownloadError ?? "Replay unavailable" : null)
             ?? (!Saved ? _bl?.DownloadError : null)
-        : _ssError ?? (_score?.HasScoreSaberReplay != true || _key == null ? "SS replay unavailable" : null);
+        : _ssError ?? ReplayRules.ScoreSaberUnavailable(_score, ScoreSaberMapMatches);
+    private bool? ScoreSaberMapMatches => _key is { } key && _score != null
+        ? BoardLeaderboard.ToMap(key)?.Equals(_score.Map) == true : null;
     internal string? SaveError => _blError ?? _bl?.ManagerError
         ?? (Saved ? (flow == null ? "Replay Manager navigator unavailable" : null)
             : _bl?.DownloadError ?? (_score?.ReplayUri == null ? "Replay unavailable" : null));
@@ -98,7 +100,26 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
             }
         }
         else ResolveScoreSaber();
+        if (BeatLeader)
+        {
+            if (Indexing || _bl == null || _bl.ManagerError != null) LogBeatLeaderAvailability();
+        }
+        else
+        {
+            var availability = score.HasScoreSaberReplay is true ? "Available" : score.HasScoreSaberReplay is false ? "Unavailable" : "Unknown";
+            log($"SS replay availability: validScoreId={ReplayRules.TryScoreId(score.ScoreId, out _)}; hasReplay={availability}; "
+                + $"BeatmapKey={(_key == null ? "missing" : ScoreSaberMapMatches == true ? "matching" : "mismatch")}; "
+                + $"services={(_ss == null ? _ssError : "resolved")}; watch={WatchError ?? "available"}");
+        }
         Changed?.Invoke();
+    }
+
+    private void LogBeatLeaderAvailability()
+    {
+        if (_score == null) return;
+        log($"BL replay availability: sourceLink={(_score.ReplayUri != null || _score.ReplayLinkError is not (null or "missing"))}; "
+            + $"URL={(_score.ReplayUri != null ? "accepted" : _score.ReplayLinkError ?? "missing")}; "
+            + $"local={(Indexing ? "indexing" : Saved ? "available" : "not found")}; watch={WatchError ?? "available"}; save={SaveError ?? "available"}");
     }
 
     private void ResolveScoreSaber()
@@ -131,6 +152,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         if (revision != _revision) return;
         _indexing = false;
         Recheck();
+        LogBeatLeaderAvailability();
     }
 
     private void Recheck()

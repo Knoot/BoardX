@@ -161,16 +161,19 @@ public sealed class ScoreRow
     public string? Timeset { get; }
     public string? Modifiers { get; }
     public Uri? BeatLeaderReplayUri { get; }
-    public bool HasScoreSaberReplay { get; }
+    internal string? ReplayLinkError { get; }
+    public bool? HasScoreSaberReplay { get; }
     public ScorePlayDetails PlayDetails { get; }
     public ScoreProfile? Profile { get; }
     public PlayMatchFields MatchFields { get; }
     public ScoreRow(PlayerIdentity player, string scoreId, string name, int rank, long modifiedScore,
         double accuracy, double? pp, string? timeset, string? modifiers, Uri? beatLeaderReplayUri = null,
-        bool hasScoreSaberReplay = false, ScorePlayDetails playDetails = default, ScoreProfile? profile = null, PlayMatchFields matchFields = default)
+        bool? hasScoreSaberReplay = null, ScorePlayDetails playDetails = default, ScoreProfile? profile = null,
+        PlayMatchFields matchFields = default, string? replayLinkError = null)
     { Player = player; ScoreId = scoreId; Name = name; Rank = rank; ModifiedScore = modifiedScore;
       Accuracy = accuracy; Pp = pp; Timeset = timeset; Modifiers = modifiers; BeatLeaderReplayUri = beatLeaderReplayUri;
-      HasScoreSaberReplay = hasScoreSaberReplay; PlayDetails = playDetails; Profile = profile; MatchFields = matchFields; }
+      HasScoreSaberReplay = hasScoreSaberReplay; PlayDetails = playDetails; Profile = profile; MatchFields = matchFields;
+      ReplayLinkError = replayLinkError; }
 }
 
 public sealed class LeaderboardPage

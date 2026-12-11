@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'BoardX' Or '$(MSBuildProjectName)' == 'BoardX.Core'">
-    <Version>0.16.0</Version>
+    <Version>0.16.1</Version>
     <BaseOutputPath Condition="'$(GameVersion)' == '1.40.8' Or '$(GameVersion)' == '1.44.1'">bin/$(GameVersion)/</BaseOutputPath>
     <BaseIntermediateOutputPath Condition="'$(GameVersion)' == '1.40.8' Or '$(GameVersion)' == '1.44.1'">obj/$(GameVersion)/</BaseIntermediateOutputPath>
     <DefaultItemExcludes>$(DefaultItemExcludes);bin/**;obj/**</DefaultItemExcludes>

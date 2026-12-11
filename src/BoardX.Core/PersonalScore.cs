@@ -209,7 +209,8 @@ public sealed class PersonalScoreLoader
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
         var score = new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
             row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, retrievedAt: retrievedAt ?? page.RetrievedAt,
-            playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields, beatLeaderReplayUri: row.BeatLeaderReplayUri);
+            playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields,
+            beatLeaderReplayUri: row.BeatLeaderReplayUri, replayLinkError: row.ReplayLinkError);
         return new PersonalScoreSnapshot(page, PersonalStatus.Available,
             fromPage ? "Your result is on this page." : "Your result is in the leaderboard cache.", local, score, fromPage, scopeRank: scopeRank);
     }

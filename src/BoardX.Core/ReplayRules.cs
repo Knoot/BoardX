@@ -1,9 +1,24 @@
 using System;
+using System.Globalization;
 
 namespace BoardX.Core;
 
 internal static class ReplayRules
 {
+    internal static bool TryScoreId(string? value, out int id) =>
+        int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
+
+    internal static string? ScoreSaberUnavailable(ScoreOverview? score, bool? mapMatches)
+    {
+        if (score?.Provider != RatingProvider.ScoreSaber || !TryScoreId(score.ScoreId, out _))
+            return "Invalid SS ScoreId";
+        if (score.HasScoreSaberReplay == false) return "ScoreSaber reports no replay for this score";
+        if (mapMatches == null) return "SS replay: BeatmapKey unavailable";
+        return mapMatches == false ? "SS replay: BeatmapKey does not match the result" : null;
+    }
+
+    internal static bool IsMissingScoreSaberReplay(int? status) => status is 404 or 410;
+
     internal static bool IsSaved(string? status) => status is "Unloaded" or "Loading" or "Loaded";
 
     internal static bool IsCompletedDownload(int status, string? state) =>

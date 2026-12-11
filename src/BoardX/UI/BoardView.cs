@@ -39,7 +39,7 @@ public sealed class BoardView : BSMLResourceViewController
     private bool _renderingSnapshotCaptured;
     private Coroutine? _renderingSnapshot;
     internal ReplayTabController? Replay { get; set; }
-    internal BeatmapKey? ReplayMapKey { get; set; }
+    internal Func<BeatmapKey?>? ResolveReplayMapKey { get; set; }
 
     internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
     { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; session.RatingsChanged += RenderRatings; }
@@ -103,7 +103,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table.SetDetailsColumns(_detailsColumns);
             _table.OverviewParent = gameObject;
             _table.Replay = Replay;
-            _table.ReplayKey = () => ReplayMapKey;
+            _table.ReplayKey = () => ResolveReplayMapKey?.Invoke();
             _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
             _table.OverviewDebug = message => _logger?.Debug(message);

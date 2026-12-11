@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
@@ -14,13 +13,15 @@ internal sealed class ScoreSaberReplay
     private readonly object _api, _loader;
     private readonly MethodInfo _download, _load, _modifiers;
     private readonly PropertyInfo _gameplayModifiers;
+    private readonly PropertyInfo? _apiStatus;
     private readonly BeatmapLevelsModel _levels;
 
     private ScoreSaberReplay(object api, object loader, MethodInfo download, MethodInfo load, MethodInfo modifiers,
-        PropertyInfo gameplayModifiers, BeatmapLevelsModel levels)
+        PropertyInfo gameplayModifiers, BeatmapLevelsModel levels, PropertyInfo? apiStatus)
     {
         _api = api; _loader = loader; _download = download; _load = load; _modifiers = modifiers;
         _gameplayModifiers = gameplayModifiers; _levels = levels;
+        _apiStatus = apiStatus;
     }
 
     internal static ScoreSaberReplay Create(DiContainer menu, BeatmapLevelsModel? levels, Action<string> log)
@@ -41,8 +42,12 @@ internal sealed class ScoreSaberReplay
         var map = BeatLeaderContract.RequireType(assembly.GetType, "ScoreSaber.Core.Gameplay.GameplayModifiersMap");
         var modifiers = BeatLeaderContract.Method(converter, "FromCodes", true, map, typeof(string[]), typeof(bool));
         var gameplay = BeatLeaderContract.Property(map, "GameplayModifiers", false, typeof(GameplayModifiers));
-        log($"SS replay {assembly.GetName().Version}: Load/{load.GetParameters().Length}");
-        return new ScoreSaberReplay(Resolve(api), Resolve(loader), download, load, modifiers, gameplay, levels);
+        log($"SS replay {assembly.GetName().Version}: signatures verified, Load/{load.GetParameters().Length}");
+        var status = assembly.GetType("ScoreSaber.Core.Api.Generated.ApiException")?.GetProperty("StatusCode");
+        var service = new ScoreSaberReplay(Resolve(api), Resolve(loader), download, load, modifiers, gameplay, levels,
+            status?.PropertyType == typeof(int) ? status : null);
+        log("SS replay: API client, replay loader and beatmap services resolved");
+        return service;
 
         object Resolve(Type type)
         {
@@ -54,18 +59,26 @@ internal sealed class ScoreSaberReplay
 
     internal async Task<string> PlayAsync(ScoreOverview score, BeatmapKey key, Action downloading, Action handoff, CancellationToken token)
     {
-        if (score.Provider != RatingProvider.ScoreSaber || !score.HasScoreSaberReplay
-            || !int.TryParse(score.ScoreId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) || id <= 0)
-            return "SS replay unavailable";
-        if (BoardLeaderboard.ToMap(key)?.Equals(score.Map) != true) return "SS replay map selection changed";
+        var unavailable = ReplayRules.ScoreSaberUnavailable(score, BoardLeaderboard.ToMap(key)?.Equals(score.Map) == true);
+        if (unavailable != null) return unavailable;
+        ReplayRules.TryScoreId(score.ScoreId, out var id);
         var level = _levels.GetBeatmapLevel(key.levelId);
         if (level == null || score.Map.Mode != "Standard") return "SS replay map unavailable";
         token.ThrowIfCancellationRequested();
-        var transfer = (Task<byte[]>)_download.Invoke(_api, new object[] { id, token })!;
-        downloading();
-        var bytes = await transfer;
+        byte[] bytes;
+        try
+        {
+            var transfer = (Task<byte[]>)_download.Invoke(_api, new object[] { id, token })!;
+            downloading();
+            bytes = await transfer;
+        }
+        catch (Exception error) when (ReplayRules.IsMissingScoreSaberReplay(ApiStatus(error)))
+        {
+            token.ThrowIfCancellationRequested();
+            return "No replay available for this ScoreSaber score";
+        }
         token.ThrowIfCancellationRequested();
-        if (bytes == null || bytes.Length == 0) return "SS replay data unavailable";
+        if (bytes == null || bytes.Length == 0) return "No replay available for this ScoreSaber score";
         var codes = (score.Modifiers ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
         var gameplay = _gameplayModifiers.GetValue(_modifiers.Invoke(null, new object[] { codes, false }));
         if (gameplay == null) return "SS replay modifiers unavailable";
@@ -75,5 +88,11 @@ internal sealed class ScoreSaberReplay
             : new object[] { bytes, level, key, gameplay, score.Name ?? "?" };
         await (Task)_load.Invoke(_loader, args)!;
         return "Replay handed to ScoreSaber";
+    }
+
+    private int? ApiStatus(Exception error)
+    {
+        var cause = error is TargetInvocationException { InnerException: { } inner } ? inner : error;
+        return _apiStatus?.DeclaringType?.IsInstanceOfType(cause) == true ? (int?)_apiStatus.GetValue(cause) : null;
     }
 }
