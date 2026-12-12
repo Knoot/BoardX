@@ -205,7 +205,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         UnwatchProfileGameplay();
         _profiles.SetAccount(null);
         _profileOwner = null;
-        _profileAfterPlay = 0;
         RejectReplayPage("disabled");
         UpdateShadowObserver();
         SceneManager.activeSceneChanged -= OnSceneChanged;
@@ -289,7 +288,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void StopLoading(string reason = "hidden")
     {
         CancelProfiles();
-        CancelProfileResearch();
+        if (_menuActive) ClearProfileResearch();
+        else CancelProfileResearch();
         ResetShadowNavigation();
         _observed = null;
         _scopeResolution?.Cancel();
@@ -332,7 +332,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             return;
         }
         CancelProfiles();
-        CancelProfileResearch();
+        if (_menuActive) ClearProfileResearch();
+        else CancelProfileResearch();
         _scopeResolution?.Cancel();
         _scopeResolution = null;
         if (_handoff != null)
@@ -580,7 +581,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             if (!resolution.IsCompleted)
             {
                 CancelProfiles();
-                CancelProfileResearch();
+                InterruptProfileSample();
                 if (!_restoreIndependentPage || !_session.CanRetainDuringScopeResolution(query))
                     _session.SuspendSelection(query.Map);
             }
@@ -636,7 +637,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         ClearProfileResearch();
         _profiles.SetAccount(null);
         _profileOwner = null;
-        _profileAfterPlay = 0;
         ClearProfileView();
         _profilePending = PlayerProfileRequest.Open;
         if (_view?.Visible != true && _shadowNavigation != null)

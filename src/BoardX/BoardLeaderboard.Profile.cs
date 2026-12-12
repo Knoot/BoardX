@@ -11,7 +11,6 @@ internal sealed partial class BoardLeaderboard
     private CancellationTokenSource? _profileWork;
     private PlayerProfileRequest? _profilePending = PlayerProfileRequest.Open;
     private string? _profileOwner;
-    private int _profileAfterPlay;
     private bool _profileReplayExit;
     private Task? _profileTable;
     private StandardLevelScenesTransitionSetupDataSO? _profileGameplaySetup;
@@ -48,14 +47,14 @@ internal sealed partial class BoardLeaderboard
     private void ProfileGameplayFinished(StandardLevelScenesTransitionSetupDataSO setup, LevelCompletionResults result)
     {
         if (_profileGameplaySetup != setup || result.levelEndStateType != LevelCompletionResults.LevelEndStateType.Cleared) return;
-        _profileAfterPlay = 7;
+        _profiles.MarkAfterPlay(_profileOwner);
         RecordProfileResearchOrigin();
     }
 
     private void OnProfileTableLoad(Task table)
     {
         if (ReferenceEquals(_profileTable, table) && _profileWork != null) return;
-        if (!table.IsCompleted) CancelProfileResearch();
+        if (!table.IsCompleted) InterruptProfileSample();
         CancelProfiles();
         if (!CanLoadProfile) return;
         _profileTable = table;
@@ -81,18 +80,31 @@ internal sealed partial class BoardLeaderboard
         try
         {
             var token = work.Token;
+            var revision = _profiles.AccountRevision;
             var player = await _localPlayer.GetAsync(token);
             token.ThrowIfCancellationRequested();
             if (!CanLoadProfile) return;
             var id = player?.ProfileId;
+            if (!_profiles.TrySetAccount(id, revision)) return;
             if (_profileOwner != id)
             {
-                CancelProfileResearch();
+                ClearProfileResearch();
                 _profileOwner = id;
                 ClearProfileView();
                 _profilePending ??= PlayerProfileRequest.Open;
+                if (_query is { PlayerId: not null } previous && previous.PlayerId != id)
+                {
+                    ResetShadowNavigation();
+                    _session.SuspendSelection(previous.Map);
+                    _session.InvalidateCountry(previous);
+                    _independentPage = null;
+                    _restoreIndependentPage = false;
+                    _pageNumber = 1;
+                    _query = new LeaderboardQuery(previous.Provider, previous.Map, 1, previous.Selection);
+                    ResolveNormal();
+                    return;
+                }
             }
-            _profiles.SetAccount(id);
             if (id == null) return;
             var pending = _profilePending;
             var reason = pending ?? PlayerProfileRequest.Open;
@@ -110,29 +122,28 @@ internal sealed partial class BoardLeaderboard
                 Fetch(RatingProvider.ScoreSaber), Fetch(RatingProvider.AccSaberReloaded));
             token.ThrowIfCancellationRequested();
             if (_profilePending == pending) _profilePending = null;
-            if (_query is { Selection: LeaderboardScope.Country, Country: not null } query && query.PlayerId == id
-                && _profiles.Peek(query.Provider, id)?.Country is { } country && country != query.Country)
+            if (_query is { Selection: LeaderboardScope.Country } query && (query.PlayerId == id || query.PlayerId == null)
+                && _profiles.GetCountry(query.Provider, id) != query.Country)
             {
+                var country = _profiles.GetCountry(query.Provider, id);
+                ResetShadowNavigation();
                 _session.SuspendSelection(query.Map);
-                _query = new LeaderboardQuery(query.Provider, query.Map, 1, query.Selection, country, id);
+                _session.InvalidateCountry(query);
+                _query = new LeaderboardQuery(query.Provider, query.Map, 1, query.Selection, country, country == null ? null : id);
                 _pageNumber = 1;
                 _independentPage = null;
                 _restoreIndependentPage = false;
-                ResolveNormal();
+                _view?.SetQuery(_query, query.Provider);
+                UpdatePanel();
                 return;
             }
             StartProfileProbe(id);
 
             async Task Fetch(RatingProvider provider)
             {
-                var bit = 1 << (int)provider;
-                var afterPlay = (_profileAfterPlay & bit) != 0;
-                var effective = afterPlay && reason != PlayerProfileRequest.Refresh
-                    && _profiles.CanRefreshAfterPlay(provider, id) ? PlayerProfileRequest.AfterPlay : reason;
-                var value = await _profiles.GetAsync(provider, id, effective, token);
+                var value = await _profiles.GetAsync(provider, id, reason, token);
                 token.ThrowIfCancellationRequested();
                 if (!CanLoadProfile || _profileOwner != id) return;
-                if (effective == PlayerProfileRequest.AfterPlay) _profileAfterPlay &= ~bit;
                 _view?.SetProfile(provider, value);
             }
         }

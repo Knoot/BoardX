@@ -360,6 +360,12 @@ internal sealed partial class BoardLeaderboard
                 RejectHandoff(handoff, "selectionOwnerOrCountryUnavailable");
                 return;
             }
+            if (source.Selection == LeaderboardScope.Country && (source.PlayerId is not { } owner
+                || _profiles.GetCountry(source.Provider, owner) != source.Country))
+            {
+                RejectHandoff(handoff, "selectionOwnerOrCountryUnavailable");
+                return;
+            }
             var compatible = source.Provider == hint.Provider;
             var target = compatible ? source : await _scopeResolver.ResolveAsync(hint, token);
             if (!StillHandoff(handoff, token)) return;

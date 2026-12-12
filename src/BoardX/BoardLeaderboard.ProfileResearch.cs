@@ -14,6 +14,7 @@ internal sealed partial class BoardLeaderboard
     private (string Owner, PlayerProfileSnapshot?[] Data)? _profileBaseline;
     private DateTimeOffset? _profileOrigin;
     private CancellationTokenSource? _profileProbeCancellation;
+    private CancellationTokenSource? _profileSampleCancellation;
     private Task _profileProbeTask = Task.CompletedTask;
 
     private void CaptureProfileBaseline(bool replay)
@@ -32,6 +33,7 @@ internal sealed partial class BoardLeaderboard
     }
 
     private void CancelProfileResearch() => _profileProbeCancellation?.Cancel();
+    private void InterruptProfileSample() => _profileSampleCancellation?.Cancel();
 
     private void ClearProfileResearch()
     {
@@ -58,7 +60,8 @@ internal sealed partial class BoardLeaderboard
         {
             var probe = new ProfileUpdateLatencyProbe(_profiles, _journal);
             await probe.RunAsync(id, origin, baseline, () => CanLoadProfile && _profileOwner == id
-                && _settings.ProfileLatencyResearch && _profileTable?.IsCompleted != false, work.Token);
+                && _settings.ProfileLatencyResearch && _profileTable?.IsCompleted != false && _scopeResolution == null,
+                work.Token, measurement => _profileSampleCancellation = measurement);
         }
         catch (Exception error) { _logger.Warn("BoardX profile research: " + error.GetType().Name); }
         finally

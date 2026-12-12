@@ -1,11 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using BoardX.Core;
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 
 namespace BoardX.Tests;
 
@@ -219,6 +221,212 @@ public sealed class PlayerProfileTests
     {
         public Task<PlayerIdentity?> GetAsync(CancellationToken token)
             => Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", Id, "steam", Id));
+    }
+
+    [TestCase("missing", "US")]
+    [TestCase("invalid", "US")]
+    [TestCase("same", "US")]
+    [TestCase("changed", "GB")]
+    [TestCase("404", null)]
+    [TestCase("mismatch", null)]
+    [TestCase("timeout", "US")]
+    public async Task CountryTracksConfirmedProviderState(string change, string? expected)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var calls = 0;
+        using var client = new HttpClient(new Handler((_, _) =>
+        {
+            if (++calls == 1) return Task.FromResult(Response(Bl));
+            return change switch
+            {
+                "missing" => Task.FromResult(Response(Bl.Replace("\"country\":\"US\",", ""))),
+                "invalid" => Task.FromResult(Response(Bl.Replace("US", "ZZ"))),
+                "changed" => Task.FromResult(Response(Bl.Replace("US", "GB"))),
+                "404" => Task.FromResult(Response("", HttpStatusCode.NotFound)),
+                "mismatch" => Task.FromResult(Response(Bl.Replace(Id, "2"))),
+                "timeout" => Task.FromException<HttpResponseMessage>(new TaskCanceledException()),
+                _ => Task.FromResult(Response(Bl))
+            };
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport, clock: () => now);
+        var resolver = new ScopeResolver(profiles, new Local());
+        var query = new LeaderboardQuery(RatingProvider.BeatLeader, new MapContext(new string('A', 40), "Expert", "Standard"),
+            1, LeaderboardScope.Country);
+        var old = await resolver.ResolveAsync(query, default);
+        Assert.That(old.Country, Is.EqualTo("US"));
+        now = now.AddSeconds(10);
+        await profiles.GetAsync(query.Provider, Id, PlayerProfileRequest.Refresh, default);
+        Assert.That((await resolver.ResolveAsync(old, default)).Country, Is.EqualTo(expected));
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task PostPlayIsDeferredAndRefreshCanSatisfyIt(bool manual)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var calls = 0;
+        using var client = new HttpClient(new Handler((_, _) => Task.FromResult(Response(++calls == 1 ? Bl : Bl.Replace("101", "102")))));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport, clock: () => now);
+        var provider = RatingProvider.BeatLeader;
+        profiles.SetAccount(Id);
+        await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
+        profiles.MarkAfterPlay(Id);
+        now = now.AddSeconds(9);
+        Assert.That((await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default)).GlobalRank, Is.EqualTo(101));
+        Assert.That(calls, Is.EqualTo(1));
+        now = now.AddSeconds(manual ? 1 : 21);
+        Assert.That((await profiles.GetAsync(provider, Id, manual ? PlayerProfileRequest.Refresh : PlayerProfileRequest.Open, default))
+            .GlobalRank, Is.EqualTo(102));
+        now = now.AddSeconds(30);
+        await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task SentCancellationConsumesRefreshIntervalWithoutCreatingSnapshot()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var calls = 0;
+        var sent = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var client = new HttpClient(new Handler(async (_, token) =>
+        {
+            if (++calls == 1)
+            {
+                sent.TrySetResult(true);
+                await Task.Delay(Timeout.Infinite, token);
+            }
+            return Response(Bl);
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport, clock: () => now);
+        profiles.SetAccount(Id);
+        using var cancellation = new CancellationTokenSource();
+        var first = profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Refresh, cancellation.Token);
+        await sent.Task;
+        cancellation.Cancel();
+        Assert.CatchAsync<OperationCanceledException>(async () => await first);
+        await profiles.DrainAsync();
+        Assert.That(profiles.Peek(RatingProvider.BeatLeader, Id), Is.Null);
+        await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Refresh, default);
+        Assert.That(calls, Is.EqualTo(1));
+        now = now.AddSeconds(10);
+        await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Refresh, default);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task CancelledQueuedRefreshDoesNotConsumeInterval()
+    {
+        var blocked = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        using var client = new HttpClient(new Handler((_, _) => ++calls == 1 ? blocked.Task : Task.FromResult(Response(Bl))));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport);
+        profiles.SetAccount(Id);
+        var provider = RatingProvider.BeatLeader;
+        var primary = transport.GetAsync(provider, "https://example.invalid/primary", default);
+        using var cancellation = new CancellationTokenSource();
+        var queued = profiles.GetAsync(provider, Id, PlayerProfileRequest.Refresh, cancellation.Token);
+        cancellation.Cancel();
+        Assert.CatchAsync<OperationCanceledException>(async () => await queued);
+        await profiles.DrainAsync();
+        blocked.SetResult(Response("{}"));
+        await primary;
+        Assert.That((await profiles.GetAsync(provider, Id, PlayerProfileRequest.Refresh, default)).State,
+            Is.EqualTo(PlayerProfileState.Available));
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task PostPlayRateLimitPreservesDataAndPendingWithoutExtraGet()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var calls = 0;
+        using var client = new HttpClient(new Handler((_, _) =>
+        {
+            var reply = ++calls == 1 ? Response(Bl) : Response("", HttpStatusCode.TooManyRequests);
+            if (calls > 1) reply.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromHours(1));
+            return Task.FromResult(reply);
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport, clock: () => now);
+        profiles.SetAccount(Id);
+        var provider = RatingProvider.BeatLeader;
+        var first = await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
+        profiles.MarkAfterPlay(Id);
+        now = now.AddSeconds(30);
+        var rejected = await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
+        Assert.That(rejected, Is.EqualTo(first with { State = PlayerProfileState.Stale }));
+        now = now.AddSeconds(30);
+        Assert.That(await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default), Is.EqualTo(rejected));
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [Test]
+    public void OlderIdentityResolutionCannotRestorePreviousAccount()
+    {
+        using var client = new HttpClient();
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport);
+        profiles.SetAccount(Id);
+        var revision = profiles.AccountRevision;
+        profiles.SetAccount("new");
+        Assert.That(profiles.TrySetAccount(Id, revision), Is.False);
+        Assert.That(profiles.TrySetAccount("new", revision), Is.True);
+    }
+
+    [TestCase(false, 6)]
+    [TestCase(true, 0)]
+    public async Task ProbeKeepsSessionWhenFirstMeasurementIsInterrupted(bool noBaseline, int expected)
+    {
+        var origin = DateTimeOffset.UtcNow;
+        var now = origin;
+        var calls = 0;
+        CancellationTokenSource? slot = null;
+        using var client = new HttpClient(new Handler((_, token) =>
+        {
+            if (++calls == 1)
+            {
+                slot!.Cancel();
+                return Task.FromCanceled<HttpResponseMessage>(token);
+            }
+            return Task.FromResult(Response(Bl));
+        }));
+        var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var journal = new DiagnosticJournal(path, "0.17.1", "1.40.8") { Mode = BoardRunMode.Normal };
+        using var transport = new LeaderboardHttpTransport(client, journal: journal);
+        var profiles = new PlayerProfileService(transport, journal, () => now);
+        profiles.SetAccount(Id);
+        var probe = new ProfileUpdateLatencyProbe(profiles, journal, () => now,
+            (duration, _) => { now += duration; return Task.CompletedTask; });
+        try
+        {
+            var baseline = noBaseline ? null : PlayerProfileService.Parse(RatingProvider.BeatLeader, Id, Bl, origin.AddSeconds(-1));
+            await probe.RunAsync(Id, origin, new[] { baseline, null, null }, () => true, default, current => slot = current);
+            await journal.FinishAsync();
+            Assert.That(calls, Is.EqualTo(expected));
+            var records = Directory.GetFiles(path, "*.jsonl").SelectMany(File.ReadLines).Select(JObject.Parse).ToArray();
+            var probeRecords = records.Where(record => (string?)record["kind"] == "profileLatencyProbe").ToArray();
+            Assert.That(probeRecords.Select(record => (string?)record["data"]?["session"]).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(probeRecords.Count(record => (string?)record["detail"] == "sampleSkipped"), Is.EqualTo(noBaseline ? 0 : 1));
+            var http = records.Where(record => (string?)record["kind"] == "http").ToArray();
+            Assert.That(http.Length, Is.EqualTo(expected));
+            if (!noBaseline)
+            {
+                Assert.That(http[0]["data"]?["sentAt"]?.Type, Is.Not.EqualTo(JTokenType.Null));
+                Assert.That(http[0]["data"]?["receivedAt"]?.Type, Is.EqualTo(JTokenType.Null));
+                Assert.That(http[1]["data"]?["receivedAt"]?.Type, Is.Not.EqualTo(JTokenType.Null));
+                Assert.That((string?)http[0]["data"]?["outcome"], Is.EqualTo("cancelled"));
+            }
+        }
+        finally
+        {
+            await journal.FinishAsync();
+            if (Directory.Exists(path)) Directory.Delete(path, true);
+        }
     }
 
     private static HttpResponseMessage Response(string json, HttpStatusCode status = HttpStatusCode.OK)

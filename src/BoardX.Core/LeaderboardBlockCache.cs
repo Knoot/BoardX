@@ -118,6 +118,14 @@ public sealed class LeaderboardBlockCache
         foreach (var key in _pending.Keys.Where(key => map == null || key.Map.Equals(map)).ToArray()) _pending.Remove(key);
     }
 
+    internal void ClearCountry(RatingProvider provider, string owner, string country)
+    {
+        bool Matches(LeaderboardQuery query) => query.Provider == provider && query.Selection == LeaderboardScope.Country
+            && query.PlayerId == owner && query.Country == country;
+        foreach (var key in _blocks.Keys.Where(Matches).ToArray()) _blocks.Remove(key);
+        foreach (var key in _pending.Keys.Where(Matches).ToArray()) _pending.Remove(key);
+    }
+
     private Block? GetFresh(LeaderboardQuery key)
     {
         if (!_blocks.TryGetValue(key, out var block)) return null;

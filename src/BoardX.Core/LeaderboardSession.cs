@@ -427,6 +427,18 @@ public sealed class LeaderboardSession
         finally { if (_metadata != null) await _metadata.FlushAsync(); }
     }
     public void ClearCache() { _cache.Clear(); _blocks?.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
+
+    public void InvalidateCountry(LeaderboardQuery selection)
+    {
+        if (selection.Selection != LeaderboardScope.Country || selection.PlayerId is not { } owner
+            || selection.Country is not { } country) return;
+        var expired = new List<LeaderboardQuery>();
+        foreach (var key in _cache.Keys)
+            if (key.Provider == selection.Provider && key.Selection == LeaderboardScope.Country
+                && key.PlayerId == owner && key.Country == country) expired.Add(key);
+        foreach (var key in expired) _cache.Remove(key);
+        _blocks?.ClearCountry(selection.Provider, owner, country);
+    }
     public void NotifyIdentityChanged()
     {
         CancelPersonal("identityChanged");

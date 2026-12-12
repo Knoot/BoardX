@@ -13,9 +13,10 @@ public sealed class ScopeResolver(PlayerProfileService profiles, ILocalPlayerSou
     {
         if (query.Selection == LeaderboardScope.Global ||
             query.Selection == LeaderboardScope.Following && query.Provider == RatingProvider.ScoreSaber) return query;
+        var revision = profiles.AccountRevision;
         var player = await local.GetAsync(token);
         token.ThrowIfCancellationRequested();
-        if (player == null) return query;
+        if (player == null || !profiles.TrySetAccount(player.ProfileId, revision)) return WithoutCountry(query);
         return await ResolveForPlayerAsync(query, player.ProfileId, token);
     }
 
@@ -23,9 +24,11 @@ public sealed class ScopeResolver(PlayerProfileService profiles, ILocalPlayerSou
     {
         var query = navigation.Query;
         if (query.Selection == LeaderboardScope.Global) return query;
+        var revision = profiles.AccountRevision;
         var player = await local.GetAsync(token);
         token.ThrowIfCancellationRequested();
-        if (player == null || !StringComparer.Ordinal.Equals(player.ProfileId, navigation.Owner)) return null;
+        if (player == null || !StringComparer.Ordinal.Equals(player.ProfileId, navigation.Owner)
+            || !profiles.TrySetAccount(player.ProfileId, revision)) return null;
         var resolved = await ResolveForPlayerAsync(query, player.ProfileId, token);
         return resolved.Selection == LeaderboardScope.Country && resolved.Country == null ? null : resolved;
     }
@@ -34,9 +37,13 @@ public sealed class ScopeResolver(PlayerProfileService profiles, ILocalPlayerSou
     {
         if (query.Selection == LeaderboardScope.Following)
             return new LeaderboardQuery(query.Provider, query.Map, query.PageNumber, query.Selection, playerId: id);
-        profiles.SetAccount(id);
-        var snapshot = await profiles.GetAsync(query.Provider, id, PlayerProfileRequest.Country, token);
-        return snapshot.Country == null ? query :
-            new LeaderboardQuery(query.Provider, query.Map, query.PageNumber, query.Selection, snapshot.Country, id);
+        await profiles.GetAsync(query.Provider, id, PlayerProfileRequest.Country, token);
+        var country = profiles.GetCountry(query.Provider, id);
+        return country == null ? WithoutCountry(query) :
+            new LeaderboardQuery(query.Provider, query.Map, query.PageNumber, query.Selection, country, id);
     }
+
+    private static LeaderboardQuery WithoutCountry(LeaderboardQuery query) => query.Selection == LeaderboardScope.Country
+        && (query.Country != null || query.PlayerId != null)
+        ? new LeaderboardQuery(query.Provider, query.Map, query.PageNumber, query.Selection) : query;
 }
