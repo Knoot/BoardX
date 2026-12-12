@@ -13,6 +13,7 @@
     <toggle-setting text="Enabled" value="enabled" apply-on-change="true" />
     <text text="Diagnostics" font-size="5" />
     <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="true" />
+    <toggle-setting text="Profile latency research" value="profile-latency-research" apply-on-change="true" />
     <toggle-setting id="context-handoff-toggle" text="Context Handoff" value="context-handoff"
                     apply-on-change="true"
                     hover-hint="Inherit leaderboard provider, scope and page when switching to BoardX. Requires Shadow Mode." />

@@ -34,6 +34,13 @@ internal sealed class ModSettings(BoardConfig config, Action changed, Func<Task>
         set { if (config.ContextHandoff != value) { config.ContextHandoff = value; changed(); } }
     }
 
+    [UIValue("profile-latency-research")]
+    public bool ProfileLatencyResearch
+    {
+        get => config.ProfileLatencyResearch;
+        set { if (config.ProfileLatencyResearch != value) { config.ProfileLatencyResearch = value; changed(); } }
+    }
+
     [UIAction("#post-parse")]
     private void UpdateInteractivity()
     {

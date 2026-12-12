@@ -29,6 +29,8 @@ public sealed class BoardView : BSMLResourceViewController
     internal bool Visible => _visible;
     internal Action<bool>? VisibilityChanged;
     internal Func<bool>? CanLoad;
+    internal Action<Task>? LoadStarted;
+    internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
     internal Func<bool>? CanMaskNativeHeader;
     internal Action? OpenSettings;
     internal Action? CloseSettings;
@@ -62,7 +64,12 @@ public sealed class BoardView : BSMLResourceViewController
     {
         _pointsColumns = columns;
         _table?.SetPointsColumns(columns);
-        if (_session != null) _ = ObserveAsync(_session.SetPointsColumnsAsync(columns));
+        if (_session != null)
+        {
+            var load = _session.SetPointsColumnsAsync(columns);
+            if (_visible && !load.IsCompleted) LoadStarted?.Invoke(load);
+            _ = ObserveAsync(load);
+        }
     }
 
     internal void SetScoreVisible(bool visible)
@@ -311,7 +318,9 @@ public sealed class BoardView : BSMLResourceViewController
     private void StartLoad(bool refresh)
     {
         if (_session == null || !_parsed || CanLoad?.Invoke() == false) return;
-        _ = ObserveAsync(_session.ShowAsync(_query, refresh));
+        var load = _session.ShowAsync(_query, refresh);
+        LoadStarted?.Invoke(load);
+        _ = ObserveAsync(load);
         // Re-enabling after a parent toggle may preserve the same query/state.
         _table?.Render(_session.State, _provider);
         RenderRatings();
@@ -339,7 +348,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         Hide();
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
-        _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null;
+        _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
         OpenSettings = null; CloseSettings = null; Refresh = null; PageAction = null; ScopeAction = null;
     }

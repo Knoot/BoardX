@@ -547,6 +547,8 @@ internal sealed partial class BoardTable : MonoBehaviour
         foreach (var hint in _cellHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         HidePlayerHints();
+        foreach (var hint in _profileHints)
+            if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
     }
     private static string SafeName(string name) => name.Replace('\r', ' ').Replace('\n', ' ').Replace('\u2028', ' ').Replace('\u2029', ' ');
     private static void FitText(TMP_Text text, float maximum)

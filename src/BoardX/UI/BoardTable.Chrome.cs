@@ -65,6 +65,7 @@ internal sealed partial class BoardTable
             _rowSurfaces[i] = _graphics.Panel(_rowParents[i], null, i % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface);
         for (var i = 0; i < _ratingSurfaces.Length; i++)
             _ratingSurfaces[i] = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        CreateProfile(root);
 
         _title = CreateText(root, "BoardX");
         _title.fontStyle = FontStyles.Bold;
@@ -176,16 +177,18 @@ internal sealed partial class BoardTable
                 BoardStyle.ScopeWidth, BoardStyle.ScopeButtonHeight);
 
         var ratingX = pad + BoardStyle.ScopeWidth + gap;
+        LayoutProfile(ratingX, infoY, width - pad - ratingX);
+        var ratingY = infoY + 2 * (BoardStyle.ScopeButtonHeight + gap);
         var cardWidth = (width - pad - ratingX - 2 * gap) / 3;
         for (var i = 0; i < _ratingSurfaces.Length; i++)
         {
             var x = ratingX + i * (cardWidth + gap);
             var iconSpace = i < _stars.Length ? BoardStyle.ControlWidth * .6f : 0f;
-            Place(_ratingSurfaces[i].rectTransform, x, infoY, cardWidth, BoardStyle.InformationHeight);
-            Place(_ratingLabels[i].rectTransform, x + pad, infoY, cardWidth - 2 * pad - iconSpace, BoardStyle.InformationHeight);
+            Place(_ratingSurfaces[i].rectTransform, x, ratingY, cardWidth, BoardStyle.ScopeButtonHeight);
+            Place(_ratingLabels[i].rectTransform, x + pad, ratingY, cardWidth - 2 * pad - iconSpace, BoardStyle.ScopeButtonHeight);
             FitText(_ratingLabels[i], BoardStyle.LabelFont);
             if (i < _stars.Length)
-                Place(_stars[i].rectTransform, x + cardWidth - pad - iconSpace, infoY + (BoardStyle.InformationHeight - iconSpace) / 2,
+                Place(_stars[i].rectTransform, x + cardWidth - pad - iconSpace, ratingY + (BoardStyle.ScopeButtonHeight - iconSpace) / 2,
                     iconSpace, iconSpace);
         }
 

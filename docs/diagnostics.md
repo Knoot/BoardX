@@ -1,5 +1,7 @@
 # Mod Settings, Shadow Mode и диагностика BoardX 0.11.0
 
+В 0.17.0 журнал различает операции `playerProfile` и исследовательские `profileLatencyProbe`. Порядок включения исследования, метрики и правила корреляции описаны в [Player Profile](player-profile.md#временное-исследование-profile-res-05).
+
 [Требования](../BoardX_SPEC.md#106-mod-settings-и-shadow-mode-011x) · [Работы и игровая приёмка](backlog.md#mod-settings-и-shadow-mode-011x)
 
 ## Настройки и жизненный цикл

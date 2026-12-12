@@ -88,7 +88,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         var cache = new RatingMetadataCache(metadata.LoadAsync,
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
-        _scopeResolver = new ScopeResolver(_transport, _localPlayer);
+        _profiles = new PlayerProfileService(_transport, _journal);
+        _scopeResolver = new ScopeResolver(_profiles, _localPlayer);
         var blocks = new LeaderboardBlockCache(_journal);
         var missing = new PersonalNotFoundCache(_journal);
         var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
@@ -112,6 +113,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
         _view.VisibilityChanged = OnVisibilityChanged;
+        _view.LoadStarted = OnProfileTableLoad;
         _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null
             && !_handoffPending && _replayReturn == null;
         _view.CanMaskNativeHeader = () => AcceptSelection;
@@ -125,7 +127,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _columnSettings.Show(view.gameObject, message => _logger.Warn("BoardX settings: " + message));
         };
         view.CloseSettings = _columnSettings.Hide;
-        view.Refresh = () => ResolveNormal(refresh: true);
+        view.Refresh = () =>
+        {
+            _profilePending = PlayerProfileRequest.Refresh;
+            ResolveNormal(refresh: true);
+        };
         view.ScopeAction = SelectScope;
         view.PageAction = action =>
         {
@@ -147,6 +153,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ApplySettings()
     {
         if (_disposed) return;
+        if (!_settings.ProfileLatencyResearch) ClearProfileResearch();
         var previous = _appliedSettings;
         var current = (_settings.Enabled, Shadow: _settings.ShadowMode, Handoff: _settings.ContextHandoff);
         _appliedSettings = current;
@@ -193,6 +200,12 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        CancelProfiles();
+        ClearProfileResearch();
+        UnwatchProfileGameplay();
+        _profiles.SetAccount(null);
+        _profileOwner = null;
+        _profileAfterPlay = 0;
         RejectReplayPage("disabled");
         UpdateShadowObserver();
         SceneManager.activeSceneChanged -= OnSceneChanged;
@@ -235,8 +248,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnTransitionStarted(GameScenesManager.SceneTransitionType type, float duration) => SetMenuActive(false);
 
-    private void OnTransitionFinished(GameScenesManager.SceneTransitionType type, ScenesTransitionSetupDataSO setup, DiContainer container) =>
+    private void OnTransitionFinished(GameScenesManager.SceneTransitionType type, ScenesTransitionSetupDataSO setup, DiContainer container)
+    {
+        WatchProfileGameplay(setup as StandardLevelScenesTransitionSetupDataSO);
         SetMenuActive(SceneManager.GetActiveScene().name == "MainMenu");
+    }
 
     private void SetMenuActive(bool active)
     {
@@ -248,6 +264,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer.SetActive(_menuActive);
         if (!_menuActive)
         {
+            CaptureProfileBaseline(_replayReturn != null);
             _replayReturn?.ExitMenu();
             _restoredReplayPage = null;
             _view?.CloseScoreOverview();
@@ -261,6 +278,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         else
         {
+            _profilePending ??= PlayerProfileRequest.Open;
             RecordHandoffSetting();
             var detail = UnityEngine.Object.FindObjectOfType<StandardLevelDetailView>();
             if (detail != null && detail.isActiveAndEnabled) ObserveSelection(detail);
@@ -270,6 +288,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void StopLoading(string reason = "hidden")
     {
+        CancelProfiles();
+        CancelProfileResearch();
         ResetShadowNavigation();
         _observed = null;
         _scopeResolution?.Cancel();
@@ -301,6 +321,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _normalVisible = visible;
         if (visible)
         {
+            _profilePending ??= PlayerProfileRequest.Open;
             _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _settings.ShadowMode, false);
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
@@ -310,6 +331,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             }
             return;
         }
+        CancelProfiles();
+        CancelProfileResearch();
         _scopeResolution?.Cancel();
         _scopeResolution = null;
         if (_handoff != null)
@@ -553,9 +576,14 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scopeResolution = request;
         try
         {
-            var resolution = _scopeResolver.ResolveAsync(query, request.Token, refresh);
-            if (!resolution.IsCompleted && (!_restoreIndependentPage || !_session.CanRetainDuringScopeResolution(query)))
-                _session.SuspendSelection(query.Map);
+            var resolution = _scopeResolver.ResolveAsync(query, request.Token);
+            if (!resolution.IsCompleted)
+            {
+                CancelProfiles();
+                CancelProfileResearch();
+                if (!_restoreIndependentPage || !_session.CanRetainDuringScopeResolution(query))
+                    _session.SuspendSelection(query.Map);
+            }
             var resolved = await resolution;
             if (!ReferenceEquals(_scopeResolution, request) || request.IsCancellationRequested || _view?.Visible != true) return;
             _scopeResolution = null;
@@ -604,6 +632,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        CancelProfiles();
+        ClearProfileResearch();
+        _profiles.SetAccount(null);
+        _profileOwner = null;
+        _profileAfterPlay = 0;
+        ClearProfileView();
+        _profilePending = PlayerProfileRequest.Open;
         if (_view?.Visible != true && _shadowNavigation != null)
             StopShadowNavigation("identityChanged");
         else if (_view?.Visible == true && (_handoffPending || SelectedScope != LeaderboardScope.Global))
@@ -615,6 +650,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             return;
         }
         _session.NotifyIdentityChanged();
+        if (_view?.Visible == true) OnProfileTableLoad(_session.DrainAsync());
     }
 
     private void OnStateChanged(LeaderboardState state)
@@ -657,7 +693,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private async System.Threading.Tasks.Task ReleaseTransportAsync()
     {
-        try { await _session.DrainAsync(); await _journal.FinishAsync(); }
+        try { await _profileProbeTask; await _profiles.DrainAsync(); await _session.DrainAsync(); await _journal.FinishAsync(); }
         catch (Exception ex) { _logger.Warn("BoardX shutdown: " + ex.GetType().Name); }
         finally { _transport.Dispose(); _client.Dispose(); }
     }

@@ -26,6 +26,8 @@ public class BoardConfig
     public virtual string SelectedScope { get; set; } = "Global";
     public virtual bool Enabled { get; set; } = true;
     public virtual bool ShadowMode { get; set; }
+    // TEMPORARY RESEARCH ONLY — PROFILE-RES-05. Remove after latency measurements.
+    public virtual bool ProfileLatencyResearch { get; set; }
     public virtual bool ContextHandoff { get; set; } = Core.BoardRunPolicy.DefaultContextHandoff;
 
     internal bool CanConfigureHandoff => Core.BoardRunPolicy.CanConfigureHandoff(Enabled, ShadowMode);

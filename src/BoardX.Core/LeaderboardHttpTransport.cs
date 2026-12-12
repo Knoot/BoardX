@@ -30,7 +30,8 @@ public sealed class LeaderboardHttpTransport : IDisposable
     }
 
     public async Task<string> GetAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata = false,
-        string kind = "primary", int? page = null, int? pageSize = null)
+        string kind = "primary", int? page = null, int? pageSize = null, string? correlation = null,
+        Func<bool>? canSend = null)
     {
         if (metadata) kind = "metadata";
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
@@ -38,7 +39,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
         var activity = _journal?.CurrentActivity;
         void RecordCancellation(string phase, double queueMs, double executionMs = 0) =>
             _journal?.Record(mode, "httpCancelled", kind + ":" + phase, provider, executionMs,
-                data: new { queueMs, page, pageSize, outcome = "cancelled", reason = activity?.CancellationReason ?? "callerOrBudget" });
+                data: new { queueMs, page, pageSize, correlation, outcome = "cancelled", reason = activity?.CancellationReason ?? "callerOrBudget" });
         var gate = metadata ? _metadataGates[(int)provider] : _providerScoreGates?[(int)provider] ?? _scoreGate;
         try { await gate.WaitAsync(cancellationToken).ConfigureAwait(false); }
         catch (OperationCanceledException)
@@ -49,6 +50,11 @@ public sealed class LeaderboardHttpTransport : IDisposable
         }
         try
         {
+            if (canSend?.Invoke() == false)
+            {
+                RecordCancellation("queued", DiagnosticJournal.Milliseconds(queued));
+                throw new OperationCanceledException();
+            }
             lock (_backoffLock)
                 if (DateTimeOffset.UtcNow < _retryAt[(int)provider])
                     throw new ProviderException(provider + " rate limit: retry later.", 429, _retryAt[(int)provider] - DateTimeOffset.UtcNow);
@@ -62,7 +68,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.16.2");
+                request.Headers.UserAgent.ParseAdd("BoardX/0.17.0");
                 cancellationToken.ThrowIfCancellationRequested();
                 sent = Stopwatch.GetTimestamp();
                 if (mode == BoardRunMode.Normal) Interlocked.Increment(ref _normalRequests);
@@ -119,7 +125,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 if (sent != 0)
                 {
                     _journal?.Record(mode, "http", kind, provider, DiagnosticJournal.Milliseconds(sent), received,
-                        data: new { queueMs, page, pageSize, outcome, status, reason = outcome == "cancelled" ? activity?.CancellationReason ?? "callerOrBudget" : null });
+                        data: new { queueMs, page, pageSize, correlation, outcome, status, reason = outcome == "cancelled" ? activity?.CancellationReason ?? "callerOrBudget" : null });
                 }
             }
         }
