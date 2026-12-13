@@ -32,6 +32,9 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
     internal bool CanShowFc => Details.FullCombo == false
         || Details.FullCombo == null && (Details.BadCuts > 0 || Details.MissedNotes > 0);
 
+    internal double? ApplicableFcPoints => Provider == RatingProvider.BeatLeader && CanShowFc && Points > 0
+        && Details.Analytics?.FcPp is double value && value > 0 && !double.IsInfinity(value) ? value : null;
+
     internal Uri? ProfileLink()
     {
         if (string.IsNullOrWhiteSpace(PlayerId) || PlayerId is "." or "..") return null;

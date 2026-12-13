@@ -35,6 +35,8 @@ internal sealed record ScoreAnalytics(double? JumpDistance, double? Height, doub
     internal static bool NeedsLoad(int tab, bool accuracyHovered, ScoreOverview score) =>
         tab is >= 1 and <= 4 || tab == 0 && accuracyHovered && score.Provider == RatingProvider.ScoreSaber && score.CanShowFc;
 
+    internal static double? GridPercentage(double? averageCut) => averageCut / 115 * 100;
+
     internal static ScoreAnalytics Parse(RatingProvider provider, string json)
     {
         var root = ScoreJson.Read(json);

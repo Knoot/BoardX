@@ -19,7 +19,10 @@ internal sealed partial class ScoreOverviewModal
     private readonly RectTransform[] _analyticsPanels = new RectTransform[4];
     private readonly (TMP_Text Caption, TMP_Text Value)[] _technical = new (TMP_Text, TMP_Text)[8];
     private readonly (TMP_Text Caption, TMP_Text Value)[,] _hands = new (TMP_Text, TMP_Text)[2, 10];
-    private readonly (Image Cell, TMP_Text Text)[] _grid = new (Image, TMP_Text)[12];
+    private readonly (Image Cell, TMP_Text Text, TMP_Text Percentage)[] _grid = new (Image, TMP_Text, TMP_Text)[12];
+    private readonly Color[] _gridColors = new Color[12];
+    private double?[]? _gridValues;
+    private int _hoveredGrid = -1;
     private TMP_Text _analyticsStatus = null!, _streak = null!, _graphReadout = null!, _graphMin = null!, _graphMax = null!;
     private ScoreAnalyticsPlot _plot = null!;
     private HoverHint _ppHint = null!;
@@ -31,7 +34,10 @@ internal sealed partial class ScoreOverviewModal
     private void SelectTab(int index)
     {
         if (_tab != index)
+        {
+            SetGridHover(-1);
             foreach (var hint in _hints) BeatSaberUI.HoverHintController.HideHintInstant(hint);
+        }
         _tab = index;
         if (index != 0) _accuracyHover = _ppHover = false;
         _overviewContent.gameObject.SetActive(index == 0);
@@ -96,8 +102,7 @@ internal sealed partial class ScoreOverviewModal
     private void UpdatePpMetric()
     {
         if (_current is not { } score) return;
-        var fc = _ppHover && score.CanShowFc && score.Provider == RatingProvider.BeatLeader && score.Points > 0
-            ? score.Details.Analytics?.FcPp : null;
+        var fc = _ppHover ? score.ApplicableFcPoints : null;
         SetText(_metrics[5].Label, fc.HasValue ? "FC PP" : "PP");
         SetText(_metrics[5].Value, (fc ?? score.ApplicablePoints(_scoreSaberRanked))?.ToString("N2", CultureInfo.InvariantCulture)
             ?? ScoreOverview.Missing);
@@ -153,6 +158,8 @@ internal sealed partial class ScoreOverviewModal
         _analyticsLoad = null;
         request?.Cancel();
         _analyticsResult = null;
+        SetGridHover(-1);
+        _gridValues = null;
         _accuracyHover = _ppHover = false;
         if (_plot != null) _plot.Assign(null);
     }
@@ -171,20 +178,30 @@ internal sealed partial class ScoreOverviewModal
             var x = hand == 0 ? 4 : 41;
             var accent = hand == 0 ? BoardStyle.Mistakes : new Color32(91, 179, 248, 255);
             var area = graphics.Panel(_analyticsPanels[1], null, Color.Lerp(BoardStyle.Surface, accent, .08f));
-            BoardTable.Place(area.rectTransform, x - 1, 19.4f, 34, 25.5f);
+            BoardTable.Place(area.rectTransform, x - 1, 19.3f, 34, 26.2f);
             var title = Label(_analyticsPanels[1], "Hand", hand == 0 ? "Left" : "Right", x, 19.4f, 33, 3, 2.8f);
             title.color = accent;
             for (var i = 0; i < fields.Length; i++)
-                _hands[hand, i] = AnalyticsPair(_analyticsPanels[1], fields[i], x, 22.6f + i * 2.24f, 20, 2.24f);
+                _hands[hand, i] = AnalyticsPair(_analyticsPanels[1], fields[i], x, 22.6f + i * 2.23f, 20, 2.23f);
         }
-        _streak = Label(_analyticsPanels[1], "115 streak", "", 4, 45, 70, 3, 2.5f);
+        _streak = Label(_analyticsPanels[1], "115 streak", "", 4, 46.15f, 70, 2.7f, 2.5f);
         for (var i = 0; i < _grid.Length; i++)
         {
-            var cell = graphics.Panel(_analyticsPanels[2], null, BoardStyle.Alternate);
+            var index = i;
+            var cell = graphics.Panel(_analyticsPanels[2], null, BoardStyle.Alternate, input: true);
             BoardTable.Place(cell.rectTransform, 5 + i % 4 * 17.1f, 21 + i / 4 * 8.8f, 16.7f, 8.4f);
             var label = Label(cell.rectTransform, "Grid cell", "", 0, 0, 16.7f, 8.4f, 3.4f);
             label.alignment = TextAlignmentOptions.Center;
-            _grid[i] = (cell, label);
+            var percentage = Label(cell.rectTransform, "Grid accuracy", "", 0, 4.4f, 16.7f, 3.6f, 2.6f);
+            percentage.alignment = TextAlignmentOptions.Center;
+            percentage.gameObject.SetActive(false);
+            _grid[i] = (cell, label, percentage);
+            var hover = cell.gameObject.AddComponent<ScoreMetricHover>();
+            hover.Changed = over =>
+            {
+                if (over && IsShown && _tab == 3 && _gridValues?[index] != null) SetGridHover(index);
+                else if (!over && _hoveredGrid == index) SetGridHover(-1);
+            };
         }
         var graph = _analyticsPanels[3];
         _graphReadout = Label(graph, "Graph readout", "Overall Accuracy", 4, 19.2f, 70, 3.8f, 2.6f);
@@ -211,7 +228,7 @@ internal sealed partial class ScoreOverviewModal
                 : "Overall Accuracy");
             ApplyPendingTypography();
         };
-        _analyticsStatus = Label(root, "Analytics status", "", 4, 47.8f, 70, 2.8f, 2.4f);
+        _analyticsStatus = Label(root, "Analytics status", "", 4, 48.95f, 70, 2f, 2.4f);
         _analyticsStatus.color = BoardStyle.Secondary;
     }
 
@@ -248,15 +265,20 @@ internal sealed partial class ScoreOverviewModal
                 break;
             case 3:
                 var cells = data?.Grid;
+                if (ReferenceEquals(cells, _gridValues) && cells != null) break;
+                SetGridHover(-1);
+                _gridValues = cells;
                 var min = cells?.Min();
                 var max = cells?.Max();
                 for (var i = 0; i < _grid.Length; i++)
                 {
                     var value = cells?[i];
                     SetText(_grid[i].Text, Format(value));
-                    _grid[i].Cell.color = value is { } number && min is { } low && max is { } high
+                    _gridColors[i] = value is { } number && min is { } low && max is { } high
                         ? Color.Lerp(BoardStyle.You, BoardStyle.Accent, high > low ? (float)((number - low) / (high - low)) : .5f)
                         : BoardStyle.Alternate;
+                    _grid[i].Cell.color = _gridColors[i];
+                    SetText(_grid[i].Percentage, Format(ScoreAnalytics.GridPercentage(value), "%", "F1"));
                 }
                 break;
             case 4:
@@ -264,6 +286,23 @@ internal sealed partial class ScoreOverviewModal
                 SetText(_graphMin, _plot.HasData ? Format(100 * _plot.Minimum) + "%" : "");
                 SetText(_graphMax, _plot.HasData ? Format(100 * _plot.Maximum) + "%" : "");
                 break;
+        }
+    }
+
+    private void SetGridHover(int index)
+    {
+        if (index == _hoveredGrid) return;
+        if (_hoveredGrid >= 0) UpdateCell(_hoveredGrid, false);
+        _hoveredGrid = index;
+        if (index >= 0) UpdateCell(index, true);
+        ApplyPendingTypography();
+
+        void UpdateCell(int cellIndex, bool active)
+        {
+            var (cell, text, percentage) = _grid[cellIndex];
+            text.rectTransform.anchoredPosition = new Vector2(0, active ? 1.5f : 0);
+            percentage.gameObject.SetActive(active);
+            cell.color = active ? Color.Lerp(_gridColors[cellIndex], BoardStyle.Text, .18f) : _gridColors[cellIndex];
         }
     }
 

@@ -100,6 +100,35 @@ public sealed class ScoreAnalyticsTests
         Assert.That(ScoreJson.PlayDetails(score, BL).Analytics!.AccuracyPp, Is.EqualTo(300));
     }
 
+    [TestCase(112.75749, "98.0")]
+    [TestCase(0d, "0.0")]
+    [TestCase(115d, "100.0")]
+    [TestCase(null, null)]
+    public void GridPercentUsesUnroundedPoints(double? cut, string? expected)
+    {
+        Assert.That(ScoreAnalytics.GridPercentage(cut)?.ToString("F1", System.Globalization.CultureInfo.InvariantCulture),
+            Is.EqualTo(expected));
+    }
+
+    [TestCase(BL, 123d, 456d, false, 456d)]
+    [TestCase(BL, 123d, 0d, false, null)]
+    [TestCase(BL, 123d, -1d, false, null)]
+    [TestCase(BL, 123d, double.NaN, false, null)]
+    [TestCase(BL, 123d, double.PositiveInfinity, false, null)]
+    [TestCase(BL, 123d, null, false, null)]
+    [TestCase(BL, 123d, 456d, true, null)]
+    [TestCase(BL, 0d, 456d, false, null)]
+    [TestCase(SS, 123d, 456d, false, null)]
+    public void FcPointsRequiresPositiveValuesAndApplicableBeatLeaderResult(
+        RatingProvider provider, double points, double? fc, bool fullCombo, double? expected)
+    {
+        var analytics = new ScoreAnalyticsOverview(null, null, null, null, fc, null, null, null);
+        var details = new ScorePlayDetails(0, fullCombo ? 0 : 1, null, null, null, fullCombo, analytics: analytics);
+        var score = new ScoreOverview(provider, "fixture", null, null, 1, .9, points, null, null, details, Id,
+            new MapContext(new string('A', 40), "Expert", "Standard"), null, null, null);
+        Assert.That(score.ApplicableFcPoints, Is.EqualTo(expected));
+    }
+
     [TestCase(0, false, SS, false, false)]
     [TestCase(0, true, SS, false, true)]
     [TestCase(0, true, SS, true, false)]

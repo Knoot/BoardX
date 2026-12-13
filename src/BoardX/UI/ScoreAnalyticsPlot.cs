@@ -1,5 +1,6 @@
 using System;
 using BoardX.Core;
+using HMUI;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -11,6 +12,8 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
     private ScoreAnalytics? _data;
     private PointerEventData? _pointer;
     private float _last = float.NaN;
+    private bool _vrPointer;
+    private readonly CurvedCanvasSettingsHelper _curve = new();
     internal double Minimum { get; private set; } = 0;
     internal double Maximum { get; private set; } = 1;
     internal bool HasData { get; private set; }
@@ -43,6 +46,8 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
         var points = _data?.Graph;
         if (points == null || points.Length == 0) return;
         var rect = rectTransform.rect;
+        if (rect.width <= 0 || rect.height <= 0) return;
+        var radius = Curvature;
         Vector2 At(int i, double value) => new(rect.xMin + rect.width * i / Math.Max(1, points.Length - 1),
             rect.yMin + rect.height * (float)((value - Minimum) / (Maximum - Minimum)));
         for (var i = 0; i < points.Length; i++)
@@ -61,17 +66,41 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
 
         void Segment(Vector2 from, Vector2 to, Vector2 normal)
         {
+            // Match ImageView's subdivision budget for wide quads on a curved canvas.
+            var steps = radius > .0001f ? Mathf.Max(1, Mathf.CeilToInt(Mathf.Abs(to.x - from.x) / 10)) : 1;
+            for (var i = 0; i < steps; i++)
+                Quad(Vector2.Lerp(from, to, i / (float)steps), Vector2.Lerp(from, to, (i + 1) / (float)steps), normal);
+        }
+
+        void Quad(Vector2 from, Vector2 to, Vector2 normal)
+        {
             var index = mesh.currentVertCount;
-            mesh.AddVert(from - normal, color, Vector2.zero);
-            mesh.AddVert(from + normal, color, Vector2.zero);
-            mesh.AddVert(to + normal, color, Vector2.zero);
-            mesh.AddVert(to - normal, color, Vector2.zero);
+            Vertex(from - normal);
+            Vertex(from + normal);
+            Vertex(to + normal);
+            Vertex(to - normal);
             mesh.AddTriangle(index, index + 1, index + 2);
             mesh.AddTriangle(index, index + 2, index + 3);
         }
+
+        void Vertex(Vector2 point)
+        {
+            point.x = Mathf.Clamp(point.x, rect.xMin, rect.xMax);
+            point.y = Mathf.Clamp(point.y, rect.yMin, rect.yMax);
+            var uv0 = new Vector4(.5f, .5f, 0, 0);
+            var uv1 = new Vector4((point.x - rect.xMin) / rect.width, (point.y - rect.yMin) / rect.height, 0, 0);
+            // The curved UI shader reads TEXCOORD2.x, as supplied by HMUI.ImageView.
+            mesh.AddVert(point, color, uv0, uv1, new Vector4(radius, 0, 0, 0), Vector4.zero, Vector3.zero, Vector4.zero);
+        }
     }
 
-    public void OnPointerEnter(PointerEventData eventData) => _pointer = eventData;
+    private float Curvature => canvas != null ? _curve.GetCurvedCanvasSettings(canvas)?.radius ?? 0 : 0;
+
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        _pointer = eventData;
+        _vrPointer = eventData.pointerCurrentRaycast.module?.GetType().FullName == "VRUIControls.VRGraphicRaycaster";
+    }
     public void OnPointerExit(PointerEventData eventData) => ClearPointer();
 
     protected override void OnDisable()
@@ -94,7 +123,16 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
         if (_pointer == null || _data == null || rectTransform.rect.width <= 0) return;
         var hit = _pointer.pointerCurrentRaycast;
         if (hit.gameObject == null) return;
-        var local = rectTransform.InverseTransformPoint(hit.worldPosition);
+        var world = hit.worldPosition;
+        var radius = _vrPointer ? Curvature : 0;
+        if (Mathf.Abs(radius) >= .1f && canvas != null)
+        {
+            var root = canvas.rootCanvas.transform;
+            var curved = root.InverseTransformPoint(world);
+            curved.x = radius * Mathf.Atan2(curved.x / radius, 1 + curved.z / radius);
+            world = root.TransformPoint(curved);
+        }
+        var local = rectTransform.InverseTransformPoint(world);
         var u = Mathf.Clamp01((local.x - rectTransform.rect.xMin) / rectTransform.rect.width);
         if (_last == u) return;
         _last = u;
