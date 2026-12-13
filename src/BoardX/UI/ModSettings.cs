@@ -2,6 +2,7 @@ using System;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components.Settings;
 using HMUI;
 using UnityEngine;
 
@@ -10,6 +11,19 @@ namespace BoardX.UI;
 internal sealed class ModSettings(BoardConfig config, Func<Task> openFolder, Func<Task> clear, Action<string> warn, ImageDiagnostics images)
 {
     [UIComponent("clear-confirmation")] private ModalView _confirmation = null!;
+    [UIComponent("enabled-toggle")] private ToggleSetting _enabledToggle = null!;
+    [UIComponent("shadow-toggle")] private ToggleSetting _shadowToggle = null!;
+    [UIComponent("context-handoff-toggle")] private ToggleSetting _handoffToggle = null!;
+
+    [UIAction("#post-parse")]
+    private void RefreshHandoff()
+    {
+        if (_enabledToggle != null && _shadowToggle != null && _handoffToggle != null)
+            _handoffToggle.Interactable = Core.BoardRunPolicy.CanConfigureHandoff(_enabledToggle.Value, _shadowToggle.Value);
+    }
+
+    [UIAction("handoff-availability")]
+    private void OnToggleEdited(bool _) => RefreshHandoff();
     private bool _busy;
     [UIComponent("image-diagnostics")] private ModalView _imageDiagnostics = null!;
     [UIValue("image-diagnostics-enabled")] public bool ImageDiagnosticsEnabled => ImageDiagnostics.Enabled;
@@ -27,6 +41,18 @@ internal sealed class ModSettings(BoardConfig config, Func<Task> openFolder, Fun
     {
         images.Stop();
         _imageDiagnostics.Hide(false, null);
+    }
+
+    [UIAction("next-image-validation")]
+    private void NextImageValidation()
+    {
+        if (ImageDiagnosticsEnabled) _ = images.NextValidationAsync();
+    }
+
+    [UIAction("fail-image-validation")]
+    private void FailImageValidation()
+    {
+        if (ImageDiagnosticsEnabled) _ = images.NextValidationAsync(false);
     }
 
     [UIValue("enabled")]
@@ -65,12 +91,12 @@ internal sealed class ModSettings(BoardConfig config, Func<Task> openFolder, Fun
     [UIValue("resolution")] public int Resolution { get => config.ImageOptions.Size; set => config.AvatarResolution = value; }
     [UIValue("fps")] public int Fps { get => config.ImageOptions.Fps; set => config.AnimationFps = value; }
     [UIValue("animation-size")]
-    public int AnimationSize { get => config.ImageOptions.AnimationMiB; set => config.AnimationMemoryMiB = Math.Min(value, config.ImageOptions.CacheMiB); }
+    public int AnimationSize { get => config.ImageOptions.AnimationMiB; set => config.AnimationMemoryMiB = value; }
     [UIValue("image-cache")]
     public int ImageCache
     {
         get => config.ImageOptions.CacheMiB;
-        set { config.ImageCacheMiB = value; config.AnimationMemoryMiB = config.ImageOptions.AnimationMiB; }
+        set => config.ImageCacheMiB = value;
     }
 
     [UIAction("open-diagnostics")]

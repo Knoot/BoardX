@@ -11,9 +11,9 @@
             pad-left="5"
             pad-right="5">
     <text text="General" font-size="5" />
-    <toggle-setting text="Enabled" value="enabled" apply-on-change="false" />
+    <toggle-setting id="enabled-toggle" text="Enabled" value="enabled" on-change="handoff-availability" apply-on-change="false" />
     <text text="Diagnostics" font-size="5" />
-    <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="false" />
+    <toggle-setting id="shadow-toggle" text="Shadow Mode" value="shadow" on-change="handoff-availability" apply-on-change="false" />
     <toggle-setting text="Profile latency research" value="profile-latency-research" apply-on-change="false" />
     <toggle-setting id="context-handoff-toggle" text="Context Handoff" value="context-handoff"
                     apply-on-change="false"
@@ -35,9 +35,11 @@
   </vertical>
   </scrollable-settings-container>
   <modal id="image-diagnostics" size-delta-x="64" size-delta-y="32" click-off-closes="false">
-    <vertical child-align="LowerCenter" pad-bottom="3">
+    <horizontal child-align="LowerCenter" pad-bottom="1">
+      <button text="Pass / continue" on-click="next-image-validation" />
+      <button text="Fail" on-click="fail-image-validation" />
       <button text="Close" on-click="close-image-diagnostics" />
-    </vertical>
+    </horizontal>
   </modal>
   <modal id="clear-confirmation" size-delta-x="66" size-delta-y="26" click-off-closes="true">
     <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="62" size-delta-y="22" spacing="3" pad-top="3">

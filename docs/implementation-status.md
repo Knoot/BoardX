@@ -1,5 +1,7 @@
 # Статус реализации — 0.12.2
 
+В 0.19.1 добавлены защита handoff page buffer, проверка thread ownership, отложенное применение взаимозависимых настроек и opt-in приёмка production ImageService. [Ограничения проверок](image-validation.md).
+
 В 0.19.0 добавлен production Image System и переход Mod Settings на неизменяемый снимок до Soft Restart. Аватары штатных представлений и игровая приёмка выделены отдельно. [Состояние и ограничения](image-system.md).
 
 В 0.18.0 реализованы Technical, Accuracy, Grid и Graph для первичных скоров BL/SS и FC-показатели по наведению в Overview. [Решения и игровая приёмка](score-analytics.md).

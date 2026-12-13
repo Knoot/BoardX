@@ -112,6 +112,53 @@ public sealed class ImageSystemTests
         Assert.That(body.TooLarge, Is.True);
     }
 
+    [Test]
+    public void CancellingQueuedHandoffSkipsUpload()
+    {
+        using var stop = new CancellationTokenSource();
+        var handoff = new ImageHandoff();
+        stop.Cancel();
+        Assert.Throws<TaskCanceledException>(() => handoff.Wait(stop.Token));
+        handoff.Dispatch(stop.Token, () => Assert.Fail("Cancelled page was accessed."));
+    }
+
+    [Test]
+    public async Task CancellingClaimedHandoffKeepsPageUntilUploadAcknowledges()
+    {
+        using var stop = new CancellationTokenSource();
+        using var finish = new ManualResetEventSlim();
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handoff = new ImageHandoff();
+        var upload = Task.Run(() => handoff.Dispatch(stop.Token, () =>
+        {
+            entered.SetResult(true);
+            finish.Wait(TimeSpan.FromSeconds(5));
+        }));
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stop.Cancel();
+        var waiting = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = Task.Run(() =>
+        {
+            using var signal = stop.Token.Register(() => waiting.SetResult(true));
+            handoff.Wait(stop.Token);
+        });
+        try
+        {
+            await waiting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(owner.IsCompleted, Is.False);
+        }
+        finally { finish.Set(); }
+        await Task.WhenAll(owner, upload).WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public void UploadExceptionPreservesItsType()
+    {
+        var handoff = new ImageHandoff();
+        handoff.Dispatch(default, () => throw new IOException("fixture"));
+        Assert.Throws<IOException>(() => handoff.Wait(default));
+    }
+
     private static byte[] Fixture(string extension) => File.ReadAllBytes(
         Path.Combine(TestContext.CurrentContext.TestDirectory, "Fixtures", "image-probe." + extension));
 }

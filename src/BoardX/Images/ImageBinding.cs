@@ -57,7 +57,7 @@ internal sealed class ImageBinding : MonoBehaviour, IMeshModifier
     private void Refresh()
     {
         var image = _display;
-        var sprite = image?.Sprites[image.Frame / 25];
+        var sprite = image is { Revoked: false } ? image.Sprites[image.Frame / 25] : null;
         _offset = Vector2.zero;
         _scale = 1;
         if (image?.Plan.Route == Core.ImageRoute.Animated && sprite != null)

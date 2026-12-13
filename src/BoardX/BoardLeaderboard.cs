@@ -272,6 +272,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
         _images?.SetMenu(active);
+        _imageDiagnostics.RecordValidationMenu(active, _replayReturn != null);
         if (!active) _imageDiagnostics.Stop();
         _view?.UpdateNativeHeaderMask();
         UpdateShadowObserver();

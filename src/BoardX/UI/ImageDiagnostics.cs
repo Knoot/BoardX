@@ -9,7 +9,7 @@ using UnityEngine;
 namespace BoardX.UI;
 
 // Explicit opt-in test consumer. Ordinary BoardX views never request images.
-internal sealed class ImageDiagnostics(Func<ImageService?> service, Action<string> report)
+internal sealed partial class ImageDiagnostics(Func<ImageService?> service, Action<string> report)
 {
     private CancellationTokenSource? _work;
     private ImageBinding[]? _views;
@@ -18,6 +18,7 @@ internal sealed class ImageDiagnostics(Func<ImageService?> service, Action<strin
     internal async Task StartAsync(RectTransform parent)
     {
         Stop();
+        if (await StartValidationAsync(parent)) return;
         if (service() is not { } images) { report("Image diagnostic: BoardX is disabled."); return; }
         var path = Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "image-test-urls.txt");
         if (!File.Exists(path)) { report("Image diagnostic: image-test-urls.txt is missing."); return; }
@@ -60,6 +61,7 @@ internal sealed class ImageDiagnostics(Func<ImageService?> service, Action<strin
 
     internal void Stop()
     {
+        StopValidationView();
         _work?.Cancel();
         _work = null;
         if (_views == null) return;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -25,8 +26,16 @@ internal sealed class ImageResource(ImagePlan plan, List<Sprite> sprites)
     internal readonly List<Sprite> Sprites = sprites;
     internal long Last;
     internal int Pins, Displays, Frame;
+    internal bool Revoked { get; private set; }
     internal double Elapsed;
     internal event Action? Changed;
+
+    internal void Revoke()
+    {
+        Revoked = true;
+        Changed?.Invoke();
+        Changed = null;
+    }
 
     internal void Advance(double seconds)
     {
@@ -43,10 +52,12 @@ internal sealed class ImageResource(ImagePlan plan, List<Sprite> sprites)
 internal sealed class ImageLease(ImageResource resource, Action<ImageResource> release) : IDisposable
 {
     private Action<ImageResource>? _release = release;
+    private readonly int _owner = Environment.CurrentManagedThreadId;
     internal ImageResource Resource { get; } = resource;
     internal ImageRoute Route => Resource.Plan.Route;
     public void Dispose()
     {
+        if (_owner != Environment.CurrentManagedThreadId) throw new InvalidOperationException("Image lease requires the Unity thread.");
         var callback = _release;
         _release = null;
         callback?.Invoke(Resource);
@@ -60,6 +71,8 @@ internal sealed class ImageService : IDisposable
     private readonly ImageOptions _options;
     private readonly DiagnosticJournal _journal;
     private readonly SynchronizationContext _main;
+    private readonly int _diagnosticPort;
+    private readonly int _owner = Environment.CurrentManagedThreadId;
     private readonly Dictionary<ImageKey, ImageResource> _cache = new();
     private readonly Dictionary<ImageKey, double> _missing = new();
     private readonly List<Job> _jobs = new();
@@ -73,6 +86,7 @@ internal sealed class ImageService : IDisposable
     private readonly ImagePump _pump;
     private Job? _primaryOwner, _decoding;
     private bool _open, _disposed, _dependencyFailed;
+    private CancellationTokenSource? _menuGate;
     private long _serial, _resident, _reserved;
     private double _lastTick;
 
@@ -90,6 +104,8 @@ internal sealed class ImageService : IDisposable
         internal int Slot = -1, Redirects, UploadedBytes;
         internal bool PrimaryOnly, Ready;
         internal double Started;
+        internal long DecodeStarted;
+        internal long DecodeFinished;
         internal ImagePlan? Plan;
         internal Texture2D? IncompleteTexture;
     }
@@ -106,6 +122,8 @@ internal sealed class ImageService : IDisposable
         _options = options;
         _journal = journal;
         _main = SynchronizationContext.Current ?? throw new InvalidOperationException("Unity synchronization context required.");
+        _diagnosticPort = UI.ImageDiagnostics.Enabled &&
+            int.TryParse(Environment.GetEnvironmentVariable("BOARDX_IMAGE_TEST_PORT"), out var port) ? port : -1;
         var host = new GameObject("BoardX Image Service");
         Object.DontDestroyOnLoad(host);
         _pump = host.AddComponent<ImagePump>();
@@ -115,6 +133,7 @@ internal sealed class ImageService : IDisposable
 
     internal Task<ImageResult> AcquireAsync(ImageKey key, CancellationToken token)
     {
+        VerifyOwner();
         if (token.IsCancellationRequested || !_open) return Task.FromCanceled<ImageResult>(new CancellationToken(true));
         if (!Uri.TryCreate(key.Source, UriKind.Absolute, out var address) || !Allowed(address)
             || string.IsNullOrWhiteSpace(key.Identity)) return Failed(ImageFailure.Source);
@@ -145,8 +164,26 @@ internal sealed class ImageService : IDisposable
     }
 
     private static Task<ImageResult> Failed(ImageFailure error) => Task.FromResult(new ImageResult(null, error));
-    private static bool Allowed(Uri? address) => address is { IsAbsoluteUri: true, Scheme: "https" }
-        && address.UserInfo.Length == 0 && !string.IsNullOrEmpty(address.Host);
+    private bool Allowed(Uri? address) => address is { IsAbsoluteUri: true } && address.UserInfo.Length == 0
+        && (address.Scheme == "https" || address.Scheme == "http" && address.IsLoopback && address.Port == _diagnosticPort);
+
+    internal (long Resident, long Reserved, long Retired, int Leases, int Resources, int Jobs) Inspect()
+    {
+        VerifyOwner();
+        return (_resident, _reserved, _retiredBytes, _cache.Values.Sum(value => value.Pins), _cache.Count, _jobs.Count);
+    }
+
+    internal ImageOptions Options => _options;
+    internal void FlushDiagnostics() => _journal.Flush();
+
+    internal ImageService CreateValidationGeneration(ImageOptions options)
+    {
+        VerifyOwner();
+        if (_diagnosticPort < 0) throw new InvalidOperationException("Image validation is not active.");
+        var generation = new ImageService(options, _journal);
+        generation.SetMenu(true);
+        return generation;
+    }
 
     private ImageLease Pin(ImageResource resource)
     {
@@ -169,8 +206,16 @@ internal sealed class ImageService : IDisposable
 
     internal void SetMenu(bool open)
     {
+        VerifyOwner();
         if (_disposed || _open == open) return;
         _open = open;
+        if (open) _menuGate = new CancellationTokenSource();
+        else
+        {
+            _menuGate?.Cancel();
+            _menuGate?.Dispose();
+            _menuGate = null;
+        }
         _pump.enabled = open;
         _lastTick = Time.realtimeSinceStartupAsDouble;
         Record(open ? "menu" : "paused");
@@ -235,7 +280,7 @@ internal sealed class ImageService : IDisposable
                 _pool ??= new ImageBlockPool(_options.PoolBytes));
             job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
-            job.Request.SetRequestHeader("User-Agent", "BoardX/0.19.0");
+            job.Request.SetRequestHeader("User-Agent", "BoardX/0.19.1");
             job.Request.SendWebRequest();
             Record("http");
         }
@@ -296,9 +341,12 @@ internal sealed class ImageService : IDisposable
         ReleaseHttp(job);
         _decoding = _primaryOwner = job;
         job.Ready = false;
-        var stop = job.Stop.Token;
+        var lifetime = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token, _menuGate!.Token);
+        var stop = lifetime.Token;
+        job.DecodeStarted = Stopwatch.GetTimestamp();
         job.Worker = Task.Run(async () =>
         {
+            using var operation = lifetime;
             var entered = false;
             try
             {
@@ -309,7 +357,7 @@ internal sealed class ImageService : IDisposable
                 PrivateDecoder.Decode decode;
                 try { decode = PrivateDecoder.Get(); }
                 catch (Exception) { return ImageFailure.Dependency; }
-                OnMain(stop, () => Record("dependencyReady"));
+                OnMain(stop, () => Record("codecEntry"));
                 decode(input, length, header.Width, header.Height, header.Frames, header.Duration, _options.Size,
                     delays => Admit(job, delays, stop),
                     (page, side, bytes) => OnMain(stop, () => Upload(job, page, side, bytes)),
@@ -330,7 +378,11 @@ internal sealed class ImageService : IDisposable
             }
             catch (CacheFull) { return ImageFailure.CacheLimit; }
             catch (Exception) { return ImageFailure.Decode; }
-            finally { if (entered) Worker.Release(); }
+            finally
+            {
+                job.DecodeFinished = Stopwatch.GetTimestamp();
+                if (entered) Worker.Release();
+            }
         });
         Record("decode");
     }
@@ -368,21 +420,18 @@ internal sealed class ImageService : IDisposable
 
     private void OnMain(CancellationToken stop, Action action)
     {
-        var ack = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _main.Post(_ =>
+        var handoff = new ImageHandoff();
+        _main.Post(_ => handoff.Dispatch(stop, () =>
         {
-            try
-            {
-                if (!_open || stop.IsCancellationRequested) ack.TrySetCanceled();
-                else { action(); ack.TrySetResult(true); }
-            }
-            catch (Exception error) { ack.TrySetException(error); }
-        }, null);
-        ack.Task.Wait(stop);
+            if (!_open) throw new OperationCanceledException();
+            action();
+        }), null);
+        handoff.Wait(stop);
     }
 
     private void Upload(Job job, IntPtr data, int side, int bytes)
     {
+        var started = Stopwatch.GetTimestamp();
         var texture = new Texture2D(side, side, TextureFormat.RGBA32, false, false)
             { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
         job.IncompleteTexture = texture;
@@ -393,7 +442,7 @@ internal sealed class ImageService : IDisposable
         job.Sprites.Add(sprite);
         job.IncompleteTexture = null;
         job.UploadedBytes += bytes;
-        Record("upload");
+        Record("upload", DiagnosticJournal.Milliseconds(started));
     }
 
     private void Complete(Job job, ImageFailure error)
@@ -405,6 +454,7 @@ internal sealed class ImageService : IDisposable
         ImageResource? resource = null;
         if (_decoding == job)
         {
+            Record("decodeExit", (job.DecodeFinished - job.DecodeStarted) * 1000d / Stopwatch.Frequency);
             _decoding = null;
             _reserved = 0;
             if (job.IncompleteTexture is { } partial)
@@ -426,8 +476,9 @@ internal sealed class ImageService : IDisposable
             _missing[job.Key] = Time.realtimeSinceStartupAsDouble + 60;
         }
         if (error == ImageFailure.Dependency) _dependencyFailed = true;
+        if (!cancelled && resource == null && error == ImageFailure.None) error = ImageFailure.Decode;
         if (error != ImageFailure.None) Record(error.ToString());
-        CompleteSubscribers(job, resource, cancelled ? ImageFailure.None : error);
+        CompleteSubscribers(job, resource, error);
         job.Stop.Dispose();
     }
 
@@ -480,10 +531,15 @@ internal sealed class ImageService : IDisposable
 
     public void Dispose()
     {
+        VerifyOwner();
         if (_disposed) return;
         SetMenu(false);
         _disposed = true;
-        foreach (var resource in _cache.Values) Retire(resource.Plan.Bytes, Objects(resource.Sprites));
+        foreach (var resource in _cache.Values)
+        {
+            resource.Revoke();
+            Retire(resource.Plan.Bytes, Objects(resource.Sprites));
+        }
         _cache.Clear();
         _resident = 0;
         _missing.Clear();
@@ -497,14 +553,19 @@ internal sealed class ImageService : IDisposable
         Object.Destroy(_pump.gameObject);
     }
 
+    private void VerifyOwner()
+    {
+        if (_owner != Environment.CurrentManagedThreadId) throw new InvalidOperationException("Image service requires the Unity thread.");
+    }
+
     private async Task FinishDisposedAsync(Job job)
     {
         var result = await job.Worker!;
         Complete(job, result);
     }
 
-    private void Record(string detail) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
-        "images", detail, data: new
+    private void Record(string detail, double milliseconds = 0) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
+        "images", detail, ms: milliseconds, data: new
         {
             resident = _resident, reserved = _reserved, retired = _retiredBytes,
             queued = _jobs.Count, activeHttp = _jobs.Count(job => job.Slot >= 0)
