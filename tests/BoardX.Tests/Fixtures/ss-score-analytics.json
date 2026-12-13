@@ -1,0 +1,97 @@
+{
+  "accLeft": 107.77057538237436,
+  "accRight": 109.41719520789289,
+  "leftAverageCut": [
+    68.08739985433358,
+    9.86380189366351,
+    29.819373634377275
+  ],
+  "rightAverageCut": [
+    69.17336152219873,
+    10.318534178999295,
+    29.925299506694856
+  ],
+  "leftPreswing": 0.9727104261506672,
+  "rightPreswing": 0.9882570768511573,
+  "leftPostswing": 0.9939630752658636,
+  "rightPostswing": 0.9975220628024996,
+  "leftTimeDependence": 0.19260833977442846,
+  "rightTimeDependence": 0.2197922409985968,
+  "leftMiss": 8,
+  "rightMiss": 5,
+  "leftBadCuts": 0,
+  "rightBadCuts": 0,
+  "leftBombs": 0,
+  "rightBombs": 0,
+  "jumpDistance": 15.986666679382324,
+  "averageHeight": 1.8541553020477295,
+  "averageHeadPosition": {
+    "x": -0.01691726091628948,
+    "y": 1.7294472125552698,
+    "z": 0.01245072475060367
+  },
+  "endTime": 368.6177673339844,
+  "max115Streak": 2,
+  "fcAcc": 0.9443924371103093,
+  "maxCombo": 1161,
+  "gridCutDetails": {
+    "grid": [
+      {
+        "count": 187,
+        "avgScore": 108.96256684491979
+      },
+      {
+        "count": 213,
+        "avgScore": 106.93896713615024
+      },
+      {
+        "count": 243,
+        "avgScore": 107.1358024691358
+      },
+      {
+        "count": 173,
+        "avgScore": 109.1907514450867
+      },
+      {
+        "count": 446,
+        "avgScore": 105.78923766816143
+      },
+      {
+        "count": 13,
+        "avgScore": 109.61538461538461
+      },
+      {
+        "count": 24,
+        "avgScore": 111.91666666666667
+      },
+      {
+        "count": 441,
+        "avgScore": 108.97505668934241
+      },
+      {
+        "count": 116,
+        "avgScore": 109.88793103448276
+      },
+      {
+        "count": 431,
+        "avgScore": 110.43155452436194
+      },
+      {
+        "count": 412,
+        "avgScore": 109.85679611650485
+      },
+      {
+        "count": 93,
+        "avgScore": 109.66666666666667
+      }
+    ]
+  },
+  "scoreGraph": [
+    1,
+    1,
+    0.9239571604560495
+  ],
+  "underswingStats": {
+    "fcAcc": 0.1
+  }
+}

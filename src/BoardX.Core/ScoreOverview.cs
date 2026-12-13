@@ -29,6 +29,9 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
     internal double? ApplicablePoints(bool scoreSaberRanked) =>
         Provider != RatingProvider.ScoreSaber || scoreSaberRanked ? Points : null;
 
+    internal bool CanShowFc => Details.FullCombo == false
+        || Details.FullCombo == null && (Details.BadCuts > 0 || Details.MissedNotes > 0);
+
     internal Uri? ProfileLink()
     {
         if (string.IsNullOrWhiteSpace(PlayerId) || PlayerId is "." or "..") return null;

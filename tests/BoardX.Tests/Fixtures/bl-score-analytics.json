@@ -1,0 +1,63 @@
+{
+  "accuracyTracker": {
+    "accLeft": 107.77058,
+    "accRight": 109.4172,
+    "leftAverageCut": [
+      68.0874,
+      9.863802,
+      29.819374
+    ],
+    "rightAverageCut": [
+      69.17336,
+      10.318534,
+      29.925299
+    ],
+    "leftPreswing": 1.092733,
+    "rightPreswing": 1.2073615,
+    "leftPostswing": 1.1323243,
+    "rightPostswing": 1.1985811,
+    "leftTimeDependence": 0.19260848,
+    "rightTimeDependence": 0.21979235,
+    "gridAcc": [
+      109.88793,
+      110.43156,
+      109.8568,
+      109.666664,
+      105.78924,
+      109.61539,
+      111.916664,
+      108.97506,
+      108.96257,
+      106.938965,
+      107.1358,
+      109.19075
+    ]
+  },
+  "hitTracker": {
+    "leftMiss": 8,
+    "rightMiss": 5,
+    "leftBadCuts": 0,
+    "rightBadCuts": 0,
+    "leftBombs": 0,
+    "rightBombs": 0,
+    "maxStreak": 2,
+    "maxCombo": 723
+  },
+  "winTracker": {
+    "jumpDistance": 15.986667,
+    "averageHeight": 1.8541553,
+    "averageHeadPosition": {
+      "x": -0.016928934,
+      "y": 1.7294823,
+      "z": 0.012448974
+    },
+    "endTime": 368.62595
+  },
+  "scoreGraphTracker": {
+    "graph": [
+      1.0,
+      1.0,
+      0.92277217
+    ]
+  }
+}

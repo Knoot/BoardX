@@ -50,6 +50,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     private int _overviewRow;
     internal GameObject OverviewParent = null!;
     internal Func<LeaderboardPage, bool>? CanOpenOverview;
+    internal ScoreAnalyticsService? ScoreAnalytics;
     internal Action<string>? OverviewError;
     internal Action<string>? OverviewDebug;
 
@@ -474,7 +475,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             var page = _page;
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
-            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay))
+            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics))
                 .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
                     () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true);
             _overviewRow = index;

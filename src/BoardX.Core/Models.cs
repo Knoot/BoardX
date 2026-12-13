@@ -114,9 +114,10 @@ public readonly struct ScorePlayDetails
     public int? Pauses { get; }
     public bool? FullCombo { get; }
     public ScoreDevice? Device { get; }
+    internal ScoreAnalyticsOverview? Analytics { get; }
 
     internal ScorePlayDetails(int? badCuts, int? missedNotes, int? bombCuts, int? wallsHit, int? pauses, bool? fullCombo,
-        ScoreDevice? device = null)
+        ScoreDevice? device = null, ScoreAnalyticsOverview? analytics = null)
     {
         BadCuts = badCuts;
         MissedNotes = missedNotes;
@@ -125,6 +126,7 @@ public readonly struct ScorePlayDetails
         Pauses = pauses;
         FullCombo = fullCombo;
         Device = device;
+        Analytics = analytics;
     }
 }
 

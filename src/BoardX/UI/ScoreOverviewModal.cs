@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 namespace BoardX.UI;
 
 internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
-    Action<string>? debug, ReplayTabController? replay) : IDisposable
+    Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics) : IDisposable
 {
     private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
     private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
@@ -56,10 +56,11 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _current = score;
         _replayKey = key;
         _isCurrent = current;
-        SelectTab(false);
+        SelectTab(0);
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+        BindOutsideClick();
         ApplyPendingTypography();
         if (!_snapshotCaptured && debug != null && owner.isActiveAndEnabled)
         {
@@ -76,7 +77,8 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _snapshotCaptured = true;
         try
         {
-            foreach (var (role, text) in _labels) BoardTable.DescribeText("Score Details " + role, text, debug);
+            foreach (var (role, text) in _labels)
+                if (text.isActiveAndEnabled) BoardTable.DescribeText("Score Details " + role, text, debug);
         }
         catch (Exception) { /* Diagnostics must not interrupt the modal. */ }
     }
@@ -87,7 +89,6 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             ?? throw new InvalidOperationException("Score Details markup is missing.");
         using var reader = new StreamReader(resource);
         BSMLParser.Instance.Parse(reader.ReadToEnd(), parent, this);
-        _modal.blockerClickedEvent += Hide;
         var root = (RectTransform)_modal.transform;
 
         var background = graphics.Panel(root, null, BoardStyle.Background, input: true);
@@ -137,19 +138,18 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         }
         _metrics[2].Value.raycastTarget = true;
         _controllerHint = Hint(_metrics[2].Value.gameObject, "");
+        BindAnalyticsHover(_metrics[4].Value, 4);
+        BindAnalyticsHover(_metrics[5].Value, 5);
+        CreateAnalytics(root);
 
         for (var i = 0; i < Tabs.Length; i++)
         {
-            var tab = Button(root, Tabs[i], TabIcon(i), 5 + i * 10, 51, 8, Color.white);
-            tab.SetAvailable(i is 0 or 5);
-            if (i == 0) { _overviewTab = tab; tab.Button.onClick.AddListener(() => SelectTab(false)); }
-            if (i == 5) { _replayTab = tab; tab.Button.onClick.AddListener(() => SelectTab(true)); }
+            var index = i;
+            var tab = Button(root, Tabs[i], TabIcon(i), 4 + i * 12.4f, 51, 8, Color.white);
+            _tabs[i] = tab;
+            tab.SetAvailable(true);
+            tab.Button.onClick.AddListener(() => SelectTab(index));
         }
-        var close = Button(root, "Close", null, 66, 51, 8, Color.white);
-        close.SetAvailable(true);
-        close.Button.onClick.AddListener(Hide);
-        var closeText = Label((RectTransform)close.Button.transform, "close button", "Close", 0, 0, 8, 8, 2.6f);
-        closeText.alignment = TextAlignmentOptions.Center;
     }
 
     private void Assign(ScoreOverview score, CountryFlags.Flag? flag)
@@ -187,7 +187,10 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _controllerHint.text = !bl && score.Controllers.Contains(" / ", StringComparison.Ordinal)
             ? "Left controller / Right controller\n" + score.Controllers : score.Controllers;
         SetText(_metrics[3].Value, score.Score.ToString("N0", CultureInfo.InvariantCulture));
-        SetText(_metrics[4].Value, (100 * score.Accuracy).ToString("F2", CultureInfo.InvariantCulture) + "%");
+        UpdateAccuracyMetric();
+        var split = score.Details.Analytics;
+        _ppHint.text = split?.AccuracyPp is { } acc && split.PassPp is { } pass && split.TechPp is { } tech
+            ? $"Accuracy PP {Format(acc)}\nPass PP {Format(pass)}\nTech PP {Format(tech)}" : "";
         SetMetric(6, Count(score.Details.Pauses), bl);
         SetMetric(7, Count(score.Details.BadCuts), true);
         SetMetric(8, Count(score.Details.MissedNotes), true);
@@ -209,15 +212,16 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     {
         if (_current != null)
         {
-            SetText(_metrics[5].Value, _current.ApplicablePoints(scoreSaberRanked)?.ToString("N2", CultureInfo.InvariantCulture)
-                ?? ScoreOverview.Missing);
+            _scoreSaberRanked = scoreSaberRanked;
+            UpdatePpMetric();
             if (IsShown) ApplyPendingTypography();
         }
     }
 
     internal void Hide()
     {
-        if (_replayVisible) SelectTab(false);
+        ResetAnalytics();
+        if (_replayVisible) SetReplayVisible(false);
         _isCurrent = null;
         _replayKey = null;
         if (_renderingSnapshot != null)
@@ -227,11 +231,31 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         }
         if (IsShown)
         {
+            _modal.blockerClickedEvent -= Hide;
             foreach (var hint in _hints)
                 if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
             _modal.Hide(false, null);
         }
         _current = null;
+    }
+
+    private void BindOutsideClick()
+    {
+        // HMUI inserts its owned blocker immediately before the modal canvas on both target versions.
+        var root = _modal.transform;
+        var index = root.GetSiblingIndex();
+        if (index > 0 && root.parent.GetChild(index - 1) is { name: "Blocker" } blocker
+            && blocker.GetComponent<Touchable>() != null && owner.transform is RectTransform table)
+        {
+            var target = blocker.gameObject.AddComponent<ScoreDetailsOutsideClick>();
+            target.Table = table;
+            target.Close = Hide;
+        }
+        else
+        {
+            debug?.Invoke("Score Details blocker layout was not recognized.");
+            _modal.blockerClickedEvent += Hide;
+        }
     }
 
     public void Dispose()

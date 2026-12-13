@@ -45,7 +45,7 @@ internal static class ScoreJson
             beatLeader || accSaber ? Count(score[beatLeader ? "wallsHit" : "wallHits"]) : null,
             beatLeader || accSaber ? Count(score["pauses"]) : null,
             !accSaber && fullCombo?.Type == JTokenType.Boolean ? fullCombo.Value<bool>() : (bool?)null,
-            ReadDevice(score, provider));
+            ReadDevice(score, provider), beatLeader ? ScoreAnalyticsOverview.Parse(score) : null);
     }
 
     private static ScoreDevice? ReadDevice(JToken score, RatingProvider provider)

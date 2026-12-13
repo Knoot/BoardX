@@ -32,6 +32,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private readonly IPA.Logging.Logger _logger;
     private readonly HttpClient _client = new HttpClient();
     private readonly LeaderboardHttpTransport _transport;
+    private readonly ScoreAnalyticsService _scoreAnalytics;
     private readonly LeaderboardSession _session;
     private readonly LocalPlayerSource _localPlayer;
     private readonly CompatibilityChecker _compatibility = new();
@@ -89,6 +90,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
         _profiles = new PlayerProfileService(_transport, _journal);
+        _scoreAnalytics = new ScoreAnalyticsService(_transport, _journal);
         _scopeResolver = new ScopeResolver(_profiles, _localPlayer);
         var blocks = new LeaderboardBlockCache(_journal);
         var missing = new PersonalNotFoundCache(_journal);
@@ -112,6 +114,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _view = BeatSaberUI.CreateViewController<BoardView>();
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger);
+        _view.ScoreAnalytics = _scoreAnalytics;
         _view.VisibilityChanged = OnVisibilityChanged;
         _view.LoadStarted = OnProfileTableLoad;
         _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null
@@ -200,6 +203,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        _scoreAnalytics.Clear();
         CancelProfiles();
         ClearProfileResearch();
         UnwatchProfileGameplay();
@@ -693,7 +697,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private async System.Threading.Tasks.Task ReleaseTransportAsync()
     {
-        try { await _profileProbeTask; await _profiles.DrainAsync(); await _session.DrainAsync(); await _journal.FinishAsync(); }
+        try { await _profileProbeTask; await _profiles.DrainAsync(); await _scoreAnalytics.DrainAsync(); await _session.DrainAsync(); await _journal.FinishAsync(); }
         catch (Exception ex) { _logger.Warn("BoardX shutdown: " + ex.GetType().Name); }
         finally { _transport.Dispose(); _client.Dispose(); }
     }

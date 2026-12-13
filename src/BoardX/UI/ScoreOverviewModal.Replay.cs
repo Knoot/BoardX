@@ -7,7 +7,7 @@ internal sealed partial class ScoreOverviewModal
 {
     private RectTransform _overviewContent = null!;
     private RectTransform _replayContent = null!;
-    private IconButton _overviewTab = null!, _replayTab = null!, _watch = null!, _save = null!;
+    private IconButton _watch = null!, _save = null!;
     private readonly IconButton[] _options = new IconButton[4];
     private TMP_Text _watchLabel = null!, _replayStatus = null!;
     private BeatmapKey? _replayKey;
@@ -51,20 +51,11 @@ internal sealed partial class ScoreOverviewModal
 
     private Sprite ReplayIcon(int index) => icons.Tile("ScoreDetailsReplay", index, new Rect(index * 64, 0, 64, 64));
 
-    private void SelectTab(bool showReplay)
+    private void SetReplayVisible(bool showReplay)
     {
-        if (showReplay == _replayVisible)
-        {
-            if (!showReplay) _overviewTab.Button.targetGraphic.color = BoardStyle.You;
-            return;
-        }
-        foreach (var hint in _hints)
-            if (hint != null) BeatSaberMarkupLanguage.BeatSaberUI.HoverHintController.HideHintInstant(hint);
+        if (showReplay == _replayVisible) return;
         _replayVisible = showReplay;
-        _overviewContent.gameObject.SetActive(!showReplay);
         _replayContent.gameObject.SetActive(showReplay);
-        _overviewTab.Button.targetGraphic.color = showReplay ? BoardStyle.Surface : BoardStyle.You;
-        _replayTab.Button.targetGraphic.color = showReplay ? BoardStyle.You : BoardStyle.Surface;
         if (replay != null)
         {
             if (showReplay && _current != null && _isCurrent != null)
