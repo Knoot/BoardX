@@ -1,0 +1,518 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using BoardX.Core;
+using UnityEngine;
+using UnityEngine.Networking;
+using Object = UnityEngine.Object;
+
+namespace BoardX.Images;
+
+internal enum ImageFailure
+{
+    None, Source, Busy, NotFound, Network, InputLimit, DimensionLimit, FrameLimit, DurationLimit,
+    Format, Decode, Dependency, CacheLimit
+}
+internal sealed record ImageResult(ImageLease? Lease, ImageFailure Failure);
+internal readonly record struct ImageKey(string Identity, string Source, string? Revision);
+
+internal sealed class ImageResource(ImagePlan plan, List<Sprite> sprites)
+{
+    internal readonly ImagePlan Plan = plan;
+    internal readonly List<Sprite> Sprites = sprites;
+    internal long Last;
+    internal int Pins, Displays, Frame;
+    internal double Elapsed;
+    internal event Action? Changed;
+
+    internal void Advance(double seconds)
+    {
+        if (Displays == 0 || Plan.Ends.Length == 0) return;
+        Elapsed = (Elapsed + seconds * 1000) % Plan.Ends[Plan.Ends.Length - 1];
+        var index = Array.BinarySearch(Plan.Ends, (int)Elapsed + 1);
+        if (index < 0) index = ~index;
+        if (index == Frame) return;
+        Frame = index;
+        Changed?.Invoke();
+    }
+}
+
+internal sealed class ImageLease(ImageResource resource, Action<ImageResource> release) : IDisposable
+{
+    private Action<ImageResource>? _release = release;
+    internal ImageResource Resource { get; } = resource;
+    internal ImageRoute Route => Resource.Plan.Route;
+    public void Dispose()
+    {
+        var callback = _release;
+        _release = null;
+        callback?.Invoke(Resource);
+    }
+}
+
+// API, Unity resources, reservations and scheduler are owned by the Unity thread.
+internal sealed class ImageService : IDisposable
+{
+    private static readonly SemaphoreSlim Worker = new(1);
+    private readonly ImageOptions _options;
+    private readonly DiagnosticJournal _journal;
+    private readonly SynchronizationContext _main;
+    private readonly Dictionary<ImageKey, ImageResource> _cache = new();
+    private readonly Dictionary<ImageKey, double> _missing = new();
+    private readonly List<Job> _jobs = new();
+    // The next menu generation must observe destruction of old Unity resources before admission.
+    private static readonly List<(int Bytes, Object[] Objects)> Retired = new();
+    private static long _retiredBytes;
+    private static Task _shutdown = Task.CompletedTask;
+    private ImageBlockPool? _pool;
+    private readonly byte[]?[] _scratch = new byte[]?[4];
+    private byte[]? _primary;
+    private readonly ImagePump _pump;
+    private Job? _primaryOwner, _decoding;
+    private bool _open, _disposed, _dependencyFailed;
+    private long _serial, _resident, _reserved;
+    private double _lastTick;
+
+    private sealed class Job(ImageKey key, Uri source)
+    {
+        internal readonly ImageKey Key = key;
+        internal readonly List<Subscriber> Subscribers = new();
+        internal readonly List<Sprite> Sprites = new();
+        internal readonly CancellationTokenSource Stop = new();
+        internal readonly Uri Source = source;
+        internal Uri Address = source;
+        internal UnityWebRequest? Request;
+        internal ImageDownload? Body;
+        internal Task<ImageFailure>? Worker;
+        internal int Slot = -1, Redirects, UploadedBytes;
+        internal bool PrimaryOnly, Ready;
+        internal double Started;
+        internal ImagePlan? Plan;
+        internal Texture2D? IncompleteTexture;
+    }
+
+    private sealed class Subscriber(CancellationToken token)
+    {
+        internal readonly CancellationToken Token = token;
+        internal readonly TaskCompletionSource<ImageResult> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal CancellationTokenRegistration Registration;
+    }
+
+    internal ImageService(ImageOptions options, DiagnosticJournal journal)
+    {
+        _options = options;
+        _journal = journal;
+        _main = SynchronizationContext.Current ?? throw new InvalidOperationException("Unity synchronization context required.");
+        var host = new GameObject("BoardX Image Service");
+        Object.DontDestroyOnLoad(host);
+        _pump = host.AddComponent<ImagePump>();
+        _pump.Service = this;
+        _pump.enabled = false;
+    }
+
+    internal Task<ImageResult> AcquireAsync(ImageKey key, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || !_open) return Task.FromCanceled<ImageResult>(new CancellationToken(true));
+        if (!Uri.TryCreate(key.Source, UriKind.Absolute, out var address) || !Allowed(address)
+            || string.IsNullOrWhiteSpace(key.Identity)) return Failed(ImageFailure.Source);
+        if (_dependencyFailed) return Failed(ImageFailure.Dependency);
+        if (_cache.TryGetValue(key, out var resource))
+        {
+            Record("hit");
+            return Task.FromResult(new ImageResult(Pin(resource), ImageFailure.None));
+        }
+        var now = Time.realtimeSinceStartupAsDouble;
+        if (_missing.TryGetValue(key, out var expires) && now < expires)
+        {
+            Record("negativeHit");
+            return Failed(ImageFailure.NotFound);
+        }
+        var job = _jobs.Find(item => item.Key == key && !item.Stop.IsCancellationRequested);
+        if (job == null)
+        {
+            if (_jobs.Count >= 128) return Failed(ImageFailure.Busy);
+            _jobs.Add(job = new Job(key, address));
+            Record("miss");
+        }
+        else Record("deduplicated");
+        var subscribed = new Subscriber(token);
+        job.Subscribers.Add(subscribed);
+        subscribed.Registration = token.Register(() => _main.Post(_ => CancelSubscriber(job, subscribed), null));
+        return subscribed.Result.Task;
+    }
+
+    private static Task<ImageResult> Failed(ImageFailure error) => Task.FromResult(new ImageResult(null, error));
+    private static bool Allowed(Uri? address) => address is { IsAbsoluteUri: true, Scheme: "https" }
+        && address.UserInfo.Length == 0 && !string.IsNullOrEmpty(address.Host);
+
+    private ImageLease Pin(ImageResource resource)
+    {
+        resource.Last = ++_serial;
+        resource.Pins++;
+        return new(resource, image =>
+        {
+            image.Pins--;
+            if (_open) Trim();
+        });
+    }
+
+    private void CancelSubscriber(Job job, Subscriber subscriber)
+    {
+        if (!job.Subscribers.Remove(subscriber)) return;
+        subscriber.Registration.Dispose();
+        subscriber.Result.TrySetCanceled();
+        if (job.Subscribers.Count == 0) Cancel(job);
+    }
+
+    internal void SetMenu(bool open)
+    {
+        if (_disposed || _open == open) return;
+        _open = open;
+        _pump.enabled = open;
+        _lastTick = Time.realtimeSinceStartupAsDouble;
+        Record(open ? "menu" : "paused");
+        if (!open)
+            foreach (var job in _jobs.ToArray()) Cancel(job);
+    }
+
+    private void Cancel(Job job)
+    {
+        Record("cancelled");
+        job.Stop.Cancel();
+        job.Request?.Abort();
+        if (job.Worker == null) Complete(job, ImageFailure.None);
+        else CompleteSubscribers(job, null, ImageFailure.None);
+    }
+
+    internal void Tick()
+    {
+        if (!_open) return;
+        CollectRetired();
+        if (!_shutdown.IsCompleted) return;
+        Trim();
+        var now = Time.realtimeSinceStartupAsDouble;
+        foreach (var entry in _cache.Values) entry.Advance(now - _lastTick);
+        _lastTick = now;
+        if (_jobs.Count == 0) return;
+        for (var i = _jobs.Count - 1; i >= 0; i--)
+        {
+            var job = _jobs[i];
+            if (job.Worker?.IsCompleted == true) Complete(job, job.Worker.GetAwaiter().GetResult());
+            else if (job.Request is { } request && (request.isDone || now - job.Started >= 15))
+                EndHttp(job, now);
+        }
+        if (_decoding == null)
+        {
+            var next = _primaryOwner is { Ready: true } primary ? primary :
+                _primaryOwner == null ? _jobs.Find(job => job.Ready) : null;
+            if (next != null) StartWorker(next);
+        }
+        for (var slot = 0; slot < _scratch.Length; slot++)
+        {
+            if (_jobs.Any(job => job.Slot == slot)) continue;
+            var direct = _primaryOwner == null;
+            var job = _jobs.Find(item => item.Slot < 0 && item.Worker == null && !item.Ready &&
+                (direct || !item.PrimaryOnly));
+            if (job != null)
+            {
+                if (direct) _primaryOwner = job;
+                job.Started = now;
+                StartHttp(job, slot);
+            }
+        }
+    }
+
+    private void StartHttp(Job job, int slot)
+    {
+        try
+        {
+            job.Slot = slot;
+            var buffer = _primaryOwner == job ? _primary ??= new byte[ImageInput.MaxInput] : null;
+            job.Body = new ImageDownload(_scratch[slot] ??= new byte[ImageOptions.Chunk], buffer,
+                _pool ??= new ImageBlockPool(_options.PoolBytes));
+            job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
+                { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
+            job.Request.SetRequestHeader("User-Agent", "BoardX/0.19.0");
+            job.Request.SendWebRequest();
+            Record("http");
+        }
+        catch (Exception) { Complete(job, ImageFailure.Network); }
+    }
+
+    private void EndHttp(Job job, double now)
+    {
+        var request = job.Request!;
+        var status = request.responseCode;
+        if (now - job.Started >= 15) { request.Abort(); Complete(job, ImageFailure.Network); return; }
+        if (status is 301 or 302 or 303 or 307 or 308)
+        {
+            var location = request.GetResponseHeader("Location");
+            if (++job.Redirects > 3 || string.IsNullOrWhiteSpace(location)
+                || !Uri.TryCreate(job.Address, location, out var next) || !Allowed(next))
+            { Complete(job, ImageFailure.Source); return; }
+            var slot = job.Slot;
+            ReleaseHttp(job);
+            job.Address = next;
+            StartHttp(job, slot);
+            return;
+        }
+        if (job.Body!.TooLarge) { Complete(job, ImageFailure.InputLimit); return; }
+        if (status == 404) { Complete(job, ImageFailure.NotFound); return; }
+        if (job.Body.NeedsPrimary && _primaryOwner != job)
+        {
+            ReleaseHttp(job);
+            job.PrimaryOnly = true;
+            job.Address = job.Source;
+            job.Redirects = 0;
+            Record("primaryRetry");
+            return;
+        }
+        if (request.result != UnityWebRequest.Result.Success || status < 200 || status >= 300)
+        { Complete(job, ImageFailure.Network); return; }
+        request.Dispose();
+        job.Request = null;
+        job.Slot = -1;
+        job.Ready = true;
+    }
+
+    private void ReleaseHttp(Job job)
+    {
+        job.Request?.Dispose();
+        job.Request = null;
+        job.Body?.ReturnBlocks();
+        job.Body?.Dispose();
+        job.Body = null;
+        job.Slot = -1;
+    }
+
+    private void StartWorker(Job job)
+    {
+        var input = _primary ??= new byte[ImageInput.MaxInput];
+        var length = job.Body!.Length;
+        if (_primaryOwner != job) job.Body!.CopyTo(input);
+        ReleaseHttp(job);
+        _decoding = _primaryOwner = job;
+        job.Ready = false;
+        var stop = job.Stop.Token;
+        job.Worker = Task.Run(async () =>
+        {
+            var entered = false;
+            try
+            {
+                await Worker.WaitAsync(stop).ConfigureAwait(false);
+                entered = true;
+                var header = ImageInput.Inspect(input, length, () => stop.IsCancellationRequested);
+                stop.ThrowIfCancellationRequested();
+                PrivateDecoder.Decode decode;
+                try { decode = PrivateDecoder.Get(); }
+                catch (Exception) { return ImageFailure.Dependency; }
+                OnMain(stop, () => Record("dependencyReady"));
+                decode(input, length, header.Width, header.Height, header.Frames, header.Duration, _options.Size,
+                    delays => Admit(job, delays, stop),
+                    (page, side, bytes) => OnMain(stop, () => Upload(job, page, side, bytes)),
+                    stop.ThrowIfCancellationRequested);
+                return ImageFailure.None;
+            }
+            catch (OperationCanceledException) { return ImageFailure.None; }
+            catch (ImageInput.Rejected error)
+            {
+                return error.Message switch
+                {
+                    "INPUT_LIMIT" => ImageFailure.InputLimit,
+                    "DIMENSION_LIMIT" => ImageFailure.DimensionLimit,
+                    "FRAME_LIMIT" => ImageFailure.FrameLimit,
+                    "DURATION_LIMIT" => ImageFailure.DurationLimit,
+                    _ => ImageFailure.Format
+                };
+            }
+            catch (CacheFull) { return ImageFailure.CacheLimit; }
+            catch (Exception) { return ImageFailure.Decode; }
+            finally { if (entered) Worker.Release(); }
+        });
+        Record("decode");
+    }
+
+    private sealed class CacheFull : Exception { }
+
+    private int[] Admit(Job job, int[] delays, CancellationToken stop)
+    {
+        var plan = ImagePlan.Create(_options, delays, true);
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            var state = 0;
+            OnMain(stop, () =>
+            {
+                CollectRetired();
+                var limit = _options.CacheBytes;
+                while (_resident + _reserved + plan.Bytes > limit && EvictOne()) { }
+                if (Accounted + plan.Bytes <= limit ||
+                    (plan.Route != ImageRoute.Animated && Accounted + plan.Bytes <= limit * 3 / 2 && _retiredBytes == 0))
+                {
+                    job.Plan = plan;
+                    _reserved = plan.Bytes;
+                    state = 1;
+                    Record(plan.Route == ImageRoute.First ? "fallback" : "reserve");
+                }
+                else if (_retiredBytes == 0) state = -1;
+            });
+            if (state == 1) return plan.Frames;
+            if (state == 0) { if (stop.WaitHandle.WaitOne(16)) stop.ThrowIfCancellationRequested(); continue; }
+            if (plan.Route != ImageRoute.Animated) throw new CacheFull();
+            plan = ImagePlan.Create(_options, delays, false);
+        }
+    }
+
+    private void OnMain(CancellationToken stop, Action action)
+    {
+        var ack = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _main.Post(_ =>
+        {
+            try
+            {
+                if (!_open || stop.IsCancellationRequested) ack.TrySetCanceled();
+                else { action(); ack.TrySetResult(true); }
+            }
+            catch (Exception error) { ack.TrySetException(error); }
+        }, null);
+        ack.Task.Wait(stop);
+    }
+
+    private void Upload(Job job, IntPtr data, int side, int bytes)
+    {
+        var texture = new Texture2D(side, side, TextureFormat.RGBA32, false, false)
+            { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+        job.IncompleteTexture = texture;
+        texture.LoadRawTextureData(data, bytes);
+        texture.Apply(false, true);
+        var sprite = Sprite.Create(texture, new Rect(0, 0, side, side), new Vector2(.5f, .5f), 100, 0, SpriteMeshType.FullRect);
+        if (sprite == null) throw new InvalidDataException("Sprite allocation");
+        job.Sprites.Add(sprite);
+        job.IncompleteTexture = null;
+        job.UploadedBytes += bytes;
+        Record("upload");
+    }
+
+    private void Complete(Job job, ImageFailure error)
+    {
+        if (!_jobs.Remove(job)) return;
+        ReleaseHttp(job);
+        var cancelled = job.Stop.IsCancellationRequested;
+        if (_primaryOwner == job) _primaryOwner = null;
+        ImageResource? resource = null;
+        if (_decoding == job)
+        {
+            _decoding = null;
+            _reserved = 0;
+            if (job.IncompleteTexture is { } partial)
+                Retire(partial.width * partial.height * 4, new Object[] { partial });
+            if (!cancelled && error == ImageFailure.None && job.Plan is { } plan && plan.Bytes == job.UploadedBytes
+                && job.Subscribers.Any(subscriber => !subscriber.Token.IsCancellationRequested))
+            {
+                resource = new ImageResource(plan, job.Sprites) { Last = ++_serial };
+                _cache.Add(job.Key, resource);
+                _resident += plan.Bytes;
+                Record("commit");
+            }
+            else if (job.Sprites.Count > 0)
+                Retire(job.Sprites.Sum(sprite => sprite.texture.width * sprite.texture.height * 4), Objects(job.Sprites));
+        }
+        if (!cancelled && error == ImageFailure.NotFound)
+        {
+            if (_missing.Count >= 128) _missing.Remove(_missing.Keys.First());
+            _missing[job.Key] = Time.realtimeSinceStartupAsDouble + 60;
+        }
+        if (error == ImageFailure.Dependency) _dependencyFailed = true;
+        if (error != ImageFailure.None) Record(error.ToString());
+        CompleteSubscribers(job, resource, cancelled ? ImageFailure.None : error);
+        job.Stop.Dispose();
+    }
+
+    private void CompleteSubscribers(Job job, ImageResource? resource, ImageFailure error)
+    {
+        foreach (var subscriber in job.Subscribers)
+        {
+            subscriber.Registration.Dispose();
+            if (subscriber.Token.IsCancellationRequested || job.Stop.IsCancellationRequested) subscriber.Result.TrySetCanceled();
+            else subscriber.Result.TrySetResult(new ImageResult(resource == null ? null : Pin(resource), error));
+        }
+        job.Subscribers.Clear();
+    }
+
+    private long Accounted => _resident + _reserved + _retiredBytes;
+    private void Trim()
+    {
+        while (_resident + _reserved > _options.CacheBytes && EvictOne()) { }
+    }
+
+    private bool EvictOne()
+    {
+        var item = _cache.Where(pair => pair.Value.Pins == 0).OrderBy(pair => pair.Value.Last).FirstOrDefault();
+        if (item.Value == null) return false;
+        _cache.Remove(item.Key);
+        _resident -= item.Value.Plan.Bytes;
+        Retire(item.Value.Plan.Bytes, Objects(item.Value.Sprites));
+        return true;
+    }
+
+    private static Object[] Objects(List<Sprite> sprites) => sprites.SelectMany(sprite => new Object[] { sprite, sprite.texture }).ToArray();
+
+    private void Retire(int bytes, Object[] objects)
+    {
+        _retiredBytes += bytes;
+        Retired.Add((bytes, objects));
+        foreach (var item in objects) Object.Destroy(item);
+    }
+
+    private void CollectRetired()
+    {
+        for (var i = Retired.Count - 1; i >= 0; i--)
+            if (Retired[i].Objects.All(item => item == null))
+            {
+                _retiredBytes -= Retired[i].Bytes;
+                Retired.RemoveAt(i);
+                Record("cleanup");
+            }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        SetMenu(false);
+        _disposed = true;
+        foreach (var resource in _cache.Values) Retire(resource.Plan.Bytes, Objects(resource.Sprites));
+        _cache.Clear();
+        _resident = 0;
+        _missing.Clear();
+        if (_decoding is { } job)
+        {
+            _shutdown = FinishDisposedAsync(job);
+        }
+        _pool = null;
+        _primary = null;
+        Array.Clear(_scratch, 0, _scratch.Length);
+        Object.Destroy(_pump.gameObject);
+    }
+
+    private async Task FinishDisposedAsync(Job job)
+    {
+        var result = await job.Worker!;
+        Complete(job, result);
+    }
+
+    private void Record(string detail) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
+        "images", detail, data: new
+        {
+            resident = _resident, reserved = _reserved, retired = _retiredBytes,
+            queued = _jobs.Count, activeHttp = _jobs.Count(job => job.Slot >= 0)
+        });
+}
+
+internal sealed class ImagePump : MonoBehaviour
+{
+    internal ImageService? Service;
+    private void Update() => Service?.Tick();
+}

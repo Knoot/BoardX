@@ -40,12 +40,12 @@ internal sealed partial class BoardLeaderboard
 
     private void UpdateHandoffObserver()
     {
-        if (!AcceptSelection || !_settings.HandoffEnabled)
+        if (!AcceptSelection || !_activeSettings.HandoffEnabled)
         {
             _switchObserver?.Dispose();
             _switchObserver = null;
             _switchObserverChecked = false;
-            if (_handoff is { } handoff && !_settings.HandoffEnabled)
+            if (_handoff is { } handoff && !_activeSettings.HandoffEnabled)
             {
                 var wasPending = _handoffPending;
                 _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider,
@@ -86,7 +86,7 @@ internal sealed partial class BoardLeaderboard
 
     private void OnLeaderboardCoreDestination(bool boardSelected)
     {
-        if (!AcceptSelection || !_settings.HandoffEnabled || _view?.Visible == true) return;
+        if (!AcceptSelection || !_activeSettings.HandoffEnabled || _view?.Visible == true) return;
         if (!boardSelected)
         {
             _handoffTransition.Disarm();
@@ -132,7 +132,7 @@ internal sealed partial class BoardLeaderboard
 
     private void ObserveBeatLeader(ShadowNavigation? navigation, bool reopened)
     {
-        if (!AcceptSelection || !_settings.ShadowMode) return;
+        if (!AcceptSelection || !_activeSettings.ShadowMode) return;
         if (_view?.Visible == true)
         {
             _normalExitNavigation = navigation == null ? null : (navigation, reopened);
@@ -189,7 +189,7 @@ internal sealed partial class BoardLeaderboard
             : !previous.Query.SameSelection(navigation.Query) || previous.Owner != navigation.Owner
                 ? "originalContextChanged" : "originalPageChanged";
         _journal.Record(BoardRunMode.Shadow, "behavior", action, navigation.Query.Provider,
-            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, contextHandoff = _settings.HandoffEnabled,
+            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, contextHandoff = _activeSettings.HandoffEnabled,
                 publication = published ? "published" : "requested" });
         if (previous != navigation)
         {
@@ -317,7 +317,7 @@ internal sealed partial class BoardLeaderboard
 
     private bool BeginHandoff()
     {
-        if (!_settings.HandoffEnabled || _shadowNavigation is not { } navigation) return false;
+        if (!_activeSettings.HandoffEnabled || _shadowNavigation is not { } navigation) return false;
         if (!_handoffTransition.CanTransfer(DateTimeOffset.UtcNow))
         {
             StopShadowNavigation("handoffActivationTimeout");
@@ -420,7 +420,7 @@ internal sealed partial class BoardLeaderboard
 
     private bool StillHandoff(Handoff handoff, CancellationToken token) =>
         !token.IsCancellationRequested && ReferenceEquals(_handoff, handoff) && _view?.Visible == true
-        && _settings.HandoffEnabled && AcceptSelection && handoff.Source.Map.Equals(_map);
+        && _activeSettings.HandoffEnabled && AcceptSelection && handoff.Source.Map.Equals(_map);
 
     private void RejectHandoff(Handoff handoff, string reason)
     {

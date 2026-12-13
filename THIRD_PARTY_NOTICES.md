@@ -1,5 +1,11 @@
 # Third-party notices
 
+## Private image decoder
+
+SkiaSharp 4.159.0 and SkiaSharp.NativeAssets.Win32 4.159.0 come from the upstream NuGet packages. The managed assembly identity and native import names are rewritten during packaging to isolate them from other mods. See [SkiaSharp MIT terms](licenses/SkiaSharp.txt) and [Skia BSD terms](licenses/Skia.txt).
+
+Mono.Cecil 0.11.6 is used by the build tool under the MIT license. It is excluded from the runtime package.
+
 ## Country flag images
 
 Source: https://flagpedia.net/

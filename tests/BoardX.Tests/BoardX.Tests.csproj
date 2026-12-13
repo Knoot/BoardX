@@ -17,5 +17,6 @@
     <PackageReference Include="NUnit" Version="4.4.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="5.1.0" />
     <None Include="Fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Fixtures/image-probe.*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

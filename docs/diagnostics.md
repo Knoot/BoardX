@@ -1,5 +1,7 @@
 # Mod Settings, Shadow Mode и диагностика BoardX 0.11.0
 
+С 0.19.0 конфигурационные параметры этого раздела применяются штатным OK → Soft Restart. Действия Open Diagnostics Folder и Clear Diagnostics выполняются сразу. Записи `images` отделяют работу Image System от REST рейтингов. [Подсистема и сценарии](image-system.md).
+
 Score Details Analytics использует kind `scoreAnalytics` для сетевой операции, кеша и результата. Подписанные адреса BL, идентификаторы и тела ответов не записываются. [Описание](score-analytics.md).
 
 В 0.17.0 журнал различает операции `playerProfile` и исследовательские `profileLatencyProbe`. Порядок включения исследования, метрики и правила корреляции описаны в [Player Profile](player-profile.md#временное-исследование-profile-res-05).

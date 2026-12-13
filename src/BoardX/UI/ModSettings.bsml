@@ -1,4 +1,5 @@
 <bg horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+  <scrollable-settings-container>
   <vertical spacing="2"
             child-expand-width="true"
             child-expand-height="false"
@@ -10,19 +11,34 @@
             pad-left="5"
             pad-right="5">
     <text text="General" font-size="5" />
-    <toggle-setting text="Enabled" value="enabled" apply-on-change="true" />
+    <toggle-setting text="Enabled" value="enabled" apply-on-change="false" />
     <text text="Diagnostics" font-size="5" />
-    <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="true" />
-    <toggle-setting text="Profile latency research" value="profile-latency-research" apply-on-change="true" />
+    <toggle-setting text="Shadow Mode" value="shadow" apply-on-change="false" />
+    <toggle-setting text="Profile latency research" value="profile-latency-research" apply-on-change="false" />
     <toggle-setting id="context-handoff-toggle" text="Context Handoff" value="context-handoff"
-                    apply-on-change="true"
+                    apply-on-change="false"
                     hover-hint="Inherit leaderboard provider, scope and page when switching to BoardX. Requires Shadow Mode." />
     <horizontal spacing="3" child-expand-width="false" child-expand-height="false"
                 child-align="MiddleLeft" horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
       <button text="Open Diagnostics Folder" on-click="open-diagnostics" />
       <button text="Clear Diagnostics" on-click="ask-clear" />
     </horizontal>
+    <text text="Image System" font-size="5" />
+    <toggle-setting text="Animated avatars" value="animated" apply-on-change="false" />
+    <list-setting text="Avatar resolution (px)" value="resolution" options="resolutions" apply-on-change="false" />
+    <list-setting text="Animation FPS" value="fps" options="frame-rates" apply-on-change="false" />
+    <list-setting text="Image cache (MiB)" value="image-cache" options="cache-sizes" apply-on-change="false" />
+    <list-setting text="Animation memory (MiB)" value="animation-size" options="animation-sizes" apply-on-change="false" />
+    <horizontal active="~image-diagnostics-enabled">
+      <button text="Image Diagnostics" on-click="open-image-diagnostics" />
+    </horizontal>
   </vertical>
+  </scrollable-settings-container>
+  <modal id="image-diagnostics" size-delta-x="64" size-delta-y="32" click-off-closes="false">
+    <vertical child-align="LowerCenter" pad-bottom="3">
+      <button text="Close" on-click="close-image-diagnostics" />
+    </vertical>
+  </modal>
   <modal id="clear-confirmation" size-delta-x="66" size-delta-y="26" click-off-closes="true">
     <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="62" size-delta-y="22" spacing="3" pad-top="3">
       <text text="Delete BoardX diagnostic files?" align="Center" />

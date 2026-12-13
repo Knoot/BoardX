@@ -27,6 +27,9 @@ foreach ($source in $files.Values) {
         throw "Unexpected BoardX version in $source."
     }
 }
+$files['THIRD_PARTY_NOTICES.md'] = Join-Path $repo 'THIRD_PARTY_NOTICES.md'
+$files['licenses/SkiaSharp.txt'] = Join-Path $repo 'licenses/SkiaSharp.txt'
+$files['licenses/Skia.txt'] = Join-Path $repo 'licenses/Skia.txt'
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $folder = New-Item -ItemType Directory -Path (Join-Path $repo '.local/packages') -Force

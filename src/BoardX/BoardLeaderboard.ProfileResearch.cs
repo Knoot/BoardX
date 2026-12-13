@@ -22,14 +22,14 @@ internal sealed partial class BoardLeaderboard
         _profileReplayExit = replay;
         CancelProfileResearch();
         _profileOrigin = null;
-        _profileBaseline = !_settings.ProfileLatencyResearch || replay || _profileOwner is not { } owner ? null :
+        _profileBaseline = !_activeSettings.ProfileLatencyResearch || replay || _profileOwner is not { } owner ? null :
             (owner, new[] { _profiles.Peek(RatingProvider.BeatLeader, owner),
                 _profiles.Peek(RatingProvider.ScoreSaber, owner), _profiles.Peek(RatingProvider.AccSaberReloaded, owner) });
     }
 
     private void RecordProfileResearchOrigin()
     {
-        if (_profileBaseline != null && _settings.ProfileLatencyResearch) _profileOrigin = DateTimeOffset.UtcNow;
+        if (_profileBaseline != null && _activeSettings.ProfileLatencyResearch) _profileOrigin = DateTimeOffset.UtcNow;
     }
 
     private void CancelProfileResearch() => _profileProbeCancellation?.Cancel();
@@ -44,7 +44,7 @@ internal sealed partial class BoardLeaderboard
 
     private void StartProfileProbe(string id)
     {
-        if (!_settings.ProfileLatencyResearch || !CanLoadProfile || !_profileProbeTask.IsCompleted
+        if (!_activeSettings.ProfileLatencyResearch || !CanLoadProfile || !_profileProbeTask.IsCompleted
             || _profileBaseline is not { } baseline || _profileOrigin is not { } origin) return;
         _profileBaseline = null;
         _profileOrigin = null;
@@ -60,7 +60,7 @@ internal sealed partial class BoardLeaderboard
         {
             var probe = new ProfileUpdateLatencyProbe(_profiles, _journal);
             await probe.RunAsync(id, origin, baseline, () => CanLoadProfile && _profileOwner == id
-                && _settings.ProfileLatencyResearch && _profileTable?.IsCompleted != false && _scopeResolution == null,
+                && _activeSettings.ProfileLatencyResearch && _profileTable?.IsCompleted != false && _scopeResolution == null,
                 work.Token, measurement => _profileSampleCancellation = measurement);
         }
         catch (Exception error) { _logger.Warn("BoardX profile research: " + error.GetType().Name); }

@@ -64,6 +64,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private int _pageNumber = 1;
     private LeaderboardQuery? _independentPage;
     private bool _restoreIndependentPage;
+    private readonly ActiveModSettings _activeSettings;
+    private Images.ImageService? _images;
+    private readonly ImageDiagnostics _imageDiagnostics;
     private (bool Enabled, bool Shadow, bool Handoff)? _appliedSettings;
     protected override ViewController panelViewController => _panel!;
     protected override ViewController leaderboardViewController => _view!;
@@ -75,6 +78,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
+        _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
             visible => _view?.SetScoreVisible(visible), details => _view?.SetDetailsColumns(details), SelectPrimary);
         _menu = menu;
@@ -83,7 +87,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scenes = scenes;
         _journal = new DiagnosticJournal(Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "Diagnostics"),
             typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), UnityEngine.Application.version.Split('_')[0], _logger.Warn);
-        _modSettings = new ModSettings(settings, ApplySettings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn);
+        _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
+        _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
         _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true);
         var metadata = new RestRatingMetadataProvider(_transport);
         var cache = new RatingMetadataCache(metadata.LoadAsync,
@@ -156,17 +161,19 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ApplySettings()
     {
         if (_disposed) return;
-        if (!_settings.ProfileLatencyResearch) ClearProfileResearch();
+        if (!_activeSettings.ProfileLatencyResearch) ClearProfileResearch();
         var previous = _appliedSettings;
-        var current = (_settings.Enabled, Shadow: _settings.ShadowMode, Handoff: _settings.ContextHandoff);
+        var current = (_activeSettings.Enabled, Shadow: _activeSettings.ShadowMode, Handoff: _activeSettings.ContextHandoff);
         _appliedSettings = current;
         var handoffOnly = previous is { } old && old.Enabled == current.Enabled
             && old.Shadow == current.Shadow && old.Handoff != current.Handoff;
-        if (_settings.Enabled && !_registered)
+        if (_activeSettings.Enabled && !_registered)
         {
             if (_view == null) CreateViews();
+            _images = new Images.ImageService(_activeSettings.Images, _journal);
             _registered = true;
             _menuActive = SceneManager.GetActiveScene().name == "MainMenu" && _scenes?.isInTransition != true;
+            _images.SetMenu(_menuActive);
             if (_menuActive) _journal.PauseWrites(false);
             SceneManager.activeSceneChanged += OnSceneChanged;
             if (_scenes != null)
@@ -183,7 +190,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             var detail = UnityEngine.Object.FindObjectOfType<StandardLevelDetailView>();
             if (detail != null && detail.isActiveAndEnabled && AcceptSelection) ObserveSelection(detail);
         }
-        else if (!_settings.Enabled && _registered) DisableBoard();
+        else if (!_activeSettings.Enabled && _registered) DisableBoard();
         UpdateShadowObserver();
         if (previous != current) RecordHandoffSetting(previous?.Shadow == true);
         if (!handoffOnly) ReconcileMode();
@@ -193,9 +200,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!AcceptSelection) return;
         var mode = _view?.Visible == true ? BoardRunMode.Normal
-            : _settings.ShadowMode || previousShadow ? BoardRunMode.Shadow : BoardRunMode.Off;
+            : _activeSettings.ShadowMode || previousShadow ? BoardRunMode.Shadow : BoardRunMode.Off;
         _journal.Record(mode, "settings", "contextHandoff",
-            data: new { configured = _settings.ContextHandoff, effective = _settings.HandoffEnabled });
+            data: new { configured = _activeSettings.ContextHandoff, effective = _activeSettings.HandoffEnabled });
         _journal.Flush();
     }
 
@@ -203,6 +210,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        _imageDiagnostics.Stop();
+        _images?.Dispose();
+        _images = null;
         _scoreAnalytics.Clear();
         CancelProfiles();
         ClearProfileResearch();
@@ -261,6 +271,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
+        _images?.SetMenu(active);
+        if (!active) _imageDiagnostics.Stop();
         _view?.UpdateNativeHeaderMask();
         UpdateShadowObserver();
         _journal.PauseWrites(!_menuActive);
@@ -326,7 +338,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (visible)
         {
             _profilePending ??= PlayerProfileRequest.Open;
-            _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _settings.ShadowMode, false);
+            _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _activeSettings.ShadowMode, false);
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
                 if (_replayReturn != null || _restoredReplayPage?.Equals(_query) == true) ReconcileMode();
@@ -353,7 +365,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ReconcileMode()
     {
         var mode = BoardRunPolicy.Resolve(_registered, _menuActive, _view?.Visible == true,
-            _settings.ShadowMode, _detail != null && _detail.isActiveAndEnabled && _map != null);
+            _activeSettings.ShadowMode, _detail != null && _detail.isActiveAndEnabled && _map != null);
         if (mode == BoardRunMode.Off)
         {
             if (_journal.Mode != BoardRunMode.Off) StopLoading();
@@ -372,13 +384,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
     }
 
-    private bool CanObserve => AcceptSelection && _settings.ShadowMode && _view?.Visible != true
+    private bool CanObserve => AcceptSelection && _activeSettings.ShadowMode && _view?.Visible != true
         && _detail != null && _detail.isActiveAndEnabled;
 
     private void UpdateShadowObserver()
     {
         UpdateHandoffObserver();
-        if (!_registered || !_menuActive || !_settings.ShadowMode)
+        if (!_registered || !_menuActive || !_activeSettings.ShadowMode)
         {
             _beatLeaderObserver?.Dispose();
             _beatLeaderObserver = null;
@@ -484,7 +496,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_handoffPending || _shadowNavigation?.Query.Map.Equals(_map) == true)
             StopShadowNavigation("mapChanged");
         _map = map;
-        var mode = BoardRunPolicy.Resolve(_registered, _menuActive, _view?.Visible == true, _settings.ShadowMode, _detail != null);
+        var mode = BoardRunPolicy.Resolve(_registered, _menuActive, _view?.Visible == true, _activeSettings.ShadowMode, _detail != null);
         if (map != null && mode != BoardRunMode.Off)
         {
             var repeat = _visited.Contains(map);

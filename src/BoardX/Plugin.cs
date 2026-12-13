@@ -29,9 +29,14 @@ public class BoardConfig
     // TEMPORARY RESEARCH ONLY — PROFILE-RES-05. Remove after latency measurements.
     public virtual bool ProfileLatencyResearch { get; set; }
     public virtual bool ContextHandoff { get; set; } = Core.BoardRunPolicy.DefaultContextHandoff;
+    public virtual bool AnimatedAvatars { get; set; } = true;
+    public virtual int AvatarResolution { get; set; } = 96;
+    public virtual int AnimationFps { get; set; } = 15;
+    public virtual int AnimationMemoryMiB { get; set; } = 8;
+    public virtual int ImageCacheMiB { get; set; } = 32;
 
-    internal bool CanConfigureHandoff => Core.BoardRunPolicy.CanConfigureHandoff(Enabled, ShadowMode);
-    internal bool HandoffEnabled => Core.BoardRunPolicy.CanHandoff(Enabled, ShadowMode, ContextHandoff);
+    internal Core.ImageOptions ImageOptions => Core.ImageOptions.Normalize(
+        AnimatedAvatars, AvatarResolution, AnimationFps, AnimationMemoryMiB, ImageCacheMiB);
 
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";

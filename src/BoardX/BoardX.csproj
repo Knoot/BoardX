@@ -21,10 +21,29 @@
     <LeaderboardCoreVersion>1.7.0</LeaderboardCoreVersion>
   </PropertyGroup>
   <ItemGroup>
+    <Reference Include="$(Managed)/UnityEngine.UnityWebRequestModule.dll;$(Managed)/UnityEngine.TextRenderingModule.dll" Private="false" ExternallyResolved="true" />
     <ProjectReference Include="../BoardX.Core/BoardX.Core.csproj" />
     <EmbeddedResource Include="UI/*.bsml;UI/Icons/**/*.png" />
     <Reference Include="$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/GameplayCore.dll;$(Managed)/HMLib.dll;$(Managed)/BGLib.UnityExtension.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/UnityEngine.UIModule.dll;$(Managed)/UnityEngine.ImageConversionModule.dll;$(Managed)/UnityEngine.UI.dll;$(Managed)/Unity.TextMeshPro.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Plugins/LeaderboardCore.dll;$(GameRoot)/Libs/0Harmony.dll;$(GameRoot)/Libs/Hive.Versioning.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
+  <Target Name="EmbedPrivateImageDecoder" BeforeTargets="PrepareForBuild" DependsOnTargets="CheckGameVersion">
+    <PropertyGroup>
+      <ImageBuild>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)image</ImageBuild>
+      <ImagePackages Condition="'$(NuGetPackageRoot)' != ''">$(NuGetPackageRoot)</ImagePackages>
+      <ImagePackages Condition="'$(ImagePackages)' == ''">$(USERPROFILE)/.nuget/packages/</ImagePackages>
+    </PropertyGroup>
+    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)/../BoardX.ImageDecoder&quot; -c $(Configuration) -o &quot;$(ImageBuild)/worker&quot; -p:NuGetAudit=$(NuGetAudit)" />
+    <Exec Command="dotnet build &quot;$(MSBuildProjectDirectory)/../../tools/BoardX.ImagePacker&quot; -c $(Configuration) -o &quot;$(ImageBuild)/packer&quot; -p:NuGetAudit=$(NuGetAudit)" />
+    <Exec Command="dotnet &quot;$(ImageBuild)/packer/BoardX.ImagePacker.dll&quot; &quot;$(ImageBuild)/worker/SkiaSharp.dll&quot; &quot;$(ImageBuild)/worker/BoardX.ImageDecoder.dll&quot; &quot;$(ImageBuild)/payload&quot; &quot;$(ImagePackages)skiasharp.nativeassets.win32/4.159.0/runtimes/win-x64/native/libSkiaSharp.dll&quot;" />
+    <ItemGroup>
+      <EmbeddedResource Include="$(ImageBuild)/payload/private.native.dll" LogicalName="BoardX.Images.private.native.dll" />
+      <EmbeddedResource Include="$(ImageBuild)/payload/private.managed.dll" LogicalName="BoardX.Images.private.managed.dll" />
+      <EmbeddedResource Include="$(ImageBuild)/payload/worker.dll" LogicalName="BoardX.Images.worker.dll" />
+      <EmbeddedResource Include="$(ImageBuild)/payload/hashes.txt" LogicalName="BoardX.Images.hashes.txt" />
+      <EmbeddedResource Include="$(MSBuildProjectDirectory)/../../licenses/SkiaSharp.txt" LogicalName="BoardX.Images.License.txt" />
+      <EmbeddedResource Include="$(MSBuildProjectDirectory)/../../licenses/Skia.txt" LogicalName="BoardX.Images.SkiaLicense.txt" />
+    </ItemGroup>
+  </Target>
   <ItemGroup Condition="'$(GameVersion)' == '1.40.8'">
     <Reference Include="$(Managed)/PlatformUserModel.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>

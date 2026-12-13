@@ -1,50 +1,76 @@
 using System;
 using System.Threading.Tasks;
+using System.Collections.Generic;
 using BeatSaberMarkupLanguage.Attributes;
-using BeatSaberMarkupLanguage.Components.Settings;
 using HMUI;
 using UnityEngine;
 
 namespace BoardX.UI;
 
-internal sealed class ModSettings(BoardConfig config, Action changed, Func<Task> openFolder, Func<Task> clear, Action<string> warn)
+internal sealed class ModSettings(BoardConfig config, Func<Task> openFolder, Func<Task> clear, Action<string> warn, ImageDiagnostics images)
 {
     [UIComponent("clear-confirmation")] private ModalView _confirmation = null!;
-    [UIComponent("context-handoff-toggle")] private ToggleSetting _handoffToggle = null!;
     private bool _busy;
+    [UIComponent("image-diagnostics")] private ModalView _imageDiagnostics = null!;
+    [UIValue("image-diagnostics-enabled")] public bool ImageDiagnosticsEnabled => ImageDiagnostics.Enabled;
+
+    [UIAction("open-image-diagnostics")]
+    private void OpenImages()
+    {
+        if (!ImageDiagnosticsEnabled) return;
+        _imageDiagnostics.Show(false, true, null);
+        _ = RunAsync(() => images.StartAsync((RectTransform)_imageDiagnostics.transform));
+    }
+
+    [UIAction("close-image-diagnostics")]
+    private void CloseImages()
+    {
+        images.Stop();
+        _imageDiagnostics.Hide(false, null);
+    }
 
     [UIValue("enabled")]
     public bool Enabled
     {
         get => config.Enabled;
-        set { if (config.Enabled != value) { config.Enabled = value; UpdateInteractivity(); changed(); } }
+        set => config.Enabled = value;
     }
 
     [UIValue("shadow")]
     public bool Shadow
     {
         get => config.ShadowMode;
-        set { if (config.ShadowMode != value) { config.ShadowMode = value; UpdateInteractivity(); changed(); } }
+        set => config.ShadowMode = value;
     }
 
     [UIValue("context-handoff")]
     public bool ContextHandoff
     {
         get => config.ContextHandoff;
-        set { if (config.ContextHandoff != value) { config.ContextHandoff = value; changed(); } }
+        set => config.ContextHandoff = value;
     }
 
     [UIValue("profile-latency-research")]
     public bool ProfileLatencyResearch
     {
         get => config.ProfileLatencyResearch;
-        set { if (config.ProfileLatencyResearch != value) { config.ProfileLatencyResearch = value; changed(); } }
+        set => config.ProfileLatencyResearch = value;
     }
 
-    [UIAction("#post-parse")]
-    private void UpdateInteractivity()
+    [UIValue("animated")] public bool Animated { get => config.AnimatedAvatars; set => config.AnimatedAvatars = value; }
+    [UIValue("resolutions")] public List<object> Resolutions { get; } = new() { 64, 96, 128 };
+    [UIValue("frame-rates")] public List<object> FrameRates { get; } = new() { 10, 15, 20, 30 };
+    [UIValue("animation-sizes")] public List<object> AnimationSizes { get; } = new() { 2, 4, 8, 16, 32 };
+    [UIValue("cache-sizes")] public List<object> CacheSizes { get; } = new() { 16, 32, 64, 128, 256 };
+    [UIValue("resolution")] public int Resolution { get => config.ImageOptions.Size; set => config.AvatarResolution = value; }
+    [UIValue("fps")] public int Fps { get => config.ImageOptions.Fps; set => config.AnimationFps = value; }
+    [UIValue("animation-size")]
+    public int AnimationSize { get => config.ImageOptions.AnimationMiB; set => config.AnimationMemoryMiB = Math.Min(value, config.ImageOptions.CacheMiB); }
+    [UIValue("image-cache")]
+    public int ImageCache
     {
-        if (_handoffToggle != null) _handoffToggle.Interactable = config.CanConfigureHandoff;
+        get => config.ImageOptions.CacheMiB;
+        set { config.ImageCacheMiB = value; config.AnimationMemoryMiB = config.ImageOptions.AnimationMiB; }
     }
 
     [UIAction("open-diagnostics")]
