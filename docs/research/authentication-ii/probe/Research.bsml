@@ -1,0 +1,12 @@
+<bg horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+  <scrollable-settings-container spacing="2" child-expand-width="true" child-expand-height="false">
+    <text text="Research II — Steam Friends only. No authentication." font-size="4" />
+    <text text="Start, then open original ScoreSaber Friends and its pages manually." font-size="3" />
+    <text text="Return here: Compare sends friend IDs only to ScoreSaber's anonymous API." font-size="3" />
+    <text text="No IDs or raw responses are saved. Stop clears private data in memory." font-size="3" />
+    <text text="~status" font-size="3" />
+    <button text="Start read-only session (20 min)" on-click="start" />
+    <button text="Compare captured pages anonymously" on-click="compare" />
+    <button text="Stop and clear private memory" on-click="stop" />
+  </scrollable-settings-container>
+</bg>

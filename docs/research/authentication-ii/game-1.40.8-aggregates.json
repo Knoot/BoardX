@@ -1,0 +1,453 @@
+[
+  {
+    "utc": "2026-12-14T21:37:51.2108771+00:00",
+    "game": "1.40.8",
+    "kind": "provider",
+    "data": {
+      "contract": "IPlatformFriendsProvider.GetFriendUserIds",
+      "count": 9,
+      "unique": 9,
+      "empty": 0,
+      "zero": 0,
+      "invalid": 0,
+      "correctCount": 9,
+      "correctUnique": 9,
+      "onlyProvider": 0,
+      "onlyImmediate": 0,
+      "outcome": "Passed",
+      "meaning": "readout-only"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:37:58.9023005+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "context": 1,
+      "page": 1,
+      "rowCount": 3,
+      "terminalInferred": true,
+      "pageDownEnabled": true,
+      "ownResult": true,
+      "realm": 1,
+      "hideNA": false,
+      "complete": true,
+      "observedTotal": 3,
+      "authoritativeOriginalTotalAvailable": false,
+      "changed": false
+    }
+  },
+  {
+    "utc": "2026-12-14T21:37:59.9044585+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "context": 2,
+      "page": 1,
+      "rowCount": 1,
+      "terminalInferred": true,
+      "pageDownEnabled": true,
+      "ownResult": true,
+      "realm": 1,
+      "hideNA": false,
+      "complete": true,
+      "observedTotal": 1,
+      "authoritativeOriginalTotalAvailable": false,
+      "changed": false
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:00.5306679+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "context": 1,
+      "page": 1,
+      "rowCount": 3,
+      "terminalInferred": true,
+      "pageDownEnabled": true,
+      "ownResult": true,
+      "realm": 1,
+      "hideNA": false,
+      "complete": true,
+      "observedTotal": 3,
+      "authoritativeOriginalTotalAvailable": false,
+      "changed": false
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:01.4200699+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "context": 3,
+      "page": 1,
+      "rowCount": 2,
+      "terminalInferred": true,
+      "pageDownEnabled": true,
+      "ownResult": true,
+      "realm": 1,
+      "hideNA": false,
+      "complete": true,
+      "observedTotal": 2,
+      "authoritativeOriginalTotalAvailable": false,
+      "changed": false
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:02.1221964+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "context": 4,
+      "page": 1,
+      "rowCount": 1,
+      "terminalInferred": true,
+      "pageDownEnabled": true,
+      "ownResult": true,
+      "realm": 1,
+      "hideNA": false,
+      "complete": true,
+      "observedTotal": 1,
+      "authoritativeOriginalTotalAvailable": false,
+      "changed": false
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:02.9773703+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:07.39537+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:10.3048663+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:12.4199385+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:15.4134977+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:17.3173809+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:19.2561557+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:20.5041653+00:00",
+    "game": "1.40.8",
+    "kind": "capture",
+    "data": {
+      "outcome": "Insufficient Evidence",
+      "reason": "unmatched-publication-contract"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.4233891+00:00",
+    "game": "1.40.8",
+    "kind": "stability",
+    "data": {
+      "providerStable": true,
+      "immediateStable": true
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.6982289+00:00",
+    "game": "1.40.8",
+    "kind": "http",
+    "data": {
+      "status": 200,
+      "durationMs": 270,
+      "page": 1
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.7072274+00:00",
+    "game": "1.40.8",
+    "kind": "comparison",
+    "data": {
+      "context": 1,
+      "variant": "provider-plus-you",
+      "realm": 1,
+      "hideNA": false,
+      "originalComplete": true,
+      "originalObservedTotal": 3,
+      "legacyTotal": 3,
+      "originalSelfCount": 1,
+      "legacySelfCount": 1,
+      "outsideFilterCount": 0,
+      "sameFullOrder": true,
+      "sameOrderWithoutYou": false,
+      "ties": 0,
+      "outcome": "Insufficient Evidence",
+      "meaning": "scenario-comparison-not-global-equivalence"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.7127282+00:00",
+    "game": "1.40.8",
+    "kind": "page-comparison",
+    "data": {
+      "context": 1,
+      "page": 1,
+      "result": {
+        "originalCount": 3,
+        "candidateSliceCount": 3,
+        "samePlayers": true,
+        "sameScores": true,
+        "sameValues": true,
+        "sameRanks": true,
+        "mismatchCount": 0
+      },
+      "withoutYou": {
+        "originalCount": 3,
+        "candidateSliceCount": 2,
+        "samePlayers": false,
+        "sameScores": false,
+        "sameValues": false,
+        "sameRanks": false,
+        "mismatchCount": 2
+      },
+      "youPresent": true,
+      "youSameScore": true
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.8740787+00:00",
+    "game": "1.40.8",
+    "kind": "http",
+    "data": {
+      "status": 200,
+      "durationMs": 157,
+      "page": 1
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.8745788+00:00",
+    "game": "1.40.8",
+    "kind": "comparison",
+    "data": {
+      "context": 2,
+      "variant": "provider-plus-you",
+      "realm": 1,
+      "hideNA": false,
+      "originalComplete": true,
+      "originalObservedTotal": 1,
+      "legacyTotal": 1,
+      "originalSelfCount": 1,
+      "legacySelfCount": 1,
+      "outsideFilterCount": 0,
+      "sameFullOrder": true,
+      "sameOrderWithoutYou": false,
+      "ties": 0,
+      "outcome": "Insufficient Evidence",
+      "meaning": "scenario-comparison-not-global-equivalence"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:33.8750812+00:00",
+    "game": "1.40.8",
+    "kind": "page-comparison",
+    "data": {
+      "context": 2,
+      "page": 1,
+      "result": {
+        "originalCount": 1,
+        "candidateSliceCount": 1,
+        "samePlayers": true,
+        "sameScores": true,
+        "sameValues": true,
+        "sameRanks": true,
+        "mismatchCount": 0
+      },
+      "withoutYou": {
+        "originalCount": 1,
+        "candidateSliceCount": 0,
+        "samePlayers": false,
+        "sameScores": false,
+        "sameValues": false,
+        "sameRanks": false,
+        "mismatchCount": 1
+      },
+      "youPresent": true,
+      "youSameScore": true
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.1342713+00:00",
+    "game": "1.40.8",
+    "kind": "http",
+    "data": {
+      "status": 200,
+      "durationMs": 258,
+      "page": 1
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.1407706+00:00",
+    "game": "1.40.8",
+    "kind": "comparison",
+    "data": {
+      "context": 3,
+      "variant": "provider-plus-you",
+      "realm": 1,
+      "hideNA": false,
+      "originalComplete": true,
+      "originalObservedTotal": 2,
+      "legacyTotal": 2,
+      "originalSelfCount": 1,
+      "legacySelfCount": 1,
+      "outsideFilterCount": 0,
+      "sameFullOrder": true,
+      "sameOrderWithoutYou": false,
+      "ties": 0,
+      "outcome": "Insufficient Evidence",
+      "meaning": "scenario-comparison-not-global-equivalence"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.1407706+00:00",
+    "game": "1.40.8",
+    "kind": "page-comparison",
+    "data": {
+      "context": 3,
+      "page": 1,
+      "result": {
+        "originalCount": 2,
+        "candidateSliceCount": 2,
+        "samePlayers": true,
+        "sameScores": true,
+        "sameValues": true,
+        "sameRanks": true,
+        "mismatchCount": 0
+      },
+      "withoutYou": {
+        "originalCount": 2,
+        "candidateSliceCount": 1,
+        "samePlayers": false,
+        "sameScores": false,
+        "sameValues": false,
+        "sameRanks": false,
+        "mismatchCount": 2
+      },
+      "youPresent": true,
+      "youSameScore": true
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.4557425+00:00",
+    "game": "1.40.8",
+    "kind": "http",
+    "data": {
+      "status": 200,
+      "durationMs": 314,
+      "page": 1
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.4562428+00:00",
+    "game": "1.40.8",
+    "kind": "comparison",
+    "data": {
+      "context": 4,
+      "variant": "provider-plus-you",
+      "realm": 1,
+      "hideNA": false,
+      "originalComplete": true,
+      "originalObservedTotal": 1,
+      "legacyTotal": 1,
+      "originalSelfCount": 1,
+      "legacySelfCount": 1,
+      "outsideFilterCount": 0,
+      "sameFullOrder": true,
+      "sameOrderWithoutYou": false,
+      "ties": 0,
+      "outcome": "Insufficient Evidence",
+      "meaning": "scenario-comparison-not-global-equivalence"
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.4562428+00:00",
+    "game": "1.40.8",
+    "kind": "page-comparison",
+    "data": {
+      "context": 4,
+      "page": 1,
+      "result": {
+        "originalCount": 1,
+        "candidateSliceCount": 1,
+        "samePlayers": true,
+        "sameScores": true,
+        "sameValues": true,
+        "sameRanks": true,
+        "mismatchCount": 0
+      },
+      "withoutYou": {
+        "originalCount": 1,
+        "candidateSliceCount": 0,
+        "samePlayers": false,
+        "sameScores": false,
+        "sameValues": false,
+        "sameRanks": false,
+        "mismatchCount": 1
+      },
+      "youPresent": true,
+      "youSameScore": true
+    }
+  },
+  {
+    "utc": "2026-12-14T21:38:34.4567427+00:00",
+    "game": "1.40.8",
+    "kind": "session-comparison-end",
+    "data": {
+      "stable": true,
+      "contexts": 4,
+      "requests": 4,
+      "outcome": "Passed",
+      "meaning": "comparison-run-only"
+    }
+  }
+]

@@ -1,0 +1,29 @@
+BODY BGLib.AppFlow.dll System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.List`1<System.String>)
+IL_0000: ldarg.0
+IL_0001: ldfld GameScenesManager AppInit::_gameScenesManager
+IL_0006: ldarg.0
+IL_0007: ldftn System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.List`1<System.String>)
+IL_000d: newobj System.Void System.Action`1<System.Collections.Generic.List`1<System.String>>::.ctor(System.Object,System.IntPtr)
+IL_0012: callvirt System.Void GameScenesManager::remove_beforeDismissingScenesEvent(System.Action`1<System.Collections.Generic.List`1<System.String>>)
+IL_0017: ldarg.0
+IL_0018: ldfld UnityEngine.GameObject AppInit::_cameraGO
+IL_001d: ldc.i4.0
+IL_001e: callvirt System.Void UnityEngine.GameObject::SetActive(System.Boolean)
+IL_0023: ret
+BODY Main.dll System.Void MenuTransitionsHelper::RestartGame(System.Action`1<Zenject.DiContainer>)
+IL_0000: ldarg.0
+IL_0001: ldfld AppInitScenesTransitionSetupDataContainerSO MenuTransitionsHelper::_appInitScenesTransitionSetupDataContainer
+IL_0006: ldfld AppInitScenesTransitionSetupDataSO AppInitScenesTransitionSetupDataContainerSO::appInitScenesTransitionSetupData
+IL_000b: callvirt System.Void AppInitScenesTransitionSetupDataSO::Init()
+IL_0010: ldarg.0
+IL_0011: ldfld GameScenesManager MenuTransitionsHelper::_gameScenesManager
+IL_0016: ldarg.0
+IL_0017: ldfld AppInitScenesTransitionSetupDataContainerSO MenuTransitionsHelper::_appInitScenesTransitionSetupDataContainer
+IL_001c: ldfld AppInitScenesTransitionSetupDataSO AppInitScenesTransitionSetupDataContainerSO::appInitScenesTransitionSetupData
+IL_0021: ldc.r4 0.35
+IL_0026: ldnull
+IL_0027: ldarg.1
+IL_0028: ldc.i4.1
+IL_0029: callvirt System.Void GameScenesManager::ClearAndOpenScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>,System.Boolean)
+IL_002e: ret
+PlatformUserModel.dll | System.Void SteamPlatformUserModel/<GetUserAuthToken>d__15::MoveNext() | IL_006e: call Steamworks.HAuthTicket Steamworks.SteamUser::GetAuthTicketForWebApi(System.String)

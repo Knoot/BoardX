@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>BoardX.FriendsResearch</AssemblyName>
+    <Version>0.0.1</Version>
+    <IntermediateOutputPath>obj/$(GameVersion)/$(Configuration)/</IntermediateOutputPath>
+    <Managed>$(GameRoot)/Beat Saber_Data/Managed</Managed>
+    <DefineConstants Condition="'$(GameVersion)' == '1.44.1'">$(DefineConstants);BS_1_44_1</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/DataModels.dll;$(Managed)/BeatmapCore.dll;$(Managed)/HMLib.dll;$(Managed)/HMUI.dll;$(Managed)/BeatSaber.ViewSystem.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll;$(GameRoot)/Libs/0Harmony.dll;$(Managed)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="$(Managed)/PlatformUserModel.dll;$(Managed)/Steamworks.NET.dll" Private="false" Condition="'$(GameVersion)' == '1.40.8'" />
+    <Reference Include="$(Managed)/OculusStudios.Platform.Core.dll;$(Managed)/com.rlabrecque.steamworks.net.dll" Private="false" Condition="'$(GameVersion)' == '1.44.1'" />
+    <EmbeddedResource Include="Research.bsml" />
+  </ItemGroup>
+  <Target Name="ResearchManifest" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(GameVersion)' != '1.40.8' And '$(GameVersion)' != '1.44.1'" Text="GameVersion must be 1.40.8 or 1.44.1." />
+    <Error Condition="!Exists('$(Managed)/Main.dll')" Text="GameRoot must identify the installed target game." />
+    <PropertyGroup>
+      <ManifestPath>$(IntermediateOutputPath)research-manifest.json</ManifestPath>
+      <Manifest>{"id":"BoardX.FriendsResearch","name":"BoardX Friends Research II","author":"BoardX contributors","version":"0.0.1","gameVersion":"$(GameVersion)","description":"Temporary opt-in anonymous Friends comparison; no authentication.","dependsOn":{"BSIPA":"^4.3.6","BeatSaberMarkupLanguage":"^1.12.5","SiraUtil":"^3.2.1"}}</Manifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(ManifestPath)" Lines="$(Manifest)" Overwrite="true" />
+    <ItemGroup><EmbeddedResource Include="$(ManifestPath)" LogicalName="BoardX.FriendsResearch.manifest.json" /></ItemGroup>
+  </Target>
+</Project>

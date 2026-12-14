@@ -1,0 +1,16 @@
+{
+  "outcome": "Passed",
+  "issues": [],
+  "checks": [
+    "JSON/XML parse",
+    "local links",
+    "no machine paths or raw Steam IDs",
+    "no forbidden assembly metadata",
+    "whitespace",
+    "game summaries",
+    "build/install hashes",
+    "canonical UTF-8 LF evidence fingerprints"
+  ],
+  "productionCodeChanged": false,
+  "gameplayReplaySoftRestart": "Not Tested"
+}

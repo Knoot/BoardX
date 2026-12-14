@@ -1,0 +1,49 @@
+[
+  {
+    "game": "1.40.8",
+    "build": "Passed",
+    "runtime": "Passed: opt-in menu/provider/publication/anonymous HTTP; other lifecycle cases Not Tested",
+    "sha256": "40599C99BA6635EBDFB6A33246F0ABB5B646DAABA6F07DF8872803C10FDB3E97",
+    "bytes": 63488,
+    "manifestId": "BoardX.FriendsResearch",
+    "manifestGame": "1.40.8",
+    "forbiddenMethodReferences": 0,
+    "publicationPostfixTargets": [
+      "LeaderboardStateChanged"
+    ],
+    "platformCalls": [
+      "System.Int32 Steamworks.SteamFriends::GetFriendCount(Steamworks.EFriendFlags)",
+      "Steamworks.CSteamID Steamworks.SteamFriends::GetFriendByIndex(System.Int32,Steamworks.EFriendFlags)",
+      "System.Threading.Tasks.Task`1<UserInfo> IPlatformUserModel::GetUserInfo(System.Threading.CancellationToken)",
+      "System.Boolean Steamworks.SteamUser::BLoggedOn()",
+      "System.Reflection.MethodInfo HarmonyLib.Harmony::Patch(System.Reflection.MethodBase,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod)"
+    ],
+    "warnings": "MSB3277 System.Net.Http 4.1.2 / 4.2"
+  },
+  {
+    "game": "1.44.1",
+    "build": "Passed",
+    "runtime": "Passed: opt-in menu/provider/publication/anonymous HTTP; other lifecycle cases Not Tested",
+    "sha256": "81F0DF31C3E77CEEAF9DD8D2988CF4F9AF732A97A35A992D0A0B7DDD057F05A4",
+    "bytes": 63488,
+    "manifestId": "BoardX.FriendsResearch",
+    "manifestGame": "1.44.1",
+    "forbiddenMethodReferences": 0,
+    "publicationPostfixTargets": [
+      "LeaderboardStateChanged"
+    ],
+    "platformCalls": [
+      "System.Int32 Steamworks.SteamFriends::GetFriendCount(Steamworks.EFriendFlags)",
+      "Steamworks.CSteamID Steamworks.SteamFriends::GetFriendByIndex(System.Int32,Steamworks.EFriendFlags)",
+      "OculusStudios.Platform.Core.Vendor OculusStudios.Platform.Core.IPlatform::get_vendor()",
+      "OculusStudios.Platform.Core.IPlatformUser OculusStudios.Platform.Core.IPlatform::get_user()",
+      "System.UInt64 OculusStudios.Platform.Core.IPlatformUser::get_userId()",
+      "System.Boolean Steamworks.SteamUser::BLoggedOn()",
+      "System.Reflection.MethodInfo HarmonyLib.Harmony::Patch(System.Reflection.MethodBase,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod,HarmonyLib.HarmonyMethod)"
+    ],
+    "warnings": [
+      "MSB3277 System.Net.Http 4.1.2 / 4.2",
+      "MSB3277 System.ValueTuple 4.0.2 / 4.0.3"
+    ]
+  }
+]

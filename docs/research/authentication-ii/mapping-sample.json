@@ -1,0 +1,66 @@
+[
+  {
+    "test": "legacy-fields-current",
+    "status": 200
+  },
+  {
+    "test": "v2-fields-current",
+    "status": 200
+  },
+  {
+    "test": "v2-max-score-current",
+    "status": 200
+  },
+  {
+    "test": "legacy-v2-mapping",
+    "sampleCount": 12,
+    "sameOrder": true,
+    "sameBaseAsUnmodified": true,
+    "sameModified": true,
+    "sameTime": true,
+    "samePP": true,
+    "sameMissesAndBadCuts": true,
+    "sameFullCombo": true,
+    "samePlayerIdentity": true,
+    "sameName": true,
+    "sameAvatar": true,
+    "legacyFields": [
+      "badCuts",
+      "baseScore",
+      "deviceControllerLeft",
+      "deviceControllerRight",
+      "deviceHmd",
+      "fullCombo",
+      "hasReplay",
+      "hmd",
+      "id",
+      "leaderboardPlayerInfo",
+      "maxCombo",
+      "missedNotes",
+      "modifiedScore",
+      "modifiers",
+      "multiplier",
+      "pp",
+      "rank",
+      "timeSet",
+      "weight"
+    ],
+    "profileFields": [
+      "badges",
+      "country",
+      "id",
+      "name",
+      "permissions",
+      "profilePicture",
+      "role"
+    ],
+    "maxScorePositive": true,
+    "legacyMaxScorePositive": false,
+    "maxScoreEqualsLegacyMax": false,
+    "maxRatioError": 0.0,
+    "legacyMaxRatioError": null,
+    "rowsWithMods": 0,
+    "realmId": 1,
+    "classification": "sample-only; no general accuracy formula established"
+  }
+]

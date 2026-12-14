@@ -1,0 +1,18 @@
+{
+  "outcome": "Passed",
+  "assertions": 20015,
+  "scenarios": [
+    "12-to-10 boundary coverage through visual page 10000",
+    "global ranks retained",
+    "mismatch counts",
+    "empty and incomplete original sets",
+    "synthetic uncorrelated callback overwrites other cache",
+    "synthetic own-handle cancellation"
+  ],
+  "limitations": [
+    "No real Steam API calls",
+    "No runtime DI/UI validation",
+    "No live friends comparison",
+    "No actual native cancellation test"
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "game": "1.40.8",
+  "action": "Added one DLL to IPA/Pending/Plugins",
+  "file": "BoardX.FriendsResearch.dll",
+  "bytes": 63488,
+  "sha256": "40599C99BA6635EBDFB6A33246F0ABB5B646DAABA6F07DF8872803C10FDB3E97",
+  "protectedAssembliesUnchanged": true,
+  "gameLaunched": false
+}

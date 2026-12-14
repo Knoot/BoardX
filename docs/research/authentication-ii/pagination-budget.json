@@ -1,0 +1,178 @@
+{
+  "basis": "arithmetic, not benchmark",
+  "responseCapBytesAssumed": 262144,
+  "visualPages": [
+    {
+      "visualPage": 1,
+      "legacyPages": [
+        1
+      ],
+      "requestsCold": 1,
+      "rowsUpper": 12
+    },
+    {
+      "visualPage": 2,
+      "legacyPages": [
+        1,
+        2
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 3,
+      "legacyPages": [
+        2,
+        3
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 4,
+      "legacyPages": [
+        3,
+        4
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 5,
+      "legacyPages": [
+        4,
+        5
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 6,
+      "legacyPages": [
+        5
+      ],
+      "requestsCold": 1,
+      "rowsUpper": 12
+    },
+    {
+      "visualPage": 10,
+      "legacyPages": [
+        8,
+        9
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 11,
+      "legacyPages": [
+        9,
+        10
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 100,
+      "legacyPages": [
+        83,
+        84
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    },
+    {
+      "visualPage": 10000,
+      "legacyPages": [
+        8333,
+        8334
+      ],
+      "requestsCold": 2,
+      "rowsUpper": 24
+    }
+  ],
+  "blocks100": [
+    {
+      "block": 1,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    },
+    {
+      "block": 2,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    },
+    {
+      "block": 3,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    },
+    {
+      "block": 4,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    },
+    {
+      "block": 10,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    },
+    {
+      "block": 100,
+      "coldRequests": 9,
+      "rowsUpper": 108
+    }
+  ],
+  "fullSet": [
+    {
+      "friendsRows": 0,
+      "requests": 0,
+      "rowsUpper": 0,
+      "bodyCapBytes": 0
+    },
+    {
+      "friendsRows": 10,
+      "requests": 1,
+      "rowsUpper": 10,
+      "bodyCapBytes": 262144
+    },
+    {
+      "friendsRows": 12,
+      "requests": 1,
+      "rowsUpper": 12,
+      "bodyCapBytes": 262144
+    },
+    {
+      "friendsRows": 13,
+      "requests": 2,
+      "rowsUpper": 13,
+      "bodyCapBytes": 524288
+    },
+    {
+      "friendsRows": 25,
+      "requests": 3,
+      "rowsUpper": 25,
+      "bodyCapBytes": 786432
+    },
+    {
+      "friendsRows": 50,
+      "requests": 5,
+      "rowsUpper": 50,
+      "bodyCapBytes": 1310720
+    },
+    {
+      "friendsRows": 100,
+      "requests": 9,
+      "rowsUpper": 100,
+      "bodyCapBytes": 2359296
+    },
+    {
+      "friendsRows": 128,
+      "requests": 11,
+      "rowsUpper": 128,
+      "bodyCapBytes": 2883584
+    }
+  ],
+  "tenVisualPagesWithCacheRequests": 9,
+  "tenVisualPagesWithoutCacheRequests": 17
+}

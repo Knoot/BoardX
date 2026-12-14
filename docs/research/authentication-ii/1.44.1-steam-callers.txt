@@ -1,0 +1,183 @@
+BODY BGLib.AppFlow.dll System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.IReadOnlyList`1<System.String>)
+IL_0000: ldarg.0
+IL_0001: ldfld GameScenesManager AppInit::_gameScenesManager
+IL_0006: ldarg.0
+IL_0007: ldftn System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.IReadOnlyList`1<System.String>)
+IL_000d: newobj System.Void System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>::.ctor(System.Object,System.IntPtr)
+IL_0012: callvirt System.Void GameScenesManager::remove_beforeDismissingScenesEvent(System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>)
+IL_0017: ldarg.0
+IL_0018: ldfld UnityEngine.GameObject AppInit::_cameraGO
+IL_001d: ldc.i4.0
+IL_001e: callvirt System.Void UnityEngine.GameObject::SetActive(System.Boolean)
+IL_0023: ret
+BODY Main.dll System.Void MenuTransitionsHelper::RestartGame(System.Action`1<Zenject.DiContainer>)
+IL_0000: ldarg.0
+IL_0001: ldfld AppInitScenesTransitionSetupDataSO MenuTransitionsHelper::_appInitScenesTransitionSetupData
+IL_0006: callvirt System.Void AppInitScenesTransitionSetupDataSO::InitDirectlyToMenu()
+IL_000b: ldarg.0
+IL_000c: ldfld GameScenesManager MenuTransitionsHelper::_gameScenesManager
+IL_0011: ldarg.0
+IL_0012: ldfld AppInitScenesTransitionSetupDataSO MenuTransitionsHelper::_appInitScenesTransitionSetupData
+IL_0017: ldc.r4 0.35
+IL_001c: ldnull
+IL_001d: ldarg.1
+IL_001e: ldc.i4.1
+IL_001f: callvirt System.Void GameScenesManager::ClearAndOpenScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>,System.Boolean)
+IL_0024: ret
+OculusStudios.Platform.Steam.dll | System.Boolean OculusStudios.Platform.Steam.PlatformUser::TryInvalidateAuthSession() | IL_0032: call System.Void Steamworks.SteamUser::CancelAuthTicket(Steamworks.HAuthTicket)
+OculusStudios.Platform.Steam.dll | System.Void OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20::MoveNext() | IL_003c: call Steamworks.HAuthTicket Steamworks.SteamUser::GetAuthTicketForWebApi(System.String)
+BODY OculusStudios.Platform.Steam.dll System.Boolean OculusStudios.Platform.Steam.SteamPlatform::get_isInitialized()
+IL_0000: ldarg.0
+IL_0001: ldfld System.Boolean OculusStudios.Platform.Steam.SteamPlatform::<isInitialized>k__BackingField
+IL_0006: ret
+BODY OculusStudios.Platform.Steam.dll System.Void OculusStudios.Platform.Steam.SteamPlatform::set_isInitialized(System.Boolean)
+IL_0000: ldarg.0
+IL_0001: ldarg.1
+IL_0002: stfld System.Boolean OculusStudios.Platform.Steam.SteamPlatform::<isInitialized>k__BackingField
+IL_0007: ret
+BODY OculusStudios.Platform.Steam.dll System.Threading.Tasks.Task OculusStudios.Platform.Steam.SteamPlatform::OculusStudios.Platform.Core.IPlatformInternal.InitializeAsync(OculusStudios.Platform.Core.PlatformInitParams)
+IL_0000: ldarg.1
+IL_0001: ldfld System.UInt64 OculusStudios.Platform.Core.PlatformInitParams::appId
+IL_0006: ldc.i4.m1
+IL_0007: conv.u8
+IL_0008: ble.un.s IL_0015
+IL_000a: ldstr "Supplied an appId larger than size uint. This is incompatible with Steam."
+IL_000f: newobj System.Void System.ArgumentException::.ctor(System.String)
+IL_0014: throw
+IL_0015: ldarg.0
+IL_0016: ldarg.1
+IL_0017: ldfld System.UInt64 OculusStudios.Platform.Core.PlatformInitParams::appId
+IL_001c: stfld System.UInt64 OculusStudios.Platform.Steam.SteamPlatform::appId
+IL_0021: ldarg.0
+IL_0022: ldarg.1
+IL_0023: ldfld OculusStudios.Platform.Core.IPlatformLogger OculusStudios.Platform.Core.PlatformInitParams::logger
+IL_0028: stfld OculusStudios.Platform.Core.IPlatformLogger OculusStudios.Platform.Steam.SteamPlatform::logger
+IL_002d: ldarg.1
+IL_002e: ldfld System.String OculusStudios.Platform.Core.PlatformInitParams::graphApiUrl
+IL_0033: call System.Boolean System.String::IsNullOrEmpty(System.String)
+IL_0038: brfalse.s IL_0045
+IL_003a: ldstr "Graph API URL is required for any non-oculus platform"
+IL_003f: newobj System.Void System.ArgumentException::.ctor(System.String)
+IL_0044: throw
+IL_0045: ldarg.1
+IL_0046: ldflda System.Nullable`1<System.UInt64> OculusStudios.Platform.Core.PlatformInitParams::graphAppId
+IL_004b: call System.Boolean System.Nullable`1<System.UInt64>::get_HasValue()
+IL_0050: brtrue.s IL_005d
+IL_0052: ldstr "Graph App ID is required for any non-oculus platform"
+IL_0057: newobj System.Void System.ArgumentException::.ctor(System.String)
+IL_005c: throw
+IL_005d: ldarg.0
+IL_005e: call System.Boolean OculusStudios.Platform.Steam.SteamPlatform::get_isInitialized()
+IL_0063: brfalse.s IL_0070
+IL_0065: ldstr "Platform is already initialized."
+IL_006a: newobj System.Void System.InvalidOperationException::.ctor(System.String)
+IL_006f: throw
+IL_0070: call System.Boolean Steamworks.Packsize::Test()
+IL_0075: brtrue.s IL_0082
+IL_0077: ldstr "Packsize Test returned false, the wrong version of Steamworks.NET is being run in this platform."
+IL_007c: newobj System.Void OculusStudios.Platform.Core.PlatformInitFailedException::.ctor(System.String)
+IL_0081: throw
+IL_0082: call System.Boolean Steamworks.DllCheck::Test()
+IL_0087: brtrue.s IL_0094
+IL_0089: ldstr "DllCheck Test returned false, One or more of the Steamworks binaries seems to be the wrong version."
+IL_008e: newobj System.Void OculusStudios.Platform.Core.PlatformInitFailedException::.ctor(System.String)
+IL_0093: throw
+IL_0094: ldarg.0
+IL_0095: call System.Void OculusStudios.Platform.Steam.SteamPlatform::EnsureAppIdFileDeletedStandalone()
+IL_009a: ldarg.1
+IL_009b: ldfld System.UInt64 OculusStudios.Platform.Core.PlatformInitParams::appId
+IL_00a0: conv.u4
+IL_00a1: newobj System.Void Steamworks.AppId_t::.ctor(System.UInt32)
+IL_00a6: call System.Boolean Steamworks.SteamAPI::RestartAppIfNecessary(Steamworks.AppId_t)
+IL_00ab: brfalse.s IL_00b8
+IL_00ad: ldstr "If Steam is not running or the game wasn't started through Steam, SteamAPI_RestartAppIfNecessary starts the Steam client and also launches this game again if the User owns it. This can act as a rudimentary form of DRM."
+IL_00b2: newobj System.Void OculusStudios.Platform.Core.PlatformRequiresAppRestartException::.ctor(System.String)
+IL_00b7: throw
+IL_00b8: ldloca.s V_0
+IL_00ba: call Steamworks.ESteamAPIInitResult Steamworks.SteamAPI::InitEx(System.String&)
+IL_00bf: brfalse.s IL_00d7
+IL_00c1: ldstr "SteamAPI Init failed with the following message: "
+IL_00c6: ldloc.0
+IL_00c7: ldstr ". Ensure that the Steam client is running and that you own a license for the app id on your active steam account."
+IL_00cc: call System.String System.String::Concat(System.String,System.String,System.String)
+IL_00d1: newobj System.Void OculusStudios.Platform.Core.PlatformInitFailedException::.ctor(System.String)
+IL_00d6: throw
+IL_00d7: ldarg.0
+IL_00d8: ldfld Steamworks.SteamAPIWarningMessageHook_t OculusStudios.Platform.Steam.SteamPlatform::steamAPIWarningMessageHook
+IL_00dd: brfalse.s IL_00ef
+IL_00df: ldarg.0
+IL_00e0: ldfld OculusStudios.Platform.Core.IPlatformLogger OculusStudios.Platform.Steam.SteamPlatform::logger
+IL_00e5: ldstr "Steam API Warning Message Hook was already set, overriding it."
+IL_00ea: callvirt System.Void OculusStudios.Platform.Core.IPlatformLogger::LogWarning(System.String)
+IL_00ef: ldarg.0
+IL_00f0: ldarg.0
+IL_00f1: ldftn System.Void OculusStudios.Platform.Steam.SteamPlatform::OnSteamApiDebugText(System.Int32,System.Text.StringBuilder)
+IL_00f7: newobj System.Void Steamworks.SteamAPIWarningMessageHook_t::.ctor(System.Object,System.IntPtr)
+IL_00fc: stfld Steamworks.SteamAPIWarningMessageHook_t OculusStudios.Platform.Steam.SteamPlatform::steamAPIWarningMessageHook
+IL_0101: ldarg.0
+IL_0102: ldfld Steamworks.SteamAPIWarningMessageHook_t OculusStudios.Platform.Steam.SteamPlatform::steamAPIWarningMessageHook
+IL_0107: call System.Void Steamworks.SteamClient::SetWarningMessageHook(Steamworks.SteamAPIWarningMessageHook_t)
+IL_010c: leave.s IL_011b
+IL_010e: stloc.1
+IL_010f: ldstr "Could not load [lib]steam_api.dll/so/dylib"
+IL_0114: ldloc.1
+IL_0115: newobj System.Void OculusStudios.Platform.Core.PlatformInitFailedException::.ctor(System.String,System.Exception)
+IL_011a: throw
+IL_011b: ldarg.0
+IL_011c: ldarg.1
+IL_011d: newobj System.Void OculusStudios.Platform.Steam.PlatformUser::.ctor(OculusStudios.Platform.Core.PlatformInitParams)
+IL_0122: stfld OculusStudios.Platform.Steam.PlatformUser OculusStudios.Platform.Steam.SteamPlatform::_user
+IL_0127: ldarg.0
+IL_0128: ldarg.1
+IL_0129: newobj System.Void OculusStudios.Platform.Steam.Entitlements::.ctor(OculusStudios.Platform.Core.PlatformInitParams)
+IL_012e: stfld OculusStudios.Platform.Steam.Entitlements OculusStudios.Platform.Steam.SteamPlatform::_entitlements
+IL_0133: ldarg.0
+IL_0134: ldc.i4.1
+IL_0135: call System.Void OculusStudios.Platform.Steam.SteamPlatform::set_isInitialized(System.Boolean)
+IL_013a: ldarg.0
+IL_013b: ldfld System.Collections.Generic.IReadOnlyList`1<OculusStudios.Platform.Core.IRichPresenceDefinition> OculusStudios.Platform.Steam.SteamPlatform::destinations
+IL_0140: brfalse.s IL_01a4
+IL_0142: ldarg.0
+IL_0143: ldarg.1
+IL_0144: ldfld System.Collections.Generic.IReadOnlyList`1<OculusStudios.Platform.Core.IRichPresenceDefinition> OculusStudios.Platform.Core.PlatformInitParams::destinationDefinitions
+IL_0149: stfld System.Collections.Generic.IReadOnlyList`1<OculusStudios.Platform.Core.IRichPresenceDefinition> OculusStudios.Platform.Steam.SteamPlatform::destinations
+IL_014e: ldarg.0
+IL_014f: ldfld OculusStudios.Platform.Core.IPlatformLogger OculusStudios.Platform.Steam.SteamPlatform::logger
+IL_0154: ldstr "Registered {0} destinations."
+IL_0159: ldarg.0
+IL_015a: ldfld System.Collections.Generic.IReadOnlyList`1<OculusStudios.Platform.Core.IRichPresenceDefinition> OculusStudios.Platform.Steam.SteamPlatform::destinations
+IL_015f: brtrue.s IL_0164
+IL_0161: ldc.i4.0
+IL_0162: br.s IL_016f
+IL_0164: ldarg.0
+IL_0165: ldfld System.Collections.Generic.IReadOnlyList`1<OculusStudios.Platform.Core.IRichPresenceDefinition> OculusStudios.Platform.Steam.SteamPlatform::destinations
+IL_016a: callvirt System.Int32 System.Collections.Generic.IReadOnlyCollection`1<OculusStudios.Platform.Core.IRichPresenceDefinition>::get_Count()
+IL_016f: box System.Int32
+IL_0174: call System.String System.String::Format(System.String,System.Object)
+IL_0179: callvirt System.Void OculusStudios.Platform.Core.IPlatformLogger::LogVerbose(System.String)
+IL_017e: ldarg.0
+IL_017f: ldloca.s V_2
+IL_0181: initobj Steamworks.NewUrlLaunchParameters_t
+IL_0187: ldloc.2
+IL_0188: call System.Void OculusStudios.Platform.Steam.SteamPlatform::OnLaunchParametersUpdated(Steamworks.NewUrlLaunchParameters_t)
+IL_018d: ldarg.0
+IL_018e: ldarg.0
+IL_018f: ldftn System.Void OculusStudios.Platform.Steam.SteamPlatform::OnLaunchParametersUpdated(Steamworks.NewUrlLaunchParameters_t)
+IL_0195: newobj System.Void Steamworks.Callback`1/DispatchDelegate<Steamworks.NewUrlLaunchParameters_t>::.ctor(System.Object,System.IntPtr)
+IL_019a: call Steamworks.Callback`1<!0> Steamworks.Callback`1<Steamworks.NewUrlLaunchParameters_t>::Create(Steamworks.Callback`1/DispatchDelegate<!0>)
+IL_019f: stfld Steamworks.Callback`1<Steamworks.NewUrlLaunchParameters_t> OculusStudios.Platform.Steam.SteamPlatform::launchParametersUpdatedCallback
+IL_01a4: call System.Threading.Tasks.Task System.Threading.Tasks.Task::get_CompletedTask()
+IL_01a9: ret
+BODY OculusStudios.Platform.Steam.dll System.Void OculusStudios.Platform.Steam.SteamPlatform::Dispose()
+IL_0000: ldarg.0
+IL_0001: call System.Boolean OculusStudios.Platform.Steam.SteamPlatform::get_isInitialized()
+IL_0006: brtrue.s IL_0009
+IL_0008: ret
+IL_0009: ldarg.0
+IL_000a: call System.Void OculusStudios.Platform.Steam.SteamPlatform::ClearRichPresenceStatus()
+IL_000f: call System.Void Steamworks.SteamAPI::Shutdown()
+IL_0014: ret
+BODY OculusStudios.Platform.Steam.dll System.Void OculusStudios.Platform.Steam.SteamPlatform::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret

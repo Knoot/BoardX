@@ -1,0 +1,45 @@
+{
+  "game": "1.40.8",
+  "providerReadout": "Passed",
+  "providerCounts": [
+    {
+      "contract": "IPlatformFriendsProvider.GetFriendUserIds",
+      "count": 9,
+      "unique": 9,
+      "empty": 0,
+      "zero": 0,
+      "invalid": 0,
+      "correctCount": 9,
+      "correctUnique": 9,
+      "onlyProvider": 0,
+      "onlyImmediate": 0,
+      "outcome": "Passed",
+      "meaning": "readout-only"
+    }
+  ],
+  "contexts": 4,
+  "observedRows": [
+    3,
+    1,
+    2,
+    1
+  ],
+  "anonymousRequests": 4,
+  "sameFullOrder": true,
+  "allPageMetricsMatch": true,
+  "stable": true,
+  "realmIds": [
+    1
+  ],
+  "hideNA": [
+    false
+  ],
+  "ownResultTested": true,
+  "withoutOwnResult": "Not Tested",
+  "emptySelection": "Not Tested",
+  "multiplePages": "Not Tested",
+  "ties": "Not Tested",
+  "authoritativeV2Total": "Insufficient Evidence",
+  "equivalence": "Insufficient Evidence",
+  "scope": "Observed small sets match; insufficient general contract/scenario coverage"
+}

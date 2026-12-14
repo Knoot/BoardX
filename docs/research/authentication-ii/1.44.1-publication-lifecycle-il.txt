@@ -1,0 +1,1424 @@
+ASSEMBLY Plugins/ScoreSaber.dll SHA256 05E024B7F025D813799A700BBBB8DCA305D43FC96B738BBA9FED1B82E1EF3D9B
+CALLSITE System.Threading.Tasks.Task`1<System.String> Legato.Platform.GamePlatformAdapter::GetAuthToken() => IL_000b: callvirt System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Core.IPlatformUser::GetAccessTokenAsync()
+CALLSITE System.Void ScoreSaber.Features.Players.PlayersFeatureInstaller::InstallBindings() => IL_0006: callvirt Zenject.FromBinderNonGeneric Zenject.DiContainer::BindInterfacesAndSelfTo<Legato.Platform.GamePlatformAdapter>()
+FIELD ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+FIELD ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardSession
+FIELD ScoreSaber.Features.Leaderboards.Adapters.LeaderboardCore.ScoreSaberLeaderboardCoreViewController ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardViewController
+FIELD ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_overlayController
+FIELD ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarHost
+FIELD System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarCancellation
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::.ctor(ScoreSaber.Features.Leaderboards.UI.PanelView,ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession,ScoreSaber.Features.Leaderboards.Adapters.LeaderboardCore.ScoreSaberLeaderboardCoreViewController,ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController,ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost)
+BODY System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::.ctor(ScoreSaber.Features.Leaderboards.UI.PanelView,ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession,ScoreSaber.Features.Leaderboards.Adapters.LeaderboardCore.ScoreSaberLeaderboardCoreViewController,ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController,ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: stfld ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+IL_000d: ldarg.0
+IL_000e: ldarg.2
+IL_000f: stfld ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardSession
+IL_0014: ldarg.0
+IL_0015: ldarg.3
+IL_0016: stfld ScoreSaber.Features.Leaderboards.Adapters.LeaderboardCore.ScoreSaberLeaderboardCoreViewController ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardViewController
+IL_001b: ldarg.0
+IL_001c: ldarg.s overlayController
+IL_001e: stfld ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_overlayController
+IL_0023: ldarg.0
+IL_0024: ldarg.s avatarHost
+IL_0026: stfld ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarHost
+IL_002b: ret
+SIGNATURE BeforeFieldInit Public, Final, Virtual, HideBySig, VtableLayoutMask System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::Initialize()
+BODY System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::Initialize()
+IL_0000: ldarg.0
+IL_0001: ldfld ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardSession
+IL_0006: ldarg.0
+IL_0007: ldftn System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::LeaderboardStateChanged(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+IL_000d: newobj System.Void System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>::.ctor(System.Object,System.IntPtr)
+IL_0012: callvirt System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::add_StateChanged(System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>)
+IL_0017: ret
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::LeaderboardStateChanged(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ShowLoadedLeaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+BODY System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ShowLoadedLeaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+IL_0000: ldarg.0
+IL_0001: ldfld ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+IL_0006: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.PanelView::DismissLoadingPrompt()
+IL_000b: ldarg.0
+IL_000c: ldfld ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+IL_0011: ldarg.1
+IL_0012: callvirt System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_RankedStatus()
+IL_0017: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.PanelView::SetRankedStatus(System.String)
+IL_001c: ldarg.1
+IL_001d: callvirt ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Leaderboard()
+IL_0022: brtrue.s IL_0025
+IL_0024: ret
+IL_0025: ldarg.0
+IL_0026: ldfld System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarCancellation
+IL_002b: brtrue.s IL_0033
+IL_002d: ldarg.0
+IL_002e: call System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ResetAvatarCancellation()
+IL_0033: ldarg.0
+IL_0034: ldfld ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_overlayController
+IL_0039: ldarg.1
+IL_003a: callvirt ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Leaderboard()
+IL_003f: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.ScoreSaberLeaderboardOverlayController::ApplyAvatarLayout(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap)
+IL_0044: ldarg.0
+IL_0045: ldfld ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarHost
+IL_004a: ldarg.1
+IL_004b: callvirt ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Leaderboard()
+IL_0050: ldarg.0
+IL_0051: ldfld System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarCancellation
+IL_0056: callvirt System.Threading.CancellationToken System.Threading.CancellationTokenSource::get_Token()
+IL_005b: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost::LoadAvatars(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap,System.Threading.CancellationToken)
+IL_0060: ret
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ShowLeaderboardError(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+BODY System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ShowLeaderboardError(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+IL_0000: ldarg.0
+IL_0001: ldfld ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarHost
+IL_0006: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.Avatars.LeaderboardAvatarHost::ClearAvatars()
+IL_000b: ldarg.0
+IL_000c: ldfld ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+IL_0011: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.PanelView::DismissLoadingPrompt()
+IL_0016: ldarg.0
+IL_0017: ldfld ScoreSaber.Features.Leaderboards.UI.PanelView ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_panelView
+IL_001c: ldarg.1
+IL_001d: call System.String ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::GetRankedStatusText(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+IL_0022: callvirt System.Void ScoreSaber.Features.Leaderboards.UI.PanelView::SetRankedStatus(System.String)
+IL_0027: ret
+SIGNATURE BeforeFieldInit Private, Static, HideBySig System.String ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::GetRankedStatusText(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::ResetAvatarCancellation()
+SIGNATURE BeforeFieldInit Public, Final, Virtual, HideBySig, VtableLayoutMask System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::Dispose()
+BODY System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::Dispose()
+IL_0000: ldarg.0
+IL_0001: ldfld System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarCancellation
+IL_0006: dup
+IL_0007: brtrue.s IL_000c
+IL_0009: pop
+IL_000a: br.s IL_0011
+IL_000c: call System.Void System.Threading.CancellationTokenSource::Cancel()
+IL_0011: ldarg.0
+IL_0012: ldfld System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_avatarCancellation
+IL_0017: dup
+IL_0018: brtrue.s IL_001d
+IL_001a: pop
+IL_001b: br.s IL_0022
+IL_001d: call System.Void System.Threading.CancellationTokenSource::Dispose()
+IL_0022: ldarg.0
+IL_0023: ldfld ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::_leaderboardSession
+IL_0028: ldarg.0
+IL_0029: ldftn System.Void ScoreSaber.Features.Leaderboards.LeaderboardPresentationController::LeaderboardStateChanged(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+IL_002f: newobj System.Void System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>::.ctor(System.Object,System.IntPtr)
+IL_0034: callvirt System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::remove_StateChanged(System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>)
+IL_0039: ret
+FIELD System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState> ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::StateChanged
+FIELD ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenLoader ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_leaderboardLoader
+FIELD System.Nullable`1<BeatmapKey> ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_beatmapKey
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenScope ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_scope
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_page
+FIELD System.Threading.CancellationTokenSource ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_refreshCancellation
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::<CurrentState>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::add_StateChanged(System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::remove_StateChanged(System.Action`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::get_CurrentState()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::set_CurrentState(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::.ctor(ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenLoader)
+BODY System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::.ctor(ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenLoader)
+IL_0000: ldarg.0
+IL_0001: ldc.i4.1
+IL_0002: stfld System.Int32 ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_page
+IL_0007: ldarg.0
+IL_0008: ldc.i4.5
+IL_0009: ldsfld System.String System.String::Empty
+IL_000e: ldc.i4.0
+IL_000f: ldnull
+IL_0010: ldsfld System.String System.String::Empty
+IL_0015: ldc.i4.0
+IL_0016: ldc.i4.1
+IL_0017: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Failed(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus,System.String,System.Boolean,ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap,System.String,System.Boolean,System.Int32)
+IL_001c: stfld ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::<CurrentState>k__BackingField
+IL_0021: ldarg.0
+IL_0022: call System.Void System.Object::.ctor()
+IL_0027: ldarg.0
+IL_0028: ldarg.1
+IL_0029: stfld ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenLoader ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::_leaderboardLoader
+IL_002e: ret
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::SetBeatmap(BeatmapKey)
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::ClearBeatmap()
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::SelectScope(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenScope)
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::PageUp()
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::PageDown()
+SIGNATURE BeforeFieldInit Assembly, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::RefreshFromFirstPage()
+SIGNATURE BeforeFieldInit Assembly, HideBySig ScoreSaber.Features.Leaderboards.Domain.ScoreMap ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::GetScore(System.Int32)
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::Refresh()
+SIGNATURE BeforeFieldInit Private, HideBySig System.Threading.Tasks.Task ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::LoadCurrent()
+BODY System.Threading.Tasks.Task ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::LoadCurrent()
+IL_0000: ldloca.s V_0
+IL_0002: call System.Runtime.CompilerServices.AsyncTaskMethodBuilder System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Create()
+IL_0007: stfld System.Runtime.CompilerServices.AsyncTaskMethodBuilder ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>t__builder
+IL_000c: ldloca.s V_0
+IL_000e: ldarg.0
+IL_000f: stfld ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>4__this
+IL_0014: ldloca.s V_0
+IL_0016: ldc.i4.m1
+IL_0017: stfld System.Int32 ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>1__state
+IL_001c: ldloca.s V_0
+IL_001e: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>t__builder
+IL_0023: ldloca.s V_0
+IL_0025: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Start<ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21>(!!0&)
+IL_002a: ldloca.s V_0
+IL_002c: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>t__builder
+IL_0031: call System.Threading.Tasks.Task System.Runtime.CompilerServices.AsyncTaskMethodBuilder::get_Task()
+IL_0036: ret
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::CancelRefresh()
+SIGNATURE BeforeFieldInit Private, HideBySig System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::Publish(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState)
+SIGNATURE BeforeFieldInit Public, Final, Virtual, HideBySig, VtableLayoutMask System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::Dispose()
+BODY System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::Dispose()
+IL_0000: ldarg.0
+IL_0001: call System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession::CancelRefresh()
+IL_0006: ret
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>1__state
+FIELD System.Runtime.CompilerServices.AsyncTaskMethodBuilder ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>t__builder
+FIELD ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>4__this
+FIELD System.Threading.CancellationToken ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<cancellationToken>5__2
+FIELD System.Runtime.CompilerServices.TaskAwaiter`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState> ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::<>u__1
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void ScoreSaber.Features.Leaderboards.Services.LeaderboardScreenSession/<LoadCurrent>d__21::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<Id>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongHash>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongName>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongSubName>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongAuthorName>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<LevelAuthorName>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<CoverImage>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<Difficulty>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<DifficultyRaw>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<GameMode>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<MaxScore>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<Plays>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<DailyPlays>k__BackingField
+FIELD System.DateTimeOffset ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<CreatedAt>k__BackingField
+FIELD System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<RankedAt>k__BackingField
+FIELD System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<QualifiedAt>k__BackingField
+FIELD System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<LovedAt>k__BackingField
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardStatus ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<Status>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<PositiveModifiers>k__BackingField
+FIELD System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<Stars>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<RealmId>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<RealmName>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_Id()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_Id(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_SongHash()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_SongHash(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_SongName()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_SongName(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_SongSubName()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_SongSubName(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_SongAuthorName()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_SongAuthorName(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_LevelAuthorName()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_LevelAuthorName(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_CoverImage()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_CoverImage(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_Difficulty()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_Difficulty(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_DifficultyRaw()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_DifficultyRaw(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_GameMode()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_GameMode(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_MaxScore()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_MaxScore(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_Plays()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_Plays(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_DailyPlays()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_DailyPlays(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.DateTimeOffset ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_CreatedAt()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_CreatedAt(System.DateTimeOffset)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_RankedAt()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_RankedAt(System.Nullable`1<System.DateTimeOffset>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_QualifiedAt()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_QualifiedAt(System.Nullable`1<System.DateTimeOffset>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Nullable`1<System.DateTimeOffset> ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_LovedAt()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_LovedAt(System.Nullable`1<System.DateTimeOffset>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardStatus ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_Status()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_Status(ScoreSaber.Features.Leaderboards.Domain.LeaderboardStatus)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_PositiveModifiers()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_PositiveModifiers(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_Stars()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_Stars(System.Double)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_RealmId()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_RealmId(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::get_RealmName()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::set_RealmName(System.String)
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::.ctor()
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::.ctor()
+IL_0000: ldarg.0
+IL_0001: ldsfld System.String System.String::Empty
+IL_0006: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongHash>k__BackingField
+IL_000b: ldarg.0
+IL_000c: ldsfld System.String System.String::Empty
+IL_0011: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongName>k__BackingField
+IL_0016: ldarg.0
+IL_0017: ldsfld System.String System.String::Empty
+IL_001c: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongSubName>k__BackingField
+IL_0021: ldarg.0
+IL_0022: ldsfld System.String System.String::Empty
+IL_0027: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<SongAuthorName>k__BackingField
+IL_002c: ldarg.0
+IL_002d: ldsfld System.String System.String::Empty
+IL_0032: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<LevelAuthorName>k__BackingField
+IL_0037: ldarg.0
+IL_0038: ldsfld System.String System.String::Empty
+IL_003d: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<CoverImage>k__BackingField
+IL_0042: ldarg.0
+IL_0043: ldsfld System.String System.String::Empty
+IL_0048: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<DifficultyRaw>k__BackingField
+IL_004d: ldarg.0
+IL_004e: ldsfld System.String System.String::Empty
+IL_0053: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<GameMode>k__BackingField
+IL_0058: ldarg.0
+IL_0059: ldsfld System.String System.String::Empty
+IL_005e: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails::<RealmName>k__BackingField
+IL_0063: ldarg.0
+IL_0064: call System.Void System.Object::.ctor()
+IL_0069: ret
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::<LeaderboardInfo>k__BackingField
+FIELD ScoreSaber.Features.Leaderboards.Domain.ScoreMap[] ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::<Scores>k__BackingField
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::<PlayerScore>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::get_LeaderboardInfo()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_LeaderboardInfo(ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.ScoreMap[] ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::get_Scores()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_Scores(ScoreSaber.Features.Leaderboards.Domain.ScoreMap[])
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::get_PlayerScore()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_PlayerScore(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot,BeatmapLevel,BeatmapKey,System.Int32,ScoreSaber.Features.Replays.ReplayStorageService)
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot,BeatmapLevel,BeatmapKey,System.Int32,ScoreSaber.Features.Replays.ReplayStorageService)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: callvirt ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot::get_Leaderboard()
+IL_000d: ldarg.2
+IL_000e: ldarg.3
+IL_000f: newobj System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails,BeatmapLevel,BeatmapKey)
+IL_0014: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_LeaderboardInfo(ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap)
+IL_0019: ldarg.0
+IL_001a: ldarg.1
+IL_001b: callvirt ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot::get_PlayerScore()
+IL_0020: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_PlayerScore(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore)
+IL_0025: ldarg.0
+IL_0026: ldarg.1
+IL_0027: callvirt ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore> ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot::get_Scores()
+IL_002c: callvirt System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Items()
+IL_0031: callvirt System.Int32 System.Collections.Generic.List`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Count()
+IL_0036: newarr ScoreSaber.Features.Leaderboards.Domain.ScoreMap
+IL_003b: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::set_Scores(ScoreSaber.Features.Leaderboards.Domain.ScoreMap[])
+IL_0040: ldc.i4.0
+IL_0041: stloc.0
+IL_0042: br.s IL_0070
+IL_0044: ldarg.0
+IL_0045: call ScoreSaber.Features.Leaderboards.Domain.ScoreMap[] ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::get_Scores()
+IL_004a: ldloc.0
+IL_004b: ldarg.1
+IL_004c: callvirt ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore> ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot::get_Scores()
+IL_0051: callvirt System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Items()
+IL_0056: ldloc.0
+IL_0057: callvirt !0 System.Collections.Generic.List`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Item(System.Int32)
+IL_005c: ldarg.0
+IL_005d: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap::get_LeaderboardInfo()
+IL_0062: ldarg.s maxMultipliedScore
+IL_0064: ldarg.s replayStorageService
+IL_0066: newobj System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore,ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap,System.Int32,ScoreSaber.Features.Replays.ReplayStorageService)
+IL_006b: stelem.ref
+IL_006c: ldloc.0
+IL_006d: ldc.i4.1
+IL_006e: add
+IL_006f: stloc.0
+IL_0070: ldloc.0
+IL_0071: ldarg.1
+IL_0072: callvirt ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore> ScoreSaber.Features.Leaderboards.Domain.LeaderboardSnapshot::get_Scores()
+IL_0077: callvirt System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Items()
+IL_007c: callvirt System.Int32 System.Collections.Generic.List`1<ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore>::get_Count()
+IL_0081: blt.s IL_0044
+IL_0083: ret
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::<Leaderboard>k__BackingField
+FIELD BeatmapLevel ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::<BeatmapLevel>k__BackingField
+FIELD BeatmapKey ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::<BeatmapKey>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::<SongHash>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_Leaderboard()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_Leaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName BeatmapLevel ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_BeatmapLevel()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_BeatmapLevel(BeatmapLevel)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName BeatmapKey ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_BeatmapKey()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_BeatmapKey(BeatmapKey)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_SongHash()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_SongHash(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails,BeatmapLevel,BeatmapKey)
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails,BeatmapLevel,BeatmapKey)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.2
+IL_0008: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_BeatmapLevel(BeatmapLevel)
+IL_000d: ldarg.0
+IL_000e: ldarg.3
+IL_000f: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_BeatmapKey(BeatmapKey)
+IL_0014: ldarg.0
+IL_0015: ldarg.1
+IL_0016: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_Leaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardDetails)
+IL_001b: ldarg.0
+IL_001c: ldarg.3
+IL_001d: call System.String ScoreSaber.Features.Leaderboards.Domain.ScoreSaberBeatmapKey::GetSongHash(BeatmapKey)
+IL_0022: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::set_SongHash(System.String)
+IL_0027: ret
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Id>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Rank>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<UnmodifiedScore>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<ModifiedScore>k__BackingField
+FIELD System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Accuracy>k__BackingField
+FIELD System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<PP>k__BackingField
+FIELD System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Weight>k__BackingField
+FIELD System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Mods>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<BadCuts>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<MissedNotes>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<MaxCombo>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<FullCombo>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<HasReplay>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<PersonalBest>k__BackingField
+FIELD ScoreSaber.Core.Gameplay.ScoreSaberPlayOutcome ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<PlayOutcome>k__BackingField
+FIELD System.Nullable`1<System.Double> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<PlayOutcomeTime>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<LegacyHMDId>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Version>k__BackingField
+FIELD System.DateTime ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<CreatedAt>k__BackingField
+FIELD ScoreSaber.Features.Players.Domain.PlayerSummary ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Player>k__BackingField
+FIELD ScoreSaber.Features.Players.Domain.PlayerDevice ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Device>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Id()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Id(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Rank()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Rank(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_UnmodifiedScore()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_UnmodifiedScore(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_ModifiedScore()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_ModifiedScore(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Accuracy()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Accuracy(System.Double)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_PP()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_PP(System.Double)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Weight()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Weight(System.Double)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Mods()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Mods(System.Collections.Generic.List`1<System.String>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_BadCuts()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_BadCuts(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_MissedNotes()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_MissedNotes(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_MaxCombo()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_MaxCombo(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_FullCombo()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_FullCombo(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_HasReplay()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_HasReplay(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_PersonalBest()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_PersonalBest(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Core.Gameplay.ScoreSaberPlayOutcome ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_PlayOutcome()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_PlayOutcome(ScoreSaber.Core.Gameplay.ScoreSaberPlayOutcome)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Nullable`1<System.Double> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_PlayOutcomeTime()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_PlayOutcomeTime(System.Nullable`1<System.Double>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_LegacyHMDId()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_LegacyHMDId(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Version()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Version(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.DateTime ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_CreatedAt()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_CreatedAt(System.DateTime)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Players.Domain.PlayerSummary ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Player()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Player(ScoreSaber.Features.Players.Domain.PlayerSummary)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Players.Domain.PlayerDevice ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Device()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Device(ScoreSaber.Features.Players.Domain.PlayerDevice)
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::.ctor()
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::.ctor()
+IL_0000: ldarg.0
+IL_0001: newobj System.Void System.Collections.Generic.List`1<System.String>::.ctor()
+IL_0006: stfld System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Mods>k__BackingField
+IL_000b: ldarg.0
+IL_000c: ldsfld System.String System.String::Empty
+IL_0011: stfld System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Version>k__BackingField
+IL_0016: ldarg.0
+IL_0017: newobj System.Void ScoreSaber.Features.Players.Domain.PlayerSummary::.ctor()
+IL_001c: stfld ScoreSaber.Features.Players.Domain.PlayerSummary ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Player>k__BackingField
+IL_0021: ldarg.0
+IL_0022: newobj System.Void ScoreSaber.Features.Players.Domain.PlayerDevice::.ctor()
+IL_0027: stfld ScoreSaber.Features.Players.Domain.PlayerDevice ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::<Device>k__BackingField
+IL_002c: ldarg.0
+IL_002d: call System.Void System.Object::.ctor()
+IL_0032: ret
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<Status>k__BackingField
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<Leaderboard>k__BackingField
+FIELD System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<PlayerScoreIndex>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<RankedStatus>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<ErrorText>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<ShowRefreshButton>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<CanPageUp>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::<CanPageDown>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Status()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_Status(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Leaderboard()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_Leaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_PlayerScoreIndex()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_PlayerScoreIndex(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_RankedStatus()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_RankedStatus(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_ErrorText()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_ErrorText(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_ShowRefreshButton()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_ShowRefreshButton(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_CanPageUp()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageUp(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_CanPageDown()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageDown(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_IsLoaded()
+BODY System.Boolean ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_IsLoaded()
+IL_0000: ldarg.0
+IL_0001: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::get_Status()
+IL_0006: ldc.i4.0
+IL_0007: cgt.un
+IL_0009: ret
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::.ctor()
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldc.i4.m1
+IL_0008: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_PlayerScoreIndex(System.Int32)
+IL_000d: ldarg.0
+IL_000e: ldsfld System.String System.String::Empty
+IL_0013: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_RankedStatus(System.String)
+IL_0018: ldarg.0
+IL_0019: ldsfld System.String System.String::Empty
+IL_001e: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_ErrorText(System.String)
+IL_0023: ldarg.0
+IL_0024: ldc.i4.1
+IL_0025: call System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_ShowRefreshButton(System.Boolean)
+IL_002a: ret
+SIGNATURE BeforeFieldInit Assembly, Static, HideBySig ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Loading(System.Int32)
+BODY ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Loading(System.Int32)
+IL_0000: newobj System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::.ctor()
+IL_0005: dup
+IL_0006: ldc.i4.0
+IL_0007: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_Status(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus)
+IL_000c: dup
+IL_000d: ldarg.0
+IL_000e: ldc.i4.1
+IL_000f: cgt
+IL_0011: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageUp(System.Boolean)
+IL_0016: dup
+IL_0017: ldc.i4.1
+IL_0018: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageDown(System.Boolean)
+IL_001d: ret
+SIGNATURE BeforeFieldInit Assembly, Static, HideBySig ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Loaded(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap,System.Int32,System.String,System.Boolean,System.Int32)
+BODY ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Loaded(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap,System.Int32,System.String,System.Boolean,System.Int32)
+IL_0000: newobj System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::.ctor()
+IL_0005: dup
+IL_0006: ldc.i4.1
+IL_0007: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_Status(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus)
+IL_000c: dup
+IL_000d: ldarg.0
+IL_000e: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_Leaderboard(ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap)
+IL_0013: dup
+IL_0014: ldarg.1
+IL_0015: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_PlayerScoreIndex(System.Int32)
+IL_001a: dup
+IL_001b: ldarg.2
+IL_001c: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_RankedStatus(System.String)
+IL_0021: dup
+IL_0022: ldarg.3
+IL_0023: brfalse.s IL_002c
+IL_0025: ldarg.s page
+IL_0027: ldc.i4.1
+IL_0028: cgt
+IL_002a: br.s IL_002d
+IL_002c: ldc.i4.0
+IL_002d: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageUp(System.Boolean)
+IL_0032: dup
+IL_0033: ldarg.3
+IL_0034: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::set_CanPageDown(System.Boolean)
+IL_0039: ret
+SIGNATURE BeforeFieldInit Assembly, Static, HideBySig ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState::Failed(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenStatus,System.String,System.Boolean,ScoreSaber.Features.Leaderboards.Domain.LeaderboardMap,System.String,System.Boolean,System.Int32)
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<Score>k__BackingField
+FIELD ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<Parent>k__BackingField
+FIELD System.Boolean ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<HasLocalReplay>k__BackingField
+FIELD System.Double ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<Accuracy>k__BackingField
+FIELD GameplayModifiers ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<GameplayModifiers>k__BackingField
+FIELD System.String ScoreSaber.Features.Leaderboards.Domain.ScoreMap::<ModifierText>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Score()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Score(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Parent()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Parent(ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Boolean ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_HasLocalReplay()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_HasLocalReplay(System.Boolean)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Double ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Accuracy()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Accuracy(System.Double)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName GameplayModifiers ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_GameplayModifiers()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_GameplayModifiers(GameplayModifiers)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.String ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_ModifierText()
+SIGNATURE BeforeFieldInit Private, HideBySig, SpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_ModifierText(System.String)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore,ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap,System.Int32,ScoreSaber.Features.Replays.ReplayStorageService)
+BODY System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::.ctor(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore,ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap,System.Int32,ScoreSaber.Features.Replays.ReplayStorageService)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Score(ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore)
+IL_000d: ldarg.0
+IL_000e: ldstr ","
+IL_0013: ldarg.1
+IL_0014: callvirt System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Mods()
+IL_0019: call System.String System.String::Join(System.String,System.Collections.Generic.IEnumerable`1<System.String>)
+IL_001e: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_ModifierText(System.String)
+IL_0023: newobj System.Void ScoreSaber.Core.Gameplay.GameplayModifiersMap::.ctor()
+IL_0028: stloc.0
+IL_0029: ldarg.1
+IL_002a: callvirt System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Mods()
+IL_002f: callvirt System.Int32 System.Collections.Generic.List`1<System.String>::get_Count()
+IL_0034: ldc.i4.0
+IL_0035: ble.s IL_0049
+IL_0037: ldarg.1
+IL_0038: callvirt System.Collections.Generic.List`1<System.String> ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Mods()
+IL_003d: callvirt !0[] System.Collections.Generic.List`1<System.String>::ToArray()
+IL_0042: ldc.i4.0
+IL_0043: call ScoreSaber.Core.Gameplay.GameplayModifiersMap ScoreSaber.Core.Gameplay.ScoreSaberGameplayModifiers::FromCodes(System.String[],System.Boolean)
+IL_0048: stloc.0
+IL_0049: ldarg.3
+IL_004a: conv.r8
+IL_004b: ldloc.0
+IL_004c: callvirt System.Double ScoreSaber.Core.Gameplay.GameplayModifiersMap::get_TotalMultiplier()
+IL_0051: mul
+IL_0052: stloc.1
+IL_0053: ldarg.0
+IL_0054: ldarg.2
+IL_0055: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Parent(ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap)
+IL_005a: ldarg.0
+IL_005b: ldarg.s replayStorageService
+IL_005d: ldarg.2
+IL_005e: callvirt BeatmapLevel ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_BeatmapLevel()
+IL_0063: ldarg.2
+IL_0064: callvirt BeatmapKey ScoreSaber.Features.Leaderboards.Domain.LeaderboardInfoMap::get_BeatmapKey()
+IL_0069: ldarg.0
+IL_006a: callvirt System.Boolean ScoreSaber.Features.Replays.ReplayStorageService::LocalReplayExists(BeatmapLevel,BeatmapKey,ScoreSaber.Features.Leaderboards.Domain.ScoreMap)
+IL_006f: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_HasLocalReplay(System.Boolean)
+IL_0074: ldarg.0
+IL_0075: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Score()
+IL_007a: ldarg.1
+IL_007b: callvirt System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_Weight()
+IL_0080: ldc.r8 100
+IL_0089: mul
+IL_008a: ldc.i4.2
+IL_008b: call System.Double System.Math::Round(System.Double,System.Int32)
+IL_0090: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_Weight(System.Double)
+IL_0095: ldarg.0
+IL_0096: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Score()
+IL_009b: ldarg.1
+IL_009c: callvirt System.Double ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_PP()
+IL_00a1: ldc.i4.2
+IL_00a2: call System.Double System.Math::Round(System.Double,System.Int32)
+IL_00a7: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_PP(System.Double)
+IL_00ac: ldarg.0
+IL_00ad: ldarg.1
+IL_00ae: callvirt System.Int32 ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::get_ModifiedScore()
+IL_00b3: conv.r8
+IL_00b4: ldloc.1
+IL_00b5: div
+IL_00b6: ldc.r8 100
+IL_00bf: mul
+IL_00c0: ldc.i4.2
+IL_00c1: call System.Double System.Math::Round(System.Double,System.Int32)
+IL_00c6: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_Accuracy(System.Double)
+IL_00cb: ldarg.0
+IL_00cc: ldloc.0
+IL_00cd: callvirt GameplayModifiers ScoreSaber.Core.Gameplay.GameplayModifiersMap::get_GameplayModifiers()
+IL_00d2: call System.Void ScoreSaber.Features.Leaderboards.Domain.ScoreMap::set_GameplayModifiers(GameplayModifiers)
+IL_00d7: ldarg.0
+IL_00d8: call System.Boolean ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_HasLocalReplay()
+IL_00dd: brfalse.s IL_00eb
+IL_00df: ldarg.0
+IL_00e0: call ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore ScoreSaber.Features.Leaderboards.Domain.ScoreMap::get_Score()
+IL_00e5: ldc.i4.1
+IL_00e6: callvirt System.Void ScoreSaber.Features.Leaderboards.Domain.LeaderboardScore::set_HasReplay(System.Boolean)
+IL_00eb: ret
+FIELD System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::<Page>k__BackingField
+FIELD System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::<ItemsPerPage>k__BackingField
+FIELD System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::<TotalItems>k__BackingField
+FIELD System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::<TotalPages>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::get_Page()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PageMetadata::set_Page(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::get_ItemsPerPage()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PageMetadata::set_ItemsPerPage(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::get_TotalItems()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PageMetadata::set_TotalItems(System.Int32)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Int32 ScoreSaber.Core.Api.Paging.PageMetadata::get_TotalPages()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PageMetadata::set_TotalPages(System.Int32)
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Core.Api.Paging.PageMetadata::.ctor()
+BODY System.Void ScoreSaber.Core.Api.Paging.PageMetadata::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+FIELD System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1::<Items>k__BackingField
+FIELD ScoreSaber.Core.Api.Paging.PageMetadata ScoreSaber.Core.Api.Paging.PagedResult`1::<Metadata>k__BackingField
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1::get_Items()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PagedResult`1::set_Items(System.Collections.Generic.List`1<T>)
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName ScoreSaber.Core.Api.Paging.PageMetadata ScoreSaber.Core.Api.Paging.PagedResult`1::get_Metadata()
+SIGNATURE BeforeFieldInit Assembly, HideBySig, SpecialName System.Void ScoreSaber.Core.Api.Paging.PagedResult`1::set_Metadata(ScoreSaber.Core.Api.Paging.PageMetadata)
+SIGNATURE BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Core.Api.Paging.PagedResult`1::.ctor()
+BODY System.Void ScoreSaber.Core.Api.Paging.PagedResult`1::.ctor()
+IL_0000: ldarg.0
+IL_0001: newobj System.Void System.Collections.Generic.List`1<T>::.ctor()
+IL_0006: stfld System.Collections.Generic.List`1<T> ScoreSaber.Core.Api.Paging.PagedResult`1<T>::<Items>k__BackingField
+IL_000b: ldarg.0
+IL_000c: newobj System.Void ScoreSaber.Core.Api.Paging.PageMetadata::.ctor()
+IL_0011: stfld ScoreSaber.Core.Api.Paging.PageMetadata ScoreSaber.Core.Api.Paging.PagedResult`1<T>::<Metadata>k__BackingField
+IL_0016: ldarg.0
+IL_0017: call System.Void System.Object::.ctor()
+IL_001c: ret
+ASSEMBLY Beat Saber_Data/Managed/GameInit.dll SHA256 FA43D6A0B4B4A7A80963BB22CFD910D2D3A6417A5E7E3293FE0BB5577D7575D9
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_048b: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IVRPlatformHelper>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_0490: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<IVRPlatformHelper>::To<MockVRHelper>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_04b1: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IVRPlatformHelper>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_04dd: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IVRPlatformHelper>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_04f6: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IVRPlatformHelper>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_0555: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<PlatformNetworkPlayerModel>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_05ab: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IInvitePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallBindings(Zenject.DiContainer,System.Boolean) => IL_05b0: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<IInvitePlatformHandler>::To<NoInvitePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallRichPresence(Zenject.DiContainer,System.Boolean) => IL_0004: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IRichPresencePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallRichPresence(Zenject.DiContainer,System.Boolean) => IL_0009: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<IRichPresencePlatformHandler>::To<NoRichPresencePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallRichPresence(Zenject.DiContainer,System.Boolean) => IL_0017: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<IRichPresencePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallRichPresence(Zenject.DiContainer,System.Boolean) => IL_001c: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<IRichPresencePlatformHandler>::To<SteamRichPresencePlatformHandler>()
+CALLSITE System.Void MainSystemInit::InstallPlatformLeaderboardsModel(Zenject.DiContainer,System.Boolean) => IL_0018: callvirt Zenject.FromBinderNonGeneric Zenject.DiContainer::BindInterfacesAndSelfTo<PlatformLeaderboardsModel>()
+CALLSITE System.Void MainSystemInit::InstallPlatformLeaderboardsModel(Zenject.DiContainer,System.Boolean) => IL_0032: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<PlatformLeaderboardsHandler>()
+CALLSITE System.Void MainSystemInit::InstallPlatformLeaderboardsModel(Zenject.DiContainer,System.Boolean) => IL_0037: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<PlatformLeaderboardsHandler>::To<TestPlatformLeaderboardsHandler>()
+CALLSITE System.Void MainSystemInit::InstallPlatformLeaderboardsModel(Zenject.DiContainer,System.Boolean) => IL_0044: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<PlatformLeaderboardsHandler>()
+CALLSITE System.Void MainSystemInit::InstallPlatformLeaderboardsModel(Zenject.DiContainer,System.Boolean) => IL_0049: callvirt Zenject.FromBinderGeneric`1<!!0> Zenject.ConcreteBinderGeneric`1<PlatformLeaderboardsHandler>::To<SteamPlatformLeaderboardsHandler>()
+CALLSITE System.Void PlatformInstaller::InstallBindings() => IL_0006: callvirt Zenject.FromBinderNonGeneric Zenject.DiContainer::BindInterfacesAndSelfTo<PlatformUpdater>()
+CALLSITE System.Void PlatformInstaller::InstallBindings() => IL_0017: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<OculusStudios.Platform.Core.IPlatform>()
+CALLSITE System.Void PlatformInstaller::InstallBindings() => IL_0022: callvirt Zenject.ScopeConcreteIdArgConditionCopyNonLazyBinder Zenject.FromBinderGeneric`1<OculusStudios.Platform.Core.IPlatform>::FromInstance(!0)
+CALLSITE System.Void InternalPlatformInstaller::BindAdditionalContentModel() => IL_0009: call System.Void InternalPlatformInstaller::BindMockPlatformAdditionalContentModel()
+CALLSITE System.Void InternalPlatformInstaller::BindAdditionalContentModel() => IL_0015: callvirt Zenject.FromBinderNonGeneric Zenject.DiContainer::BindInterfacesAndSelfTo<SteamPlatformAdditionalContentModel>()
+CALLSITE System.Void InternalPlatformInstaller::BindMockPlatformAdditionalContentModel() => IL_0006: callvirt Zenject.ConcreteIdBinderGeneric`1<!!0> Zenject.DiContainer::Bind<MockPlatformAdditionalContentModelInitialDataSO>()
+CALLSITE System.Void InternalPlatformInstaller::BindMockPlatformAdditionalContentModel() => IL_0022: callvirt Zenject.FromBinderNonGeneric Zenject.DiContainer::BindInterfacesAndSelfTo<MockPlatformAdditionalContentModel>()
+ASSEMBLY Beat Saber_Data/Managed/PlatformUserModel.dll SHA256 8B3A9731789D5D5C7DF068471E918908D546982569E836CC67241FC29D1AF364
+CALLSITE System.Void PlatformAuthenticationTokenProvider/<GetAuthenticationToken>d__12::MoveNext() => IL_001c: callvirt System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Core.IPlatformUser::GetAccessTokenAsync()
+ASSEMBLY Beat Saber_Data/Managed/OculusStudios.Platform.Steam.dll SHA256 0893E79D29ED2CE3CDA224084EE2E5FD14A2D49EC23EF79671A39395C754033A
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser::Dispose() => IL_0001: call System.Boolean OculusStudios.Platform.Steam.PlatformUser::TryInvalidateAuthSession()
+CALLSITE System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Steam.PlatformUser::GetAccessTokenAsync() => IL_0025: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1<System.String>::Start<OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19>(!!0&)
+CALLSITE System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Steam.PlatformUser::InternalGetAccessTokenAsync() => IL_0025: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1<System.String>::Start<OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20>(!!0&)
+CALLSITE System.Boolean OculusStudios.Platform.Steam.PlatformUser::TryInvalidateAuthSession() => IL_0032: call System.Void Steamworks.SteamUser::CancelAuthTicket(Steamworks.HAuthTicket)
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19::MoveNext() => IL_0074: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1<System.String>::AwaitUnsafeOnCompleted<System.Runtime.CompilerServices.TaskAwaiter`1<System.String>,OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19>(!!0&,!!1&)
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19::MoveNext() => IL_00a9: call System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Steam.PlatformUser::InternalGetAccessTokenAsync()
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19::MoveNext() => IL_00e1: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1<System.String>::AwaitUnsafeOnCompleted<System.Runtime.CompilerServices.TaskAwaiter`1<System.String>,OculusStudios.Platform.Steam.PlatformUser/<GetAccessTokenAsync>d__19>(!!0&,!!1&)
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<GetXPlatformAccessTokenInternalAsync>d__23::MoveNext() => IL_0023: call System.Threading.Tasks.Task`1<System.String> OculusStudios.Platform.Steam.PlatformUser::GetAccessTokenAsync()
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20::MoveNext() => IL_0015: call System.Boolean OculusStudios.Platform.Steam.PlatformUser::TryInvalidateAuthSession()
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20::MoveNext() => IL_003c: call Steamworks.HAuthTicket Steamworks.SteamUser::GetAuthTicketForWebApi(System.String)
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20::MoveNext() => IL_00a9: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder`1<System.String>::AwaitUnsafeOnCompleted<System.Runtime.CompilerServices.TaskAwaiter`1<System.Threading.Tasks.Task>,OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20>(!!0&,!!1&)
+CALLSITE System.Void OculusStudios.Platform.Steam.PlatformUser/<InternalGetAccessTokenAsync>d__20::MoveNext() => IL_00df: call System.Boolean OculusStudios.Platform.Steam.PlatformUser::TryInvalidateAuthSession()
+CALLSITE System.Void OculusStudios.Platform.Steam.SteamPlatform::Tick(System.Single) => IL_0013: call System.Void Steamworks.SteamAPI::RunCallbacks()
+ASSEMBLY Beat Saber_Data/Managed/BGLib.AppFlow.dll SHA256 62A58FA4918B92D5B4474AE0EE3973C6C19A0D52732F08AC556E686ED74095B7
+FIELD UnityEngine.GameObject AppInit::_cameraGO
+FIELD BGLib.AppFlow.Initialization.AsyncSceneContext AppInit::_asyncSceneContext
+FIELD AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData AppInit::sceneSetupData
+FIELD AppInitSetupData AppInit::_setupData
+FIELD GameScenesManager AppInit::_gameScenesManager
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig, SpecialName BGLib.AppFlow.Initialization.AsyncSceneContext AppInit::get_asyncSceneContext()
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig, SpecialName GameScenesManager AppInit::get_gameScenesManager()
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig, SpecialName System.Boolean AppInit::get_isTestContext()
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig System.Void AppInit::Awake()
+SIGNATURE Public, Abstract, BeforeFieldInit Private, HideBySig System.Threading.Tasks.Task AppInit::StartGameAsync()
+BODY System.Threading.Tasks.Task AppInit::StartGameAsync()
+IL_0000: ldloca.s V_0
+IL_0002: call System.Runtime.CompilerServices.AsyncTaskMethodBuilder System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Create()
+IL_0007: stfld System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<StartGameAsync>d__13::<>t__builder
+IL_000c: ldloca.s V_0
+IL_000e: ldarg.0
+IL_000f: stfld AppInit AppInit/<StartGameAsync>d__13::<>4__this
+IL_0014: ldloca.s V_0
+IL_0016: ldc.i4.m1
+IL_0017: stfld System.Int32 AppInit/<StartGameAsync>d__13::<>1__state
+IL_001c: ldloca.s V_0
+IL_001e: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<StartGameAsync>d__13::<>t__builder
+IL_0023: ldloca.s V_0
+IL_0025: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Start<AppInit/<StartGameAsync>d__13>(!!0&)
+IL_002a: ldloca.s V_0
+IL_002c: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<StartGameAsync>d__13::<>t__builder
+IL_0031: call System.Threading.Tasks.Task System.Runtime.CompilerServices.AsyncTaskMethodBuilder::get_Task()
+IL_0036: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Family, Virtual, HideBySig, VtableLayoutMask System.Threading.Tasks.Task AppInit::PreloadAsync()
+BODY System.Threading.Tasks.Task AppInit::PreloadAsync()
+IL_0000: call System.Threading.Tasks.Task System.Threading.Tasks.Task::get_CompletedTask()
+IL_0005: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Private, HideBySig System.Threading.Tasks.Task AppInit::InitializeAsync()
+BODY System.Threading.Tasks.Task AppInit::InitializeAsync()
+IL_0000: ldloca.s V_0
+IL_0002: call System.Runtime.CompilerServices.AsyncTaskMethodBuilder System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Create()
+IL_0007: stfld System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<InitializeAsync>d__15::<>t__builder
+IL_000c: ldloca.s V_0
+IL_000e: ldarg.0
+IL_000f: stfld AppInit AppInit/<InitializeAsync>d__15::<>4__this
+IL_0014: ldloca.s V_0
+IL_0016: ldc.i4.m1
+IL_0017: stfld System.Int32 AppInit/<InitializeAsync>d__15::<>1__state
+IL_001c: ldloca.s V_0
+IL_001e: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<InitializeAsync>d__15::<>t__builder
+IL_0023: ldloca.s V_0
+IL_0025: call System.Void System.Runtime.CompilerServices.AsyncTaskMethodBuilder::Start<AppInit/<InitializeAsync>d__15>(!!0&)
+IL_002a: ldloca.s V_0
+IL_002c: ldflda System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<InitializeAsync>d__15::<>t__builder
+IL_0031: call System.Threading.Tasks.Task System.Runtime.CompilerServices.AsyncTaskMethodBuilder::get_Task()
+IL_0036: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig System.Void AppInit::OnDestroy()
+BODY System.Void AppInit::OnDestroy()
+IL_0000: ldarg.0
+IL_0001: ldfld GameScenesManager AppInit::_gameScenesManager
+IL_0006: ldnull
+IL_0007: call System.Boolean UnityEngine.Object::op_Inequality(UnityEngine.Object,UnityEngine.Object)
+IL_000c: brfalse.s IL_0025
+IL_000e: ldarg.0
+IL_000f: ldfld GameScenesManager AppInit::_gameScenesManager
+IL_0014: ldarg.0
+IL_0015: ldftn System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.IReadOnlyList`1<System.String>)
+IL_001b: newobj System.Void System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>::.ctor(System.Object,System.IntPtr)
+IL_0020: callvirt System.Void GameScenesManager::remove_beforeDismissingScenesEvent(System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>)
+IL_0025: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Private, HideBySig System.Void AppInit::HandleBeforeDismissingScenes(System.Collections.Generic.IReadOnlyList`1<System.String>)
+SIGNATURE Public, Abstract, BeforeFieldInit FamORAssem, HideBySig AppInit/AppStartType AppInit::GetAppStartType()
+BODY AppInit/AppStartType AppInit::GetAppStartType()
+IL_0000: ldarg.0
+IL_0001: ldfld AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData AppInit::sceneSetupData
+IL_0006: callvirt AppInitScenesTransitionSetupDataSO/AppInitOverrideStartType AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData::get_appInitOverrideStartType()
+IL_000b: brfalse.s IL_003f
+IL_000d: ldarg.0
+IL_000e: ldfld AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData AppInit::sceneSetupData
+IL_0013: callvirt AppInitScenesTransitionSetupDataSO/AppInitOverrideStartType AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData::get_appInitOverrideStartType()
+IL_0018: stloc.1
+IL_0019: ldloc.1
+IL_001a: ldc.i4.1
+IL_001b: sub
+IL_001c: switch IL_0033,IL_002f,IL_0037
+IL_002d: br.s IL_003b
+IL_002f: ldc.i4.1
+IL_0030: stloc.0
+IL_0031: br.s IL_003d
+IL_0033: ldc.i4.0
+IL_0034: stloc.0
+IL_0035: br.s IL_003d
+IL_0037: ldc.i4.2
+IL_0038: stloc.0
+IL_0039: br.s IL_003d
+IL_003b: ldc.i4.1
+IL_003c: stloc.0
+IL_003d: ldloc.0
+IL_003e: ret
+IL_003f: call System.Int32 UnityEngine.SceneManagement.SceneManager::get_sceneCount()
+IL_0044: ldc.i4.1
+IL_0045: beq.s IL_0049
+IL_0047: ldc.i4.2
+IL_0048: ret
+IL_0049: ldc.i4.0
+IL_004a: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Family, Virtual, HideBySig, VtableLayoutMask, Abstract System.Threading.Tasks.Task AppInit::RepeatableSetupAsync()
+SIGNATURE Public, Abstract, BeforeFieldInit Family, Virtual, HideBySig, VtableLayoutMask, Abstract System.Threading.Tasks.Task AppInit::TransitionToNextSceneAsync()
+SIGNATURE Public, Abstract, BeforeFieldInit Family, HideBySig, SpecialName, RTSpecialName System.Void AppInit::.ctor()
+BODY System.Void AppInit::.ctor()
+IL_0000: ldarg.0
+IL_0001: ldc.i4.0
+IL_0002: newobj System.Void AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData::.ctor(AppInitScenesTransitionSetupDataSO/AppInitOverrideStartType)
+IL_0007: stfld AppInitScenesTransitionSetupDataSO/AppInitSceneSetupData AppInit::sceneSetupData
+IL_000c: ldarg.0
+IL_000d: call System.Void Zenject.MonoInstaller::.ctor()
+IL_0012: ret
+SIGNATURE Public, Abstract, BeforeFieldInit Private, HideBySig System.Boolean AppInit::<InitializeAsync>b__15_0()
+BODY System.Boolean AppInit::<InitializeAsync>b__15_0()
+IL_0000: ldarg.0
+IL_0001: ldfld GameScenesManager AppInit::_gameScenesManager
+IL_0006: callvirt System.Boolean GameScenesManager::get_isInTransition()
+IL_000b: ldc.i4.0
+IL_000c: ceq
+IL_000e: ret
+FIELD System.Int32 AppInit/AppStartType::value__
+FIELD AppInit/AppStartType AppInit/AppStartType::Default
+FIELD AppInit/AppStartType AppInit/AppStartType::DirectlyToMenu
+FIELD AppInit/AppStartType AppInit/AppStartType::MultiSceneEditor
+FIELD AppInit/<>c AppInit/<>c::<>9
+FIELD System.Func`1<System.Boolean> AppInit/<>c::<>9__15_1
+SIGNATURE NestedPrivate, Sealed, Serializable, BeforeFieldInit Private, Static, HideBySig, SpecialName, RTSpecialName System.Void AppInit/<>c::.cctor()
+BODY System.Void AppInit/<>c::.cctor()
+IL_0000: newobj System.Void AppInit/<>c::.ctor()
+IL_0005: stsfld AppInit/<>c AppInit/<>c::<>9
+IL_000a: ret
+SIGNATURE NestedPrivate, Sealed, Serializable, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void AppInit/<>c::.ctor()
+BODY System.Void AppInit/<>c::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, Serializable, BeforeFieldInit Assembly, HideBySig System.Boolean AppInit/<>c::<InitializeAsync>b__15_1()
+BODY System.Boolean AppInit/<>c::<InitializeAsync>b__15_1()
+IL_0000: call System.Boolean UnityEngine.Rendering.SplashScreen::get_isFinished()
+IL_0005: ret
+FIELD System.Int32 AppInit/<Awake>d__12::<>1__state
+FIELD System.Runtime.CompilerServices.AsyncVoidMethodBuilder AppInit/<Awake>d__12::<>t__builder
+FIELD AppInit AppInit/<Awake>d__12::<>4__this
+FIELD System.Runtime.CompilerServices.TaskAwaiter AppInit/<Awake>d__12::<>u__1
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<Awake>d__12::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<Awake>d__12::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+FIELD System.Int32 AppInit/<InitializeAsync>d__15::<>1__state
+FIELD System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<InitializeAsync>d__15::<>t__builder
+FIELD AppInit AppInit/<InitializeAsync>d__15::<>4__this
+FIELD AppInit/AppStartType AppInit/<InitializeAsync>d__15::<startType>5__2
+FIELD System.Runtime.CompilerServices.TaskAwaiter AppInit/<InitializeAsync>d__15::<>u__1
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<InitializeAsync>d__15::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<InitializeAsync>d__15::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+FIELD System.Int32 AppInit/<StartGameAsync>d__13::<>1__state
+FIELD System.Runtime.CompilerServices.AsyncTaskMethodBuilder AppInit/<StartGameAsync>d__13::<>t__builder
+FIELD AppInit AppInit/<StartGameAsync>d__13::<>4__this
+FIELD System.Runtime.CompilerServices.TaskAwaiter AppInit/<StartGameAsync>d__13::<>u__1
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<StartGameAsync>d__13::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void AppInit/<StartGameAsync>d__13::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+FIELD System.String GameScenesManager::kEmptyTransitionSceneName
+FIELD Zenject.ZenjectSceneLoader GameScenesManager::_zenjectSceneLoader
+FIELD System.Action`2<GameScenesManager/SceneTransitionType,System.Single> GameScenesManager::transitionDidStartEvent
+FIELD System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>> GameScenesManager::beforeDismissingScenesEvent
+FIELD System.Action`3<GameScenesManager/SceneTransitionType,ScenesTransitionSetupDataSO,Zenject.DiContainer> GameScenesManager::transitionDidFinishEvent
+FIELD System.Action`2<ScenesTransitionSetupDataSO,Zenject.DiContainer> GameScenesManager::installEarlyBindingsEvent
+FIELD System.Action GameScenesManager::resetAudioEvent
+FIELD System.Single GameScenesManager::kStandardTransitionLength
+FIELD System.Single GameScenesManager::kShortTransitionLength
+FIELD System.Single GameScenesManager::kLongTransitionLength
+FIELD GameScenesManager/SceneTransitionType GameScenesManager::_currentSceneTransitionType
+FIELD System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+FIELD System.Collections.Generic.HashSet`1<System.String> GameScenesManager::_neverUnloadScenes
+FIELD System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>> GameScenesManager::_sceneNameToSceneOperationHandlesDictionary
+FIELD System.String GameScenesManager::kRootContainerGOName
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::add_transitionDidStartEvent(System.Action`2<GameScenesManager/SceneTransitionType,System.Single>)
+BODY System.Void GameScenesManager::add_transitionDidStartEvent(System.Action`2<GameScenesManager/SceneTransitionType,System.Single>)
+IL_0000: ldarg.0
+IL_0001: ldfld System.Action`2<GameScenesManager/SceneTransitionType,System.Single> GameScenesManager::transitionDidStartEvent
+IL_0006: stloc.0
+IL_0007: ldloc.0
+IL_0008: stloc.1
+IL_0009: ldloc.1
+IL_000a: ldarg.1
+IL_000b: call System.Delegate System.Delegate::Combine(System.Delegate,System.Delegate)
+IL_0010: castclass System.Action`2<GameScenesManager/SceneTransitionType,System.Single>
+IL_0015: stloc.2
+IL_0016: ldarg.0
+IL_0017: ldflda System.Action`2<GameScenesManager/SceneTransitionType,System.Single> GameScenesManager::transitionDidStartEvent
+IL_001c: ldloc.2
+IL_001d: ldloc.1
+IL_001e: call !!0 System.Threading.Interlocked::CompareExchange<System.Action`2<GameScenesManager/SceneTransitionType,System.Single>>(!!0&,!!0,!!0)
+IL_0023: stloc.0
+IL_0024: ldloc.0
+IL_0025: ldloc.1
+IL_0026: bne.un.s IL_0007
+IL_0028: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::remove_transitionDidStartEvent(System.Action`2<GameScenesManager/SceneTransitionType,System.Single>)
+BODY System.Void GameScenesManager::remove_transitionDidStartEvent(System.Action`2<GameScenesManager/SceneTransitionType,System.Single>)
+IL_0000: ldarg.0
+IL_0001: ldfld System.Action`2<GameScenesManager/SceneTransitionType,System.Single> GameScenesManager::transitionDidStartEvent
+IL_0006: stloc.0
+IL_0007: ldloc.0
+IL_0008: stloc.1
+IL_0009: ldloc.1
+IL_000a: ldarg.1
+IL_000b: call System.Delegate System.Delegate::Remove(System.Delegate,System.Delegate)
+IL_0010: castclass System.Action`2<GameScenesManager/SceneTransitionType,System.Single>
+IL_0015: stloc.2
+IL_0016: ldarg.0
+IL_0017: ldflda System.Action`2<GameScenesManager/SceneTransitionType,System.Single> GameScenesManager::transitionDidStartEvent
+IL_001c: ldloc.2
+IL_001d: ldloc.1
+IL_001e: call !!0 System.Threading.Interlocked::CompareExchange<System.Action`2<GameScenesManager/SceneTransitionType,System.Single>>(!!0&,!!0,!!0)
+IL_0023: stloc.0
+IL_0024: ldloc.0
+IL_0025: ldloc.1
+IL_0026: bne.un.s IL_0007
+IL_0028: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::add_beforeDismissingScenesEvent(System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::remove_beforeDismissingScenesEvent(System.Action`1<System.Collections.Generic.IReadOnlyList`1<System.String>>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::add_transitionDidFinishEvent(System.Action`3<GameScenesManager/SceneTransitionType,ScenesTransitionSetupDataSO,Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::remove_transitionDidFinishEvent(System.Action`3<GameScenesManager/SceneTransitionType,ScenesTransitionSetupDataSO,Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::add_installEarlyBindingsEvent(System.Action`2<ScenesTransitionSetupDataSO,Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::remove_installEarlyBindingsEvent(System.Action`2<ScenesTransitionSetupDataSO,Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::add_resetAudioEvent(System.Action)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Void GameScenesManager::remove_resetAudioEvent(System.Action)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName Zenject.DiContainer GameScenesManager::get_currentScenesContainer()
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName System.Boolean GameScenesManager::get_isInTransition()
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName GameScenesManager/SceneTransitionType GameScenesManager::get_currentSceneTransitionType()
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName UnityEngine.WaitUntil GameScenesManager::get_waitUntilSceneTransitionFinish()
+SIGNATURE Public, BeforeFieldInit Assembly, HideBySig, SpecialName System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>> GameScenesManager::get_sceneNameToSceneOperationHandlesDictionary()
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::MarkSceneAsPersistent(System.String)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Collections.Generic.List`1<System.String> GameScenesManager::GetCurrentlyLoadedSceneNames()
+BODY System.Collections.Generic.List`1<System.String> GameScenesManager::GetCurrentlyLoadedSceneNames()
+IL_0000: call System.Int32 UnityEngine.SceneManagement.SceneManager::get_sceneCount()
+IL_0005: newobj System.Void System.Collections.Generic.List`1<System.String>::.ctor(System.Int32)
+IL_000a: stloc.0
+IL_000b: ldc.i4.0
+IL_000c: stloc.1
+IL_000d: br.s IL_003a
+IL_000f: ldloc.1
+IL_0010: call UnityEngine.SceneManagement.Scene UnityEngine.SceneManagement.SceneManager::GetSceneAt(System.Int32)
+IL_0015: stloc.2
+IL_0016: ldloca.s V_2
+IL_0018: call System.String UnityEngine.SceneManagement.Scene::get_name()
+IL_001d: ldstr "InitTestScene"
+IL_0022: callvirt System.Boolean System.String::Contains(System.String)
+IL_0027: brtrue.s IL_0036
+IL_0029: ldloc.0
+IL_002a: ldloca.s V_2
+IL_002c: call System.String UnityEngine.SceneManagement.Scene::get_name()
+IL_0031: callvirt System.Void System.Collections.Generic.List`1<System.String>::Add(!0)
+IL_0036: ldloc.1
+IL_0037: ldc.i4.1
+IL_0038: add
+IL_0039: stloc.1
+IL_003a: ldloc.1
+IL_003b: call System.Int32 UnityEngine.SceneManagement.SceneManager::get_sceneCount()
+IL_0040: blt.s IL_000f
+IL_0042: ldloc.0
+IL_0043: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::RegisterExternallyLoadedScene(System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>)
+BODY System.Void GameScenesManager::RegisterExternallyLoadedScene(System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>)
+IL_0000: ldarg.0
+IL_0001: ldfld System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>> GameScenesManager::_sceneNameToSceneOperationHandlesDictionary
+IL_0006: ldarg.1
+IL_0007: ldarg.2
+IL_0008: callvirt System.Void System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>>::set_Item(!0,!1)
+IL_000d: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::LoadSingleScene(System.String)
+BODY System.Void GameScenesManager::LoadSingleScene(System.String)
+IL_0000: ldarg.0
+IL_0001: ldarg.1
+IL_0002: call System.Boolean GameScenesManager::IsSceneInStack(System.String)
+IL_0007: brfalse.s IL_000a
+IL_0009: ret
+IL_000a: ldarg.0
+IL_000b: call System.Boolean GameScenesManager::get_isInTransition()
+IL_0010: brfalse.s IL_0028
+IL_0012: ldstr "Failed loading scene '"
+IL_0017: ldarg.1
+IL_0018: ldstr "' during transition"
+IL_001d: call System.String System.String::Concat(System.String,System.String,System.String)
+IL_0022: call System.Void UnityEngine.Debug::LogWarning(System.Object)
+IL_0027: ret
+IL_0028: ldarg.0
+IL_0029: ldfld System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+IL_002e: callvirt System.Int32 System.Collections.Generic.List`1<GameScenesManager/ScenesStackData>::get_Count()
+IL_0033: brtrue.s IL_004d
+IL_0035: ldarg.0
+IL_0036: call System.Collections.Generic.List`1<System.String> GameScenesManager::GetCurrentlyLoadedSceneNames()
+IL_003b: stloc.0
+IL_003c: ldarg.0
+IL_003d: ldfld System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+IL_0042: ldloc.0
+IL_0043: newobj System.Void GameScenesManager/ScenesStackData::.ctor(System.Collections.Generic.IEnumerable`1<System.String>)
+IL_0048: callvirt System.Void System.Collections.Generic.List`1<GameScenesManager/ScenesStackData>::Add(!0)
+IL_004d: ldarg.0
+IL_004e: ldfld System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+IL_0053: ldarg.0
+IL_0054: ldfld System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+IL_0059: callvirt System.Int32 System.Collections.Generic.List`1<GameScenesManager/ScenesStackData>::get_Count()
+IL_005e: ldc.i4.1
+IL_005f: sub
+IL_0060: callvirt !0 System.Collections.Generic.List`1<GameScenesManager/ScenesStackData>::get_Item(System.Int32)
+IL_0065: ldfld System.Collections.Generic.List`1<System.String> GameScenesManager/ScenesStackData::sceneNames
+IL_006a: ldarg.1
+IL_006b: callvirt System.Void System.Collections.Generic.List`1<System.String>::Add(!0)
+IL_0070: ldarg.0
+IL_0071: ldarg.0
+IL_0072: ldarg.1
+IL_0073: call System.Collections.IEnumerator GameScenesManager::LoadOneScene(System.String)
+IL_0078: call UnityEngine.Coroutine UnityEngine.MonoBehaviour::StartCoroutine(System.Collections.IEnumerator)
+IL_007d: pop
+IL_007e: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::UnloadSingleScene(System.String)
+BODY System.Void GameScenesManager::UnloadSingleScene(System.String)
+IL_0000: ldarg.0
+IL_0001: ldarg.1
+IL_0002: call System.Boolean GameScenesManager::IsSceneInStack(System.String)
+IL_0007: brtrue.s IL_000a
+IL_0009: ret
+IL_000a: ldarg.0
+IL_000b: call System.Boolean GameScenesManager::get_isInTransition()
+IL_0010: brfalse.s IL_0028
+IL_0012: ldstr "Failed unloading scene '"
+IL_0017: ldarg.1
+IL_0018: ldstr "' during transition"
+IL_001d: call System.String System.String::Concat(System.String,System.String,System.String)
+IL_0022: call System.Void UnityEngine.Debug::LogWarning(System.Object)
+IL_0027: ret
+IL_0028: ldarg.0
+IL_0029: ldarg.1
+IL_002a: call System.Void GameScenesManager::RemoveSceneFromStack(System.String)
+IL_002f: ldarg.0
+IL_0030: call System.Collections.Generic.List`1<System.String> GameScenesManager::GetCurrentlyLoadedSceneNames()
+IL_0035: ldarg.1
+IL_0036: callvirt System.Boolean System.Collections.Generic.List`1<System.String>::Contains(!0)
+IL_003b: brfalse.s IL_004b
+IL_003d: ldarg.0
+IL_003e: ldarg.0
+IL_003f: ldarg.1
+IL_0040: call System.Collections.IEnumerator GameScenesManager::UnloadOneScene(System.String)
+IL_0045: call UnityEngine.Coroutine UnityEngine.MonoBehaviour::StartCoroutine(System.Collections.IEnumerator)
+IL_004a: pop
+IL_004b: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Boolean GameScenesManager::IsSceneActiveOrLoading(System.String)
+BODY System.Boolean GameScenesManager::IsSceneActiveOrLoading(System.String)
+IL_0000: ldarg.0
+IL_0001: ldarg.1
+IL_0002: call System.Boolean GameScenesManager::IsSceneInStack(System.String)
+IL_0007: ret
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Threading.Tasks.Task GameScenesManager::PushScenesAsync(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::PushScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::PopScenes(System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Threading.Tasks.Task GameScenesManager::ReplaceScenesAsync(ScenesTransitionSetupDataSO,System.Collections.IEnumerator[],System.Single,System.Action)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::ReplaceScenes(ScenesTransitionSetupDataSO,System.Collections.IEnumerator[],System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::ClearAndOpenScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>,System.Boolean)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::AppendScenes(ScenesTransitionSetupDataSO,System.Boolean,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::RemoveScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::ActivateScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig System.Void GameScenesManager::DeactivateScenes(ScenesTransitionSetupDataSO,System.Single,System.Action,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Collections.IEnumerator GameScenesManager::LoadOneScene(System.String)
+BODY System.Collections.IEnumerator GameScenesManager::LoadOneScene(System.String)
+IL_0000: ldc.i4.0
+IL_0001: newobj System.Void GameScenesManager/<LoadOneScene>d__55::.ctor(System.Int32)
+IL_0006: dup
+IL_0007: ldarg.0
+IL_0008: stfld GameScenesManager GameScenesManager/<LoadOneScene>d__55::<>4__this
+IL_000d: dup
+IL_000e: ldarg.1
+IL_000f: stfld System.String GameScenesManager/<LoadOneScene>d__55::sceneName
+IL_0014: ret
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Collections.IEnumerator GameScenesManager::UnloadOneScene(System.String)
+BODY System.Collections.IEnumerator GameScenesManager::UnloadOneScene(System.String)
+IL_0000: ldc.i4.0
+IL_0001: newobj System.Void GameScenesManager/<UnloadOneScene>d__56::.ctor(System.Int32)
+IL_0006: dup
+IL_0007: ldarg.0
+IL_0008: stfld GameScenesManager GameScenesManager/<UnloadOneScene>d__56::<>4__this
+IL_000d: dup
+IL_000e: ldarg.1
+IL_000f: stfld System.String GameScenesManager/<UnloadOneScene>d__56::sceneName
+IL_0014: ret
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Collections.IEnumerator GameScenesManager::ScenesTransitionCoroutine(ScenesTransitionSetupDataSO,System.Collections.Generic.IReadOnlyList`1<System.String>,GameScenesManager/ScenePresentType,System.Collections.Generic.IReadOnlyList`1<System.String>,GameScenesManager/SceneDismissType,System.Single,System.Boolean,System.Boolean,System.Action,System.Action`1<Zenject.DiContainer>,System.Action`1<Zenject.DiContainer>)
+SIGNATURE Public, BeforeFieldInit Private, Static, HideBySig System.Boolean GameScenesManager::ShouldUnloadUnusedAssets(System.Collections.Generic.IReadOnlyList`1<System.String>)
+BODY System.Boolean GameScenesManager::ShouldUnloadUnusedAssets(System.Collections.Generic.IReadOnlyList`1<System.String>)
+IL_0000: ldarg.0
+IL_0001: callvirt System.Int32 System.Collections.Generic.IReadOnlyCollection`1<System.String>::get_Count()
+IL_0006: ldc.i4.1
+IL_0007: bne.un.s IL_001c
+IL_0009: ldarg.0
+IL_000a: ldc.i4.0
+IL_000b: callvirt !0 System.Collections.Generic.IReadOnlyList`1<System.String>::get_Item(System.Int32)
+IL_0010: ldstr "EmptyTransition"
+IL_0015: call System.Boolean System.String::op_Equality(System.String,System.String)
+IL_001a: br.s IL_001d
+IL_001c: ldc.i4.0
+IL_001d: stloc.0
+IL_001e: ldarg.0
+IL_001f: callvirt System.Int32 System.Collections.Generic.IReadOnlyCollection`1<System.String>::get_Count()
+IL_0024: ldc.i4.0
+IL_0025: ble.s IL_002c
+IL_0027: ldloc.0
+IL_0028: ldc.i4.0
+IL_0029: ceq
+IL_002b: ret
+IL_002c: ldc.i4.0
+IL_002d: ret
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Void GameScenesManager::BackupToListAndDisableCurrentEventSystem(System.Collections.Generic.List`1<UnityEngine.EventSystems.EventSystem>&)
+SIGNATURE Public, BeforeFieldInit Private, Static, HideBySig System.Collections.IEnumerator GameScenesManager::WaitUntilTaskCompleted(System.Threading.Tasks.Task)
+SIGNATURE Public, BeforeFieldInit Private, Static, HideBySig System.Void GameScenesManager::ActivatePresentedSceneRootObjects(System.Collections.Generic.IEnumerable`1<System.String>)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Boolean GameScenesManager::IsAnySceneInStack(System.Collections.Generic.IEnumerable`1<System.String>)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Boolean GameScenesManager::AreAllScenesInStack(System.Collections.Generic.IEnumerable`1<System.String>)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Boolean GameScenesManager::IsSceneInStack(System.String)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Void GameScenesManager::RemoveSceneFromStack(System.String)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Void GameScenesManager::SetActiveRootObjectsInScenes(System.Collections.Generic.IEnumerable`1<System.String>,System.Boolean)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Void GameScenesManager::ReparentRootGameObjectsToDisabledGameObject(System.String)
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Void GameScenesManager::MoveGameObjectsFromContainerToSceneRoot(System.String)
+SIGNATURE Public, BeforeFieldInit Private, Static, HideBySig System.Void GameScenesManager::Log(System.String)
+SIGNATURE Public, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager::.ctor()
+BODY System.Void GameScenesManager::.ctor()
+IL_0000: ldarg.0
+IL_0001: newobj System.Void System.Collections.Generic.List`1<GameScenesManager/ScenesStackData>::.ctor()
+IL_0006: stfld System.Collections.Generic.List`1<GameScenesManager/ScenesStackData> GameScenesManager::_scenesStack
+IL_000b: ldarg.0
+IL_000c: newobj System.Void System.Collections.Generic.HashSet`1<System.String>::.ctor()
+IL_0011: stfld System.Collections.Generic.HashSet`1<System.String> GameScenesManager::_neverUnloadScenes
+IL_0016: ldarg.0
+IL_0017: newobj System.Void System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>>::.ctor()
+IL_001c: stfld System.Collections.Generic.Dictionary`2<System.String,UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance>> GameScenesManager::_sceneNameToSceneOperationHandlesDictionary
+IL_0021: ldarg.0
+IL_0022: call System.Void UnityEngine.MonoBehaviour::.ctor()
+IL_0027: ret
+SIGNATURE Public, BeforeFieldInit Private, HideBySig System.Boolean GameScenesManager::<get_waitUntilSceneTransitionFinish>b__27_0()
+FIELD System.Int32 GameScenesManager/SceneTransitionType::value__
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::None
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Push
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Pop
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Replace
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::ClearAndOpen
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Append
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Activate
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Remove
+FIELD GameScenesManager/SceneTransitionType GameScenesManager/SceneTransitionType::Deactivate
+FIELD System.Collections.Generic.List`1<System.String> GameScenesManager/ScenesStackData::sceneNames
+FIELD Zenject.DiContainer GameScenesManager/ScenesStackData::<container>k__BackingField
+SIGNATURE NestedPrivate, BeforeFieldInit Public, HideBySig, SpecialName Zenject.DiContainer GameScenesManager/ScenesStackData::get_container()
+SIGNATURE NestedPrivate, BeforeFieldInit Private, HideBySig, SpecialName System.Void GameScenesManager/ScenesStackData::set_container(Zenject.DiContainer)
+SIGNATURE NestedPrivate, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/ScenesStackData::.ctor(System.Collections.Generic.IEnumerable`1<System.String>)
+BODY System.Void GameScenesManager/ScenesStackData::.ctor(System.Collections.Generic.IEnumerable`1<System.String>)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: call System.Collections.Generic.List`1<!!0> System.Linq.Enumerable::ToList<System.String>(System.Collections.Generic.IEnumerable`1<!!0>)
+IL_000d: stfld System.Collections.Generic.List`1<System.String> GameScenesManager/ScenesStackData::sceneNames
+IL_0012: ret
+SIGNATURE NestedPrivate, BeforeFieldInit Public, HideBySig System.Void GameScenesManager/ScenesStackData::SetDiContainer(Zenject.DiContainer)
+FIELD System.Int32 GameScenesManager/ScenePresentType::value__
+FIELD GameScenesManager/ScenePresentType GameScenesManager/ScenePresentType::DoNotLoad
+FIELD GameScenesManager/ScenePresentType GameScenesManager/ScenePresentType::Load
+FIELD GameScenesManager/ScenePresentType GameScenesManager/ScenePresentType::LoadAndDoNotActivate
+FIELD GameScenesManager/ScenePresentType GameScenesManager/ScenePresentType::Activate
+FIELD System.Int32 GameScenesManager/SceneDismissType::value__
+FIELD GameScenesManager/SceneDismissType GameScenesManager/SceneDismissType::DoNotUnload
+FIELD GameScenesManager/SceneDismissType GameScenesManager/SceneDismissType::Unload
+FIELD GameScenesManager/SceneDismissType GameScenesManager/SceneDismissType::Deactivate
+FIELD System.Threading.Tasks.TaskCompletionSource`1<System.Boolean> GameScenesManager/<>c__DisplayClass43_0::tcs
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass43_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass43_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass43_0::<PushScenesAsync>b__0(Zenject.DiContainer)
+FIELD GameScenesManager/ScenesStackData GameScenesManager/<>c__DisplayClass44_0::scenesStackData
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass44_0::scenesTransitionSetupData
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass44_0::<>4__this
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass44_0::finishCallback
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass44_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass44_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass44_0::<PushScenes>b__0(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass44_0::<PushScenes>b__1(Zenject.DiContainer)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass45_0::<>4__this
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass45_0::finishCallback
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass45_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass45_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass45_0::<PopScenes>b__0(Zenject.DiContainer)
+FIELD System.Threading.Tasks.TaskCompletionSource`1<System.Boolean> GameScenesManager/<>c__DisplayClass46_0::tcs
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass46_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass46_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass46_0::<ReplaceScenesAsync>b__0(Zenject.DiContainer)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass47_0::<>4__this
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass47_0::scenesTransitionSetupData
+FIELD System.String[] GameScenesManager/<>c__DisplayClass47_0::newSceneNames
+FIELD System.Collections.Generic.List`1<System.String> GameScenesManager/<>c__DisplayClass47_0::emptyTransitionSceneNameList
+FIELD GameScenesManager/ScenesStackData GameScenesManager/<>c__DisplayClass47_0::scenesStackData
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass47_0::finishCallback
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass47_0::<>9__1
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass47_0::<>9__2
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass47_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass47_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass47_0::<ReplaceScenes>b__0(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass47_0::<ReplaceScenes>b__1(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass47_0::<ReplaceScenes>b__2(Zenject.DiContainer)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass48_0::<>4__this
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass48_0::scenesTransitionSetupData
+FIELD System.String[] GameScenesManager/<>c__DisplayClass48_0::newSceneNames
+FIELD System.Collections.Generic.List`1<System.String> GameScenesManager/<>c__DisplayClass48_0::emptyTransitionSceneNameList
+FIELD GameScenesManager/ScenesStackData GameScenesManager/<>c__DisplayClass48_0::scenesStackData
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass48_0::finishCallback
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass48_0::<>9__1
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass48_0::<>9__2
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass48_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass48_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass48_0::<ClearAndOpenScenes>b__0(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass48_0::<ClearAndOpenScenes>b__1(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass48_0::<ClearAndOpenScenes>b__2(Zenject.DiContainer)
+FIELD GameScenesManager/ScenesStackData GameScenesManager/<>c__DisplayClass49_0::scenesStackData
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass49_0::scenesTransitionSetupData
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass49_0::<>4__this
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass49_0::finishCallback
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass49_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass49_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass49_0::<AppendScenes>b__0(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass49_0::<AppendScenes>b__1(Zenject.DiContainer)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass50_0::<>4__this
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass50_0::finishCallback
+FIELD System.String[] GameScenesManager/<>c__DisplayClass50_0::sceneNamesToRemove
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass50_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass50_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass50_0::<RemoveScenes>b__0(Zenject.DiContainer)
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Boolean GameScenesManager/<>c__DisplayClass50_0::<RemoveScenes>b__1(System.String)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass51_0::<>4__this
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass51_0::scenesTransitionSetupData
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass51_0::finishCallback
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass51_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass51_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass51_0::<ActivateScenes>b__0(Zenject.DiContainer)
+FIELD GameScenesManager GameScenesManager/<>c__DisplayClass52_0::<>4__this
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<>c__DisplayClass52_0::scenesTransitionSetupData
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<>c__DisplayClass52_0::finishCallback
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass52_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass52_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Void GameScenesManager/<>c__DisplayClass52_0::<DeactivateScenes>b__0(Zenject.DiContainer)
+FIELD System.Threading.Tasks.Task GameScenesManager/<>c__DisplayClass60_0::task
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<>c__DisplayClass60_0::.ctor()
+BODY System.Void GameScenesManager/<>c__DisplayClass60_0::.ctor()
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Assembly, HideBySig System.Boolean GameScenesManager/<>c__DisplayClass60_0::<WaitUntilTaskCompleted>b__0()
+FIELD System.Int32 GameScenesManager/<LoadOneScene>d__55::<>1__state
+FIELD System.Object GameScenesManager/<LoadOneScene>d__55::<>2__current
+FIELD GameScenesManager GameScenesManager/<LoadOneScene>d__55::<>4__this
+FIELD System.String GameScenesManager/<LoadOneScene>d__55::sceneName
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<LoadOneScene>d__55::.ctor(System.Int32)
+BODY System.Void GameScenesManager/<LoadOneScene>d__55::.ctor(System.Int32)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: stfld System.Int32 GameScenesManager/<LoadOneScene>d__55::<>1__state
+IL_000d: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<LoadOneScene>d__55::System.IDisposable.Dispose()
+BODY System.Void GameScenesManager/<LoadOneScene>d__55::System.IDisposable.Dispose()
+IL_0000: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean GameScenesManager/<LoadOneScene>d__55::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<LoadOneScene>d__55::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<LoadOneScene>d__55::System.Collections.IEnumerator.Reset()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<LoadOneScene>d__55::System.Collections.IEnumerator.get_Current()
+FIELD System.Int32 GameScenesManager/<ScenesTransitionCoroutine>d__57::<>1__state
+FIELD System.Object GameScenesManager/<ScenesTransitionCoroutine>d__57::<>2__current
+FIELD System.Collections.Generic.IReadOnlyList`1<System.String> GameScenesManager/<ScenesTransitionCoroutine>d__57::scenesToDismiss
+FIELD GameScenesManager GameScenesManager/<ScenesTransitionCoroutine>d__57::<>4__this
+FIELD System.Collections.Generic.IReadOnlyList`1<System.String> GameScenesManager/<ScenesTransitionCoroutine>d__57::scenesToPresent
+FIELD System.Single GameScenesManager/<ScenesTransitionCoroutine>d__57::minDuration
+FIELD GameScenesManager/ScenePresentType GameScenesManager/<ScenesTransitionCoroutine>d__57::presentType
+FIELD System.Action GameScenesManager/<ScenesTransitionCoroutine>d__57::afterMinDurationCallback
+FIELD ScenesTransitionSetupDataSO GameScenesManager/<ScenesTransitionCoroutine>d__57::newScenesTransitionSetupData
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<ScenesTransitionCoroutine>d__57::extraBindingsCallback
+FIELD GameScenesManager/SceneDismissType GameScenesManager/<ScenesTransitionCoroutine>d__57::dismissType
+FIELD System.Boolean GameScenesManager/<ScenesTransitionCoroutine>d__57::canTriggerGarbageCollector
+FIELD System.Boolean GameScenesManager/<ScenesTransitionCoroutine>d__57::resetAudio
+FIELD System.Action`1<Zenject.DiContainer> GameScenesManager/<ScenesTransitionCoroutine>d__57::finishCallback
+FIELD System.Collections.Generic.List`1<UnityEngine.EventSystems.EventSystem> GameScenesManager/<ScenesTransitionCoroutine>d__57::<allEventSystems>5__2
+FIELD System.String GameScenesManager/<ScenesTransitionCoroutine>d__57::<sceneName>5__3
+FIELD UnityEngine.ResourceManagement.AsyncOperations.AsyncOperationHandle`1<UnityEngine.ResourceManagement.ResourceProviders.SceneInstance> GameScenesManager/<ScenesTransitionCoroutine>d__57::<loadSceneOperationHandle>5__4
+FIELD System.Int32 GameScenesManager/<ScenesTransitionCoroutine>d__57::<sceneNum>5__5
+FIELD System.Collections.Generic.IEnumerator`1<System.String> GameScenesManager/<ScenesTransitionCoroutine>d__57::<>7__wrap5
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::.ctor(System.Int32)
+BODY System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::.ctor(System.Int32)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: stfld System.Int32 GameScenesManager/<ScenesTransitionCoroutine>d__57::<>1__state
+IL_000d: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::System.IDisposable.Dispose()
+BODY System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::System.IDisposable.Dispose()
+IL_0000: ldarg.0
+IL_0001: ldfld System.Int32 GameScenesManager/<ScenesTransitionCoroutine>d__57::<>1__state
+IL_0006: stloc.0
+IL_0007: ldloc.0
+IL_0008: ldc.i4.s -3
+IL_000a: bgt.s IL_0017
+IL_000c: ldloc.0
+IL_000d: ldc.i4.s -4
+IL_000f: beq.s IL_002c
+IL_0011: ldloc.0
+IL_0012: ldc.i4.s -3
+IL_0014: beq.s IL_0022
+IL_0016: ret
+IL_0017: ldloc.0
+IL_0018: ldc.i4.6
+IL_0019: beq.s IL_0022
+IL_001b: ldloc.0
+IL_001c: ldc.i4.7
+IL_001d: sub
+IL_001e: ldc.i4.1
+IL_001f: ble.un.s IL_002c
+IL_0021: ret
+IL_0022: nop
+IL_0023: leave.s IL_0036
+IL_0025: ldarg.0
+IL_0026: call System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::<>m__Finally1()
+IL_002b: endfinally
+IL_002c: nop
+IL_002d: leave.s IL_0036
+IL_002f: ldarg.0
+IL_0030: call System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::<>m__Finally2()
+IL_0035: endfinally
+IL_0036: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean GameScenesManager/<ScenesTransitionCoroutine>d__57::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, HideBySig System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::<>m__Finally1()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, HideBySig System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::<>m__Finally2()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<ScenesTransitionCoroutine>d__57::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<ScenesTransitionCoroutine>d__57::System.Collections.IEnumerator.Reset()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<ScenesTransitionCoroutine>d__57::System.Collections.IEnumerator.get_Current()
+FIELD System.Int32 GameScenesManager/<UnloadOneScene>d__56::<>1__state
+FIELD System.Object GameScenesManager/<UnloadOneScene>d__56::<>2__current
+FIELD GameScenesManager GameScenesManager/<UnloadOneScene>d__56::<>4__this
+FIELD System.String GameScenesManager/<UnloadOneScene>d__56::sceneName
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<UnloadOneScene>d__56::.ctor(System.Int32)
+BODY System.Void GameScenesManager/<UnloadOneScene>d__56::.ctor(System.Int32)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: stfld System.Int32 GameScenesManager/<UnloadOneScene>d__56::<>1__state
+IL_000d: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<UnloadOneScene>d__56::System.IDisposable.Dispose()
+BODY System.Void GameScenesManager/<UnloadOneScene>d__56::System.IDisposable.Dispose()
+IL_0000: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean GameScenesManager/<UnloadOneScene>d__56::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<UnloadOneScene>d__56::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<UnloadOneScene>d__56::System.Collections.IEnumerator.Reset()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<UnloadOneScene>d__56::System.Collections.IEnumerator.get_Current()
+FIELD System.Int32 GameScenesManager/<WaitUntilTaskCompleted>d__60::<>1__state
+FIELD System.Object GameScenesManager/<WaitUntilTaskCompleted>d__60::<>2__current
+FIELD System.Threading.Tasks.Task GameScenesManager/<WaitUntilTaskCompleted>d__60::task
+FIELD GameScenesManager/<>c__DisplayClass60_0 GameScenesManager/<WaitUntilTaskCompleted>d__60::<>8__1
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Public, HideBySig, SpecialName, RTSpecialName System.Void GameScenesManager/<WaitUntilTaskCompleted>d__60::.ctor(System.Int32)
+BODY System.Void GameScenesManager/<WaitUntilTaskCompleted>d__60::.ctor(System.Int32)
+IL_0000: ldarg.0
+IL_0001: call System.Void System.Object::.ctor()
+IL_0006: ldarg.0
+IL_0007: ldarg.1
+IL_0008: stfld System.Int32 GameScenesManager/<WaitUntilTaskCompleted>d__60::<>1__state
+IL_000d: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<WaitUntilTaskCompleted>d__60::System.IDisposable.Dispose()
+BODY System.Void GameScenesManager/<WaitUntilTaskCompleted>d__60::System.IDisposable.Dispose()
+IL_0000: ret
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean GameScenesManager/<WaitUntilTaskCompleted>d__60::MoveNext()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<WaitUntilTaskCompleted>d__60::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void GameScenesManager/<WaitUntilTaskCompleted>d__60::System.Collections.IEnumerator.Reset()
+SIGNATURE NestedPrivate, Sealed, BeforeFieldInit Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object GameScenesManager/<WaitUntilTaskCompleted>d__60::System.Collections.IEnumerator.get_Current()

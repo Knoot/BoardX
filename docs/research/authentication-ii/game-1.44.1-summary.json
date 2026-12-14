@@ -1,0 +1,29 @@
+{
+  "game": "1.44.1",
+  "providerReadout": "Passed",
+  "contexts": 4,
+  "observedRows": [
+    4,
+    2,
+    1,
+    2
+  ],
+  "anonymousRequests": 4,
+  "sameFullOrder": true,
+  "allPageMetricsMatch": true,
+  "stable": true,
+  "realmIds": [
+    1
+  ],
+  "hideNA": [
+    false
+  ],
+  "ownResultTested": true,
+  "withoutOwnResult": "Not Tested",
+  "emptySelection": "Not Tested",
+  "multiplePages": "Not Tested",
+  "ties": "Not Tested",
+  "authoritativeV2Total": "Insufficient Evidence",
+  "equivalence": "Insufficient Evidence",
+  "scope": "Observed small sets match; insufficient general contract/scenario coverage"
+}
