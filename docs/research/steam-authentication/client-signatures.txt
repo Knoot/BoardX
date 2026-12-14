@@ -1,0 +1,91 @@
+1.40.8 TYPE BeatLeader.API.Methods.LeaderboardsRequest Abstract, Sealed, BeforeFieldInit
+1.40.8 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.API.Methods.LeaderboardsRequest::get_SingleEndpoint()
+1.40.8 METHOD Public, Static, HideBySig System.Collections.IEnumerator BeatLeader.API.Methods.LeaderboardsRequest::SendSingleRequest(System.String,System.Action`1<BeatLeader.Models.HashLeaderboardsInfoResponse>,System.Action`1<System.String>)
+1.40.8 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.API.Methods.LeaderboardsRequest::get_RankingEndpoint()
+1.40.8 METHOD Public, Static, HideBySig System.Collections.IEnumerator BeatLeader.API.Methods.LeaderboardsRequest::SendRankingRequest(System.Int64,System.Int32,System.Int32,System.Action`1<BeatLeader.Models.Paged`1<BeatLeader.Models.MassLeaderboardsInfoResponse>>,System.Action`1<System.String>)
+1.40.8 TYPE BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5 NestedPrivate, Sealed, BeforeFieldInit
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::.ctor(System.Int32)
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::System.IDisposable.Dispose()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::MoveNext()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::System.Collections.IEnumerator.Reset()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object BeatLeader.API.Methods.LeaderboardsRequest/<SendRankingRequest>d__5::System.Collections.IEnumerator.get_Current()
+1.40.8 TYPE BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2 NestedPrivate, Sealed, BeforeFieldInit
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::.ctor(System.Int32)
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::System.IDisposable.Dispose()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Boolean BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::MoveNext()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::System.Collections.Generic.IEnumerator<System.Object>.get_Current()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::System.Collections.IEnumerator.Reset()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask, SpecialName System.Object BeatLeader.API.Methods.LeaderboardsRequest/<SendSingleRequest>d__2::System.Collections.IEnumerator.get_Current()
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory Public, Abstract, Sealed
+1.40.8 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory::.cctor()
+1.40.8 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<System.Object> BeatLeader.WebRequests.WebRequestFactory::Send(System.Func`1<System.Net.Http.HttpRequestMessage>,BeatLeader.WebRequests.WebRequestParams,System.Threading.CancellationToken,System.Boolean)
+1.40.8 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<T> BeatLeader.WebRequests.WebRequestFactory::Send(System.Func`1<System.Net.Http.HttpRequestMessage>,BeatLeader.WebRequests.IWebRequestResponseParser`1<T>,BeatLeader.WebRequests.WebRequestParams,System.Threading.CancellationToken,System.Boolean)
+1.40.8 METHOD Private, Static, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory::SendInternal(System.Net.Http.HttpRequestMessage,System.Net.Http.HttpCompletionOption,System.Threading.CancellationToken)
+1.40.8 METHOD Private, Static, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory::WaitLogin(System.Threading.CancellationToken)
+1.40.8 METHOD Private, Static, HideBySig System.Void BeatLeader.WebRequests.WebRequestFactory::ApplyDefaultHeaders(System.Net.Http.HttpRequestMessage)
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c NestedPrivate, Sealed, Serializable, BeforeFieldInit
+1.40.8 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c::.cctor()
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c::.ctor()
+1.40.8 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c::<Send>b__4_0(System.Threading.CancellationToken)
+1.40.8 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c::<WaitLogin>b__7_0()
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d NestedPrivate, Sealed, BeforeFieldInit
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d::MoveNext()
+1.40.8 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__5`1 NestedPrivate, Sealed, Serializable, BeforeFieldInit
+1.40.8 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::.cctor()
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::.ctor()
+1.40.8 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::<Send>b__5_0(System.Threading.CancellationToken)
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0 NestedPrivate, Sealed, BeforeFieldInit
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0::.ctor()
+1.40.8 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0::<Send>b__1(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)
+1.40.8 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1 NestedPrivate, Sealed, BeforeFieldInit
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1::.ctor()
+1.40.8 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1::<Send>b__1(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)
+1.40.8 TYPE BeatLeader.APIV2.LeaderboardRequest Public, BeforeFieldInit
+1.40.8 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.APIV2.LeaderboardRequest::get_SingleEndpoint()
+1.40.8 METHOD Public, Static, HideBySig System.Void BeatLeader.APIV2.LeaderboardRequest::Send(System.String)
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.APIV2.LeaderboardRequest::.ctor()
+1.40.8 TYPE BeatLeader.APIV2.LeaderboardsRequest Public, BeforeFieldInit
+1.40.8 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.APIV2.LeaderboardsRequest::get_RankingEndpoint()
+1.40.8 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<BeatLeader.Models.Paged`1<BeatLeader.Models.MassLeaderboardsInfoResponse>> BeatLeader.APIV2.LeaderboardsRequest::Send(System.Int64,System.Int32,System.Int32)
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.APIV2.LeaderboardsRequest::.ctor()
+1.40.8 TYPE ScoreSaber.Features.Players.PlayersFeatureInstaller BeforeFieldInit
+1.40.8 METHOD Public, Virtual, HideBySig System.Void ScoreSaber.Features.Players.PlayersFeatureInstaller::InstallBindings()
+1.40.8 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Players.PlayersFeatureInstaller::.ctor()
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory Public, Abstract, Sealed
+1.44.1 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory::.cctor()
+1.44.1 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<System.Object> BeatLeader.WebRequests.WebRequestFactory::Send(System.Func`1<System.Net.Http.HttpRequestMessage>,BeatLeader.WebRequests.WebRequestParams,System.Threading.CancellationToken,System.Boolean)
+1.44.1 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<T> BeatLeader.WebRequests.WebRequestFactory::Send(System.Func`1<System.Net.Http.HttpRequestMessage>,BeatLeader.WebRequests.IWebRequestResponseParser`1<T>,BeatLeader.WebRequests.WebRequestParams,System.Threading.CancellationToken,System.Boolean)
+1.44.1 METHOD Private, Static, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory::SendInternal(System.Net.Http.HttpRequestMessage,System.Net.Http.HttpCompletionOption,System.Threading.CancellationToken)
+1.44.1 METHOD Private, Static, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory::WaitLogin(System.Threading.CancellationToken)
+1.44.1 METHOD Private, Static, HideBySig System.Void BeatLeader.WebRequests.WebRequestFactory::ApplyDefaultHeaders(System.Net.Http.HttpRequestMessage)
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c NestedPrivate, Sealed, Serializable, BeforeFieldInit
+1.44.1 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c::.cctor()
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c::.ctor()
+1.44.1 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c::<Send>b__4_0(System.Threading.CancellationToken)
+1.44.1 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c::<WaitLogin>b__7_0()
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d NestedPrivate, Sealed, BeforeFieldInit
+1.44.1 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d::MoveNext()
+1.44.1 METHOD Private, Final, Virtual, HideBySig, VtableLayoutMask System.Void BeatLeader.WebRequests.WebRequestFactory/<>c/<<WaitLogin>b__7_0>d::SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine)
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__5`1 NestedPrivate, Sealed, Serializable, BeforeFieldInit
+1.44.1 METHOD Private, Static, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::.cctor()
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::.ctor()
+1.44.1 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Boolean> BeatLeader.WebRequests.WebRequestFactory/<>c__5`1::<Send>b__5_0(System.Threading.CancellationToken)
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0 NestedPrivate, Sealed, BeforeFieldInit
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0::.ctor()
+1.44.1 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass4_0::<Send>b__1(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)
+1.44.1 TYPE BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1 NestedPrivate, Sealed, BeforeFieldInit
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1::.ctor()
+1.44.1 METHOD Assembly, HideBySig System.Threading.Tasks.Task`1<System.Net.Http.HttpResponseMessage> BeatLeader.WebRequests.WebRequestFactory/<>c__DisplayClass5_0`1::<Send>b__1(System.Net.Http.HttpRequestMessage,System.Threading.CancellationToken)
+1.44.1 TYPE BeatLeader.API.LeaderboardRequest Public, BeforeFieldInit
+1.44.1 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.API.LeaderboardRequest::get_SingleEndpoint()
+1.44.1 METHOD Public, Static, HideBySig System.Void BeatLeader.API.LeaderboardRequest::Send(System.String)
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.API.LeaderboardRequest::.ctor()
+1.44.1 TYPE BeatLeader.API.LeaderboardsRequest Public, BeforeFieldInit
+1.44.1 METHOD Private, Static, HideBySig, SpecialName System.String BeatLeader.API.LeaderboardsRequest::get_RankingEndpoint()
+1.44.1 METHOD Public, Static, HideBySig BeatLeader.WebRequests.IWebRequest`1<BeatLeader.Models.Paged`1<BeatLeader.Models.MassLeaderboardsInfoResponse>> BeatLeader.API.LeaderboardsRequest::Send(System.Int64,System.Int32,System.Int32)
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void BeatLeader.API.LeaderboardsRequest::.ctor()
+1.44.1 TYPE ScoreSaber.Features.Players.PlayersFeatureInstaller BeforeFieldInit
+1.44.1 METHOD Public, Virtual, HideBySig System.Void ScoreSaber.Features.Players.PlayersFeatureInstaller::InstallBindings()
+1.44.1 METHOD Public, HideBySig, SpecialName, RTSpecialName System.Void ScoreSaber.Features.Players.PlayersFeatureInstaller::.ctor()

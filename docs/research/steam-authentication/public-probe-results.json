@@ -1,0 +1,323 @@
+[
+  {
+    "test": "v2-select-public-map",
+    "status": 200,
+    "durationMs": 359,
+    "keys": [
+      "data",
+      "metadata"
+    ]
+  },
+  {
+    "test": "v1-public-baseline",
+    "status": 200,
+    "durationMs": 266,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 12,
+    "metadata": {
+      "total": 183920,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ]
+  },
+  {
+    "test": "legacy-old-route",
+    "status": 200,
+    "durationMs": 234,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 2,
+    "metadata": {
+      "total": 2,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      1,
+      2
+    ],
+    "outsideFilterCount": 0
+  },
+  {
+    "test": "legacy-v1-route",
+    "status": 200,
+    "durationMs": 235,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 2,
+    "metadata": {
+      "total": 2,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      1,
+      2
+    ],
+    "outsideFilterCount": 0
+  },
+  {
+    "test": "v1-single",
+    "status": 200,
+    "durationMs": 234,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 1,
+    "metadata": {
+      "total": 1,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      2
+    ],
+    "outsideFilterCount": 0
+  },
+  {
+    "test": "v1-duplicates",
+    "status": 200,
+    "durationMs": 313,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 1,
+    "metadata": {
+      "total": 1,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      1
+    ],
+    "outsideFilterCount": 0
+  },
+  {
+    "test": "v1-page2",
+    "status": 200,
+    "durationMs": 234,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 0,
+    "metadata": {
+      "total": 2,
+      "page": 2,
+      "itemsPerPage": 12
+    }
+  },
+  {
+    "test": "v1-empty",
+    "status": 200,
+    "durationMs": 250,
+    "keys": [
+      "scores",
+      "metadata"
+    ],
+    "rowCount": 12,
+    "metadata": {
+      "total": 183920,
+      "page": 1,
+      "itemsPerPage": 12
+    },
+    "scoreFields": [
+      "id",
+      "leaderboardPlayerInfo",
+      "rank",
+      "baseScore",
+      "modifiedScore",
+      "pp",
+      "weight",
+      "modifiers",
+      "multiplier",
+      "badCuts",
+      "missedNotes",
+      "maxCombo",
+      "fullCombo",
+      "hmd",
+      "timeSet",
+      "hasReplay",
+      "deviceHmd",
+      "deviceControllerLeft",
+      "deviceControllerRight"
+    ],
+    "ranks": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12
+    ]
+  },
+  {
+    "test": "v1-invalid-format",
+    "status": 400,
+    "rowCount": 0,
+    "metadata": null
+  },
+  {
+    "test": "v2-friends-anonymous-limit-10",
+    "status": 401,
+    "rowCount": 0,
+    "metadata": null
+  },
+  {
+    "test": "v2-friends-anonymous-limit-100",
+    "status": 401,
+    "rowCount": 0,
+    "metadata": null
+  },
+  {
+    "test": "v2-public-realms",
+    "status": 200,
+    "durationMs": 265,
+    "keys": [
+      "array"
+    ],
+    "realms": [
+      {
+        "id": 1,
+        "name": "Default",
+        "startDate": "2018-05-05T00:00:00.000Z",
+        "endDate": null,
+        "isAcceptingScores": true
+      }
+    ]
+  }
+]

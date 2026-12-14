@@ -1,0 +1,45 @@
+[
+  {
+    "test": "ss-v1-baseline",
+    "status": 200
+  },
+  {
+    "test": "ss-v2-default",
+    "status": 200
+  },
+  {
+    "test": "ss-v2-realm1",
+    "status": 200
+  },
+  {
+    "test": "ss-v1-v2-sample-comparison",
+    "sampleCount": 12,
+    "sameScoreOrder": true,
+    "sameRanks": true,
+    "sameModifiedScore": true,
+    "sameDefaultAndRealm1": true,
+    "sameTotal": true,
+    "legacyProfileFields": [
+      "id",
+      "name",
+      "profilePicture",
+      "country",
+      "permissions",
+      "badges",
+      "role"
+    ]
+  },
+  {
+    "test": "bl-anonymous-existing-metadata",
+    "status": 200,
+    "mapStatus": 3,
+    "ratingFieldsPresent": {
+      "stars": true,
+      "passRating": true,
+      "accRating": true,
+      "techRating": true,
+      "modifiersRating": true
+    },
+    "positiveStars": true
+  }
+]

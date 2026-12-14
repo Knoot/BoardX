@@ -1,0 +1,19 @@
+Beat Saber 1.40.8
+steam_api64.dll FileVersion 08.02.21.95
+SHA256 A44E5537939AE4EEBC69000589AA9B2437A667813A1657CC779198BAE9B815A9
+Steamworks.NET assembly/file version 20.2.0.0 / 20.2.0
+SteamUser interface SteamUser023; SteamFriends interface SteamFriends017
+
+Beat Saber 1.44.1
+steam_api64.dll FileVersion 09.31.86.04
+SHA256 670D654AA3255C5061CF0236A1CDBB2F5076CBD5AE44F613B6F4921558E83E2D
+com.rlabrecque.steamworks.net assembly/file version 0.0.0.0 / 0.0.0.0
+SteamUser interface SteamUser023; SteamFriends interface SteamFriends017
+
+The installed Steamworks.NET.txt in the 1.44.1 native plugin directory declares:
+Steamworks.NET Version: 2025.161.0
+Steamworks SDK Version: 1.61
+Steam API DLL Version: 09.31.86.04
+Steam API64 DLL Size: 319584
+These are distribution metadata, independently of the zero managed assembly version.
+Native file versions alone are not Steamworks SDK versions.

@@ -1,0 +1,18 @@
+1.40.8
+Beat Saber_Data\Managed\DataModels.dll | DataModels, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID cc87092e-551a-4a63-8da0-701ba7a2d080 | SHA256 B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8
+Beat Saber_Data\Managed\GameInit.dll | GameInit, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 7b4dd3a3-2a4b-44d6-bde6-7a64ffb21f5e | SHA256 544B88B56B84D7B20C62417A72AAF22BFE926ABE65279904E3107CCDF479BAC2
+Beat Saber_Data\Managed\Platforms.PC.Steam.dll | Platforms.PC.Steam, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 7d33950a-aa13-46e8-9304-afb7c65b5739 | SHA256 7C9F1B976085BF9922F64AED8F78402BA2B1B6E7E925090D4200DA29AE545286
+Beat Saber_Data\Managed\PlatformUserModel.dll | PlatformUserModel, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 3bc255cf-ecf3-49b8-a487-3c9bd46e03d6 | SHA256 07E513E1C4428E865E599686FA9EDB6CB29F5410EF77B7911585FD4AD3B9864F
+Beat Saber_Data\Managed\Steamworks.NET.dll | Steamworks.NET, Version=20.2.0.0, Culture=neutral, PublicKeyToken=null | MVID e61669c9-62e0-476b-b151-5c88c69ed38b | SHA256 9847531B16CA4F6D2B257F504B9538FEA59839EC488F99C44D9E1A59345401BF
+Plugins\ScoreSaber.dll | ScoreSaber, Version=3.4.2.0, Culture=neutral, PublicKeyToken=null | MVID 7a9ca17f-a351-415a-8dfd-45b421c8dbe4 | SHA256 3992353D7A71B3A8B13BDC63F6905F3CE6337F8FFF423352657A03D19A331BC7
+Plugins\BeatLeader.dll | BeatLeader, Version=0.10.666.0, Culture=neutral, PublicKeyToken=null | MVID 5a4f28ee-71b2-4aa5-8d51-6eb8d026b609 | SHA256 12BCB5B28C9F3376D9442B27105C023A8325A509BD8DE7462328C5DC684D4840
+
+1.44.1
+Beat Saber_Data\Managed\com.rlabrecque.steamworks.net.dll | com.rlabrecque.steamworks.net, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID ebff89d4-f201-414f-8e3f-3ed948059f9a | SHA256 5FF26B3CECDBCF01A06984C0AA6E814FD7DBA58E33032ABAD7DC6CA82A8F4B1A
+Beat Saber_Data\Managed\DataModels.dll | DataModels, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID d60bab9d-5ff1-4804-9425-fc466aaa2c8b | SHA256 7705D53DA0F668920A69AB6827CBE9A5F739C0470BBF0538199A1FD396DB72EF
+Beat Saber_Data\Managed\GameInit.dll | GameInit, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID e3b5a8c3-70a2-4518-8661-6e1f40298bbf | SHA256 FA43D6A0B4B4A7A80963BB22CFD910D2D3A6417A5E7E3293FE0BB5577D7575D9
+Beat Saber_Data\Managed\OculusStudios.Platform.Core.dll | OculusStudios.Platform.Core, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 646c1b72-258d-4459-8872-c8b792a4decf | SHA256 69EAA4D8EEFA22B051244BE7C41C3C8565BADD036CF09EA7F2F5ADCE539FD2DA
+Beat Saber_Data\Managed\OculusStudios.Platform.Steam.dll | OculusStudios.Platform.Steam, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 567f213d-f172-4441-be1d-cceff1e439ec | SHA256 0893E79D29ED2CE3CDA224084EE2E5FD14A2D49EC23EF79671A39395C754033A
+Beat Saber_Data\Managed\PlatformUserModel.dll | PlatformUserModel, Version=0.0.0.0, Culture=neutral, PublicKeyToken=null | MVID 26ad052c-f40a-466c-809b-4b8d174648b6 | SHA256 8B3A9731789D5D5C7DF068471E918908D546982569E836CC67241FC29D1AF364
+Plugins\ScoreSaber.dll | ScoreSaber, Version=3.4.2.0, Culture=neutral, PublicKeyToken=null | MVID c833ed77-e197-456d-8a97-bfd0bf7732b4 | SHA256 05E024B7F025D813799A700BBBB8DCA305D43FC96B738BBA9FED1B82E1EF3D9B
+Plugins\BeatLeader.dll | BeatLeader, Version=0.10.666.0, Culture=neutral, PublicKeyToken=null | MVID 0be88962-0ba2-495c-80c5-418ad15078c1 | SHA256 0192324D8E88848E73A3CFC0ED4CC21A89A7C42E7271FD9778D661C5BB5E3081

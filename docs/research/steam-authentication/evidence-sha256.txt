@@ -1,0 +1,8 @@
+# SHA256 of UTF-8 text after BOM removal and CRLF/CR normalization to LF.
+2fd49409701859494ee11876d53b54e6c093921d2bf30ff051aa662567eab35d  assemblies.txt
+03dcd840438df0b02e875c88b8b6d365101e822232d812f36b0aced030b73aec  client-signatures.txt
+bd4e1c81f938e7ffb1daae9962748675554216281ee5100d02b50ab17edbe19c  il-evidence.txt
+6c2a6efa14a7080ad8e6a4932d1919aa6172181b03584633a479886a185f8e3e  native-steam.txt
+b9aaaed8a420704bb4761f638d76262908885b957e538883527c5f299e48ac62  public-comparison-results.json
+073d3c0e8010a7fb4920c94d6a16d31c456b06f22816b3f90ef6e7a2a1c0c7ce  public-contracts.json
+14afbe48fafbd4a1075b3cae524e9a8d2e5c965da9996ad9077c85319d7912e1  public-probe-results.json
