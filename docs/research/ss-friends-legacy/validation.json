@@ -1,0 +1,18 @@
+{
+  "status": "Confirmed",
+  "issues": [],
+  "checks": [
+    "JSON/XML parse",
+    "report structure 16 sections",
+    "local references",
+    "no raw Steam IDs or credentials",
+    "no binaries/machine paths",
+    "published GET budget 33/36",
+    "numerical format results",
+    "production and Research I/II unchanged"
+  ],
+  "productionVersion": "0.20.1",
+  "gameLaunches": 0,
+  "temporaryModuleUse": false,
+  "newAuthentication": false
+}

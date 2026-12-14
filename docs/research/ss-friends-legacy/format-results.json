@@ -1,0 +1,17 @@
+{
+  "level": "offline .NET 10 using the BoardX F2 expression; not a Unity runtime test",
+  "samples": 56,
+  "normalizable": 55,
+  "normalizedExact": 55,
+  "normalizedDisplay": 55,
+  "baseExact": 7,
+  "baseDisplay": 53,
+  "exceptions": [
+    {
+      "sample": 50,
+      "reason": "nonpositive-multiplier",
+      "v2Accuracy": 0
+    }
+  ],
+  "formulaContract": "Insufficient Evidence outside sampled inputs"
+}

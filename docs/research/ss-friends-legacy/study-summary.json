@@ -1,0 +1,16 @@
+{
+  "scoreSaberGETCount": 33,
+  "allHTTP200": true,
+  "receivedBytesIncludingSchema": 3959215,
+  "pairedRows": 56,
+  "beforeWebsiteLegacyBadgeCutoff": 27,
+  "nonpositiveMultiplierRows": 1,
+  "negativeScoreRows": 1,
+  "actualTies": "Not Tested",
+  "purePositiveEffects": "Not Tested",
+  "positiveCodeInCombination": true,
+  "chainScoringEra": "Not Tested",
+  "exactServerFormulaContract": "Insufficient Evidence",
+  "newGameSessions": 0,
+  "newAuthentication": 0
+}

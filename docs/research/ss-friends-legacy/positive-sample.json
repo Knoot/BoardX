@@ -1,0 +1,68 @@
+{
+  "http": [
+    {
+      "test": "target-positive-ranked-selection",
+      "status": 200,
+      "bytes": 912
+    },
+    {
+      "test": "target-positive-metadata",
+      "status": 200,
+      "bytes": 826
+    },
+    {
+      "test": "target-positive-top",
+      "status": 200,
+      "bytes": 15669
+    },
+    {
+      "test": "target-positive-legacy",
+      "status": 200,
+      "bytes": 1188
+    }
+  ],
+  "positiveModifiersEnabled": false,
+  "samples": [
+    {
+      "sample": 1,
+      "category": "none",
+      "legacyBaseScore": 506320,
+      "legacyModifiedScore": 506320,
+      "legacyMultiplier": 1,
+      "legacyModifiers": "",
+      "v2UnmodifiedScore": 506320,
+      "v2ModifiedScore": 506320,
+      "v2Mods": [],
+      "leaderboardMaxScore": 510715,
+      "v2Accuracy": 0.9913944176301851,
+      "normalizedCandidate": 0.9913944176301851,
+      "normalizedExact": true,
+      "normalizedF2Equal": true,
+      "baseRatioExact": true,
+      "sameBaseField": true,
+      "sameModifiedField": true,
+      "sameMods": true
+    },
+    {
+      "sample": 2,
+      "category": "none",
+      "legacyBaseScore": 505843,
+      "legacyModifiedScore": 505843,
+      "legacyMultiplier": 1,
+      "legacyModifiers": "",
+      "v2UnmodifiedScore": 505843,
+      "v2ModifiedScore": 505843,
+      "v2Mods": [],
+      "leaderboardMaxScore": 510715,
+      "v2Accuracy": 0.9904604329224714,
+      "normalizedCandidate": 0.9904604329224714,
+      "normalizedExact": true,
+      "normalizedF2Equal": true,
+      "baseRatioExact": true,
+      "sameBaseField": true,
+      "sameModifiedField": true,
+      "sameMods": true
+    }
+  ],
+  "rawIdentifiersPersisted": false
+}

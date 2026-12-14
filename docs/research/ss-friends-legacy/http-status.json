@@ -1,0 +1,176 @@
+[
+  {
+    "test": "current-public-schema",
+    "status": 200,
+    "bytes": 3681615,
+    "durationMs": 906
+  },
+  {
+    "test": "select-popular",
+    "status": 200,
+    "bytes": 930,
+    "durationMs": 454
+  },
+  {
+    "test": "select-modern",
+    "status": 200,
+    "bytes": 912,
+    "durationMs": 281
+  },
+  {
+    "test": "select-unranked",
+    "status": 200,
+    "bytes": 928,
+    "durationMs": 328
+  },
+  {
+    "test": "existing-metadata",
+    "status": 200,
+    "bytes": 875,
+    "durationMs": 218
+  },
+  {
+    "test": "popular-metadata",
+    "status": 200,
+    "bytes": 840,
+    "durationMs": 219
+  },
+  {
+    "test": "modern-metadata",
+    "status": 200,
+    "bytes": 826,
+    "durationMs": 282
+  },
+  {
+    "test": "unranked-metadata",
+    "status": 200,
+    "bytes": 838,
+    "durationMs": 203
+  },
+  {
+    "test": "existing-top",
+    "status": 200,
+    "bytes": 15611,
+    "durationMs": 219
+  },
+  {
+    "test": "existing-low",
+    "status": 200,
+    "bytes": 32174,
+    "durationMs": 250
+  },
+  {
+    "test": "popular-top",
+    "status": 200,
+    "bytes": 14954,
+    "durationMs": 437
+  },
+  {
+    "test": "popular-low",
+    "status": 200,
+    "bytes": 31595,
+    "durationMs": 515
+  },
+  {
+    "test": "popular-historical",
+    "status": 200,
+    "bytes": 14371,
+    "durationMs": 1078
+  },
+  {
+    "test": "modern-top",
+    "status": 200,
+    "bytes": 15669,
+    "durationMs": 250
+  },
+  {
+    "test": "modern-low",
+    "status": 200,
+    "bytes": 31792,
+    "durationMs": 375
+  },
+  {
+    "test": "unranked-top",
+    "status": 200,
+    "bytes": 81,
+    "durationMs": 328
+  },
+  {
+    "test": "existing-legacy-filter-page-1",
+    "status": 200,
+    "bytes": 6677,
+    "durationMs": 265
+  },
+  {
+    "test": "existing-legacy-filter-page-2",
+    "status": 200,
+    "bytes": 3405,
+    "durationMs": 282
+  },
+  {
+    "test": "legacy-info-maxscore",
+    "status": 200,
+    "bytes": 726,
+    "durationMs": 187
+  },
+  {
+    "test": "same-existing-hash-metadata",
+    "status": 200,
+    "bytes": 875,
+    "durationMs": 375
+  },
+  {
+    "test": "existing-explicit-realm1",
+    "status": 200,
+    "bytes": 875,
+    "durationMs": 219
+  },
+  {
+    "test": "single-public-id",
+    "status": 200,
+    "bytes": 626,
+    "durationMs": 328
+  },
+  {
+    "test": "popular-legacy-filter-page-1",
+    "status": 200,
+    "bytes": 6669,
+    "durationMs": 500
+  },
+  {
+    "test": "popular-legacy-filter-page-2",
+    "status": 200,
+    "bytes": 3316,
+    "durationMs": 485
+  },
+  {
+    "test": "popular-hideNA-low",
+    "status": 200,
+    "bytes": 31606,
+    "durationMs": 1563
+  },
+  {
+    "test": "modern-legacy-filter-page-1",
+    "status": 200,
+    "bytes": 6759,
+    "durationMs": 329
+  },
+  {
+    "test": "modern-legacy-filter-page-2",
+    "status": 200,
+    "bytes": 3383,
+    "durationMs": 625
+  },
+  {
+    "test": "modern-hideNA-low",
+    "status": 200,
+    "bytes": 31629,
+    "durationMs": 640
+  },
+  {
+    "test": "existing-public-id-on-empty-map",
+    "status": 200,
+    "bytes": 63,
+    "durationMs": 562
+  }
+]

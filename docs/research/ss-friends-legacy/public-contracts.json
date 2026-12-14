@@ -1,0 +1,362 @@
+{
+  "observedDate": "2026-12-15",
+  "source": "https://scoresaber.com/api/docs/",
+  "paths": {
+    "/api/v2/leaderboards/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          }
+        },
+        {
+          "name": "realmId",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Realm ID (defaults to the active realm)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Realm ID (defaults to the active realm)"
+        }
+      ],
+      "rootFields": {
+        "id": {
+          "type": "number"
+        },
+        "map": {
+          "type": "object"
+        },
+        "difficulty": {
+          "type": "object"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "totalScores": {
+          "type": "number"
+        },
+        "dailyScores": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "realm": {
+          "type": "object"
+        }
+      },
+      "scoreFields": {}
+    },
+    "/api/v2/leaderboards/{id}/scores": {
+      "parameters": [
+        {
+          "name": "id",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          }
+        },
+        {
+          "name": "page",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "default": 1,
+            "description": "Page number",
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          },
+          "description": "Page number"
+        },
+        {
+          "name": "limit",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "default": 12,
+            "description": "Items per page (max: 100)",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "description": "Items per page (max: 100)"
+        },
+        {
+          "name": "pivot",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Score pivot mode. player centers results around the authenticated viewer; friends limits to friends",
+            "type": "string",
+            "enum": [
+              "player",
+              "friends"
+            ]
+          },
+          "description": "Score pivot mode. player centers results around the authenticated viewer; friends limits to friends"
+        },
+        {
+          "name": "scope",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Score country scope. Use country for the authenticated viewer country, region for the authenticated viewer region, or comma-separated country codes such as US,CA",
+            "type": "string",
+            "maxLength": 128
+          },
+          "description": "Score country scope. Use country for the authenticated viewer country, region for the authenticated viewer region, or comma-separated country codes such as US,CA"
+        },
+        {
+          "name": "hideNA",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Exclude scores submitted with the NA modifier",
+            "type": "string"
+          },
+          "description": "Exclude scores submitted with the NA modifier"
+        },
+        {
+          "name": "search",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Search by player name (min 3 chars)",
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32
+          },
+          "description": "Search by player name (min 3 chars)"
+        },
+        {
+          "name": "sort",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "default": "score",
+            "description": "Sort field (default: score)",
+            "type": "string",
+            "enum": [
+              "score",
+              "timeSet"
+            ]
+          },
+          "description": "Sort field (default: score)"
+        },
+        {
+          "name": "sortDirection",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "default": "desc",
+            "description": "Sort direction (default: desc)",
+            "type": "string",
+            "enum": [
+              "asc",
+              "desc"
+            ]
+          },
+          "description": "Sort direction (default: desc)"
+        },
+        {
+          "name": "realmId",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Realm ID (defaults to the active realm)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Realm ID (defaults to the active realm)"
+        }
+      ],
+      "rootFields": {
+        "data": {
+          "type": "array"
+        },
+        "metadata": {
+          "type": "object"
+        }
+      },
+      "scoreFields": {
+        "rank": {
+          "type": "number"
+        },
+        "unmodifiedScore": {
+          "type": "number"
+        },
+        "modifiedScore": {
+          "type": "number"
+        },
+        "accuracy": {
+          "type": "number"
+        },
+        "mods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "nullable": true,
+          "type": "string"
+        }
+      }
+    },
+    "/api/v2/leaderboards/hash/{hash}/{mode}/{difficulty}": {
+      "parameters": [
+        {
+          "name": "hash",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        {
+          "name": "mode",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        {
+          "name": "difficulty",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          }
+        },
+        {
+          "name": "realmId",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "description": "Realm ID (defaults to the active realm)",
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Realm ID (defaults to the active realm)"
+        }
+      ],
+      "rootFields": {
+        "id": {
+          "type": "number"
+        },
+        "map": {
+          "type": "object"
+        },
+        "difficulty": {
+          "type": "object"
+        },
+        "maxScore": {
+          "type": "number"
+        },
+        "totalScores": {
+          "type": "number"
+        },
+        "dailyScores": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string"
+        },
+        "realm": {
+          "type": "object"
+        }
+      },
+      "scoreFields": {}
+    },
+    "/api/v1/leaderboard/by-id/{id}/scores": {
+      "parameters": [
+        {
+          "name": "id",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "number"
+          }
+        },
+        {
+          "name": "page",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        {
+          "name": "withMetadata",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "countries",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "friends",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "maxLength": 6000,
+            "pattern": "^$|^\\d{1,20}(,\\d{1,20})*$"
+          }
+        },
+        {
+          "name": "search",
+          "required": false,
+          "in": "query",
+          "schema": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 32
+          }
+        }
+      ],
+      "typedSuccessResponseAvailable": false
+    },
+    "/api/v1/leaderboard/by-id/{id}/info": {
+      "parameters": [
+        {
+          "name": "id",
+          "required": true,
+          "in": "path",
+          "schema": {
+            "type": "number"
+          }
+        }
+      ],
+      "typedSuccessResponseAvailable": false
+    }
+  }
+}

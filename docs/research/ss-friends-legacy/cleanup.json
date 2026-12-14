@@ -1,0 +1,27 @@
+{
+  "results": [
+    {
+      "game": "1.40.8",
+      "relativePath": "Plugins\\BoardX.FriendsResearch.dll",
+      "result": "Absent"
+    },
+    {
+      "game": "1.40.8",
+      "relativePath": "IPA\\Pending\\Plugins\\BoardX.FriendsResearch.dll",
+      "result": "Absent"
+    },
+    {
+      "game": "1.44.1",
+      "relativePath": "Plugins\\BoardX.FriendsResearch.dll",
+      "result": "Absent"
+    },
+    {
+      "game": "1.44.1",
+      "relativePath": "IPA\\Pending\\Plugins\\BoardX.FriendsResearch.dll",
+      "result": "Absent"
+    }
+  ],
+  "protectedAssembliesUnchanged": true,
+  "sourceAndEvidencePreserved": true,
+  "gamesLaunched": false
+}

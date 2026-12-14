@@ -1,0 +1,44 @@
+[
+  {
+    "repository": "ScoreSaber/website",
+    "commit": "0dbe91546f34a941077ef38ffa762612167cd07f",
+    "path": "src/shared/format/helpers.ts",
+    "url": "https://github.com/ScoreSaber/website/blob/0dbe91546f34a941077ef38ffa762612167cd07f/src/shared/format/helpers.ts"
+  },
+  {
+    "repository": "ScoreSaber/website",
+    "commit": "0dbe91546f34a941077ef38ffa762612167cd07f",
+    "path": "src/modules/scores/score-stats.tsx",
+    "url": "https://github.com/ScoreSaber/website/blob/0dbe91546f34a941077ef38ffa762612167cd07f/src/modules/scores/score-stats.tsx"
+  },
+  {
+    "repository": "ScoreSaber/website",
+    "commit": "0dbe91546f34a941077ef38ffa762612167cd07f",
+    "path": "src/modules/scores/leaderboard/leaderboard-scores-table.tsx",
+    "url": "https://github.com/ScoreSaber/website/blob/0dbe91546f34a941077ef38ffa762612167cd07f/src/modules/scores/leaderboard/leaderboard-scores-table.tsx"
+  },
+  {
+    "repository": "ScoreSaber/pc-mod",
+    "commit": "9b90ec327cb902423d180d6d9a8b6d8ba89d06b7",
+    "path": "src/Features/Leaderboards/Domain/ScoreMap.cs",
+    "url": "https://github.com/ScoreSaber/pc-mod/blob/9b90ec327cb902423d180d6d9a8b6d8ba89d06b7/src/Features/Leaderboards/Domain/ScoreMap.cs"
+  },
+  {
+    "repository": "ScoreSaber/pc-mod",
+    "commit": "9b90ec327cb902423d180d6d9a8b6d8ba89d06b7",
+    "path": "src/Core/Gameplay/ScoreSaberGameplayModifiers.cs",
+    "url": "https://github.com/ScoreSaber/pc-mod/blob/9b90ec327cb902423d180d6d9a8b6d8ba89d06b7/src/Core/Gameplay/ScoreSaberGameplayModifiers.cs"
+  },
+  {
+    "repository": "ScoreSaber/pc-mod",
+    "commit": "f985c35500f65b8c831dd1927b7ed0997b1a8f1b",
+    "path": "src/Features/Leaderboards/Domain/ScoreMap.cs",
+    "url": "https://github.com/ScoreSaber/pc-mod/blob/f985c35500f65b8c831dd1927b7ed0997b1a8f1b/src/Features/Leaderboards/Domain/ScoreMap.cs"
+  },
+  {
+    "repository": "ScoreSaber/pc-mod",
+    "commit": "f985c35500f65b8c831dd1927b7ed0997b1a8f1b",
+    "path": "src/Features/Replays/Format/ReplayScoringTypes.cs",
+    "url": "https://github.com/ScoreSaber/pc-mod/blob/f985c35500f65b8c831dd1927b7ed0997b1a8f1b/src/Features/Replays/Format/ReplayScoringTypes.cs"
+  }
+]
