@@ -43,7 +43,7 @@ public static class Decoder
                 using var paint = new SKPaint { BlendMode = SKBlendMode.Src };
                 if (stable.GetPixels() == IntPtr.Zero || (scratch != null && scratch.GetPixels() == IntPtr.Zero))
                     throw new InvalidDataException("Bitmap allocation");
-                var scale = Math.Min(1, target / (double)Math.Max(width, height));
+                var scale = target / (double)Math.Max(width, height);
                 var w = Math.Max(1, (int)Math.Round(width * scale));
                 var h = Math.Max(1, (int)Math.Round(height * scale));
                 var saved = 0;

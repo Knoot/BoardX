@@ -12,6 +12,8 @@ Score Details Analytics использует kind `scoreAnalytics` для сет
 
 ## Настройки и жизненный цикл
 
+В 0.20.1 строки Mod Settings перенесены непосредственно в `scrollable-settings-container`. IL установленных BSML 1.12.5 (Beat Saber 1.40.8) и 1.14.1 (1.44.1) показывает, что тег делегирует создание в `ScrollViewTag`, где уже есть ContentSizeFitter и доступный разметке VerticalLayoutGroup. Прежний вложенный `vertical` с `vertical-fit="Unconstrained"` повторял компоновку содержимого. Отступы и управление высотой строк задаются на штатном контейнере. Секции, значения и применение по OK → Soft Restart сохранены. Проверка прокрутки и читаемости в игре открыта.
+
 В Mod Settings → BoardX доступны Enabled (On) и Diagnostics → Shadow Mode (Off). Настройки использует существующий конфиг BSIPA. По IL установленных DLL 1.40.8 подтверждены BSML 1.12.5 `AddSettingsMenu(name, resource, host)` / `RemoveSettingsMenu(host)` и LeaderboardCore 1.7.0 `Register/Unregister(CustomLeaderboard)`. `Unregister` рассылает изменение списка, а навигация LeaderboardCore переключает активную удалённую таблицу на доступную или штатную. BoardX не меняет поля или конфигурацию LeaderboardCore.
 
 Отключение останавливает сессию и освобождает представления и временные кеши. Подписки на Unity, переходы сцен и источник игрока снимаются. Привязанный к меню read-only Affinity callback SiraUtil остаётся установленным на срок жизни контейнера и возвращается до обработки карты при Enabled Off. Персистентный кеш и настройки сохраняются. Включение заново регистрирует таблицу.

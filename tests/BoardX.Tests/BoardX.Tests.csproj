@@ -13,6 +13,7 @@
     <Compile Include="../../src/BoardX/UI/CountryFlagCatalog.cs" Link="CountryFlagCatalog.cs" />
     <EmbeddedResource Include="../../src/BoardX/UI/Icons/Flags/*.png" LogicalName="BoardX.UI.Icons.Flags.%(Filename)%(Extension)" />
     <ProjectReference Include="../../src/BoardX.Core/BoardX.Core.csproj" />
+    <ProjectReference Include="../../src/BoardX.ImageDecoder/BoardX.ImageDecoder.csproj" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="NUnit" Version="4.4.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="5.1.0" />

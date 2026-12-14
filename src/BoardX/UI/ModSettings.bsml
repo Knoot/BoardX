@@ -1,15 +1,11 @@
 <bg horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
-  <scrollable-settings-container>
-  <vertical spacing="2"
-            child-expand-width="true"
-            child-expand-height="false"
-            child-control-height="true"
-            child-align="UpperLeft"
-            horizontal-fit="Unconstrained"
-            vertical-fit="Unconstrained"
-            pad-top="3"
-            pad-left="5"
-            pad-right="5">
+  <scrollable-settings-container spacing="2"
+                                 child-expand-width="true"
+                                 child-expand-height="false"
+                                 child-control-height="true"
+                                 child-align="UpperLeft"
+                                 pad-top="3" pad-bottom="3"
+                                 pad-left="5" pad-right="5">
     <text text="General" font-size="5" />
     <toggle-setting id="enabled-toggle" text="Enabled" value="enabled" on-change="handoff-availability" apply-on-change="false" />
     <text text="Diagnostics" font-size="5" />
@@ -32,7 +28,6 @@
     <horizontal active="~image-diagnostics-enabled">
       <button text="Image Diagnostics" on-click="open-image-diagnostics" />
     </horizontal>
-  </vertical>
   </scrollable-settings-container>
   <modal id="image-diagnostics" size-delta-x="64" size-delta-y="32" click-off-closes="false">
     <horizontal child-align="LowerCenter" pad-bottom="1">
