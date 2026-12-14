@@ -174,6 +174,8 @@ internal sealed class ImageService : IDisposable
     }
 
     internal ImageOptions Options => _options;
+    internal void ObserveAvatar(string role, string outcome) =>
+        _journal.Record(_journal.Mode, "avatars", outcome, data: new { role });
     internal void FlushDiagnostics() => _journal.Flush();
 
     internal ImageService CreateValidationGeneration(ImageOptions options)
@@ -280,7 +282,7 @@ internal sealed class ImageService : IDisposable
                 _pool ??= new ImageBlockPool(_options.PoolBytes));
             job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
-            job.Request.SetRequestHeader("User-Agent", "BoardX/0.19.1");
+            job.Request.SetRequestHeader("User-Agent", "BoardX/0.20.0");
             job.Request.SendWebRequest();
             Record("http");
         }

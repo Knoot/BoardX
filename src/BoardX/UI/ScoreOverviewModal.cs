@@ -15,7 +15,7 @@ using Object = UnityEngine.Object;
 namespace BoardX.UI;
 
 internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
-    Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics) : IDisposable
+    Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics, Images.ImageService? images) : IDisposable
 {
     private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
     private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
@@ -28,6 +28,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     [UIComponent("score-details")] private ModalView _modal = null!;
     private TMP_Text _name = null!;
     private TMP_Text _avatar = null!;
+    private AvatarSlot? _avatarSlot;
     private TMP_Text _rank = null!;
     private TMP_Text _prestige = null!;
     private TMP_Text _total = null!;
@@ -60,6 +61,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+        _avatarSlot?.Set(images, AvatarSource.From(score.Profile), true);
         BindOutsideClick();
         ApplyPendingTypography();
         if (!_snapshotCaptured && debug != null && owner.isActiveAndEnabled)
@@ -100,6 +102,8 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _avatar = Label(root, "avatar placeholder", "", 4, 4, 11, 12, 5);
         _avatar.alignment = TextAlignmentOptions.Center;
         _avatar.color = BoardStyle.Accent;
+        _avatarSlot = new AvatarSlot(graphics, avatarBackground.rectTransform, "details", _avatar);
+        BoardTable.Place(_avatarSlot.Bounds, 0, .5f, 11, 11);
         _flag = graphics.Panel(root, null, Color.white, input: true);
         _flagHint = Hint(_flag.gameObject, "");
         _name = Label(root, "nickname", "", 17, 4, 39, 5, 4);
@@ -220,6 +224,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
 
     internal void Hide()
     {
+        _avatarSlot?.Clear();
         ResetAnalytics();
         if (_replayVisible) SetReplayVisible(false);
         _isCurrent = null;

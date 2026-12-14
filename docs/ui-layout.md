@@ -1,5 +1,7 @@
 # Целевая компоновка BoardX
 
+В 0.20.0 Show avatars находится в Table Settings → Player details. Геометрия и источники аватаров описаны в [Avatar System](avatar-system.md).
+
 В 0.18.0 окно Score Details 78 × 62 содержит шесть вкладок. Компоновка, аналитические показатели и приёмка описаны в [Score Details Analytics](score-analytics.md).
 
 Физические размеры информационного блока Player Profile и одного ряда карточек рейтинга карты приведены в [компоновке 0.17.0](player-profile.md#компоновка).

@@ -135,6 +135,7 @@ public sealed record ScoreProfile(string? Country, IReadOnlyList<ScoreClan> Clan
 {
     public string? Name { get; init; }
     public string? AvatarUrl { get; init; }
+    public string? AvatarRevision { get; init; }
     public int? GlobalRank { get; init; }
     public int? CountryRank { get; init; }
     public double? TotalPp { get; init; }

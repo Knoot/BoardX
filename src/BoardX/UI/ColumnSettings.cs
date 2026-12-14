@@ -63,7 +63,15 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         | (config.ShowMistakes ? ScoreDetailsColumns.Mistakes : ScoreDetailsColumns.None)
         | (config.ShowPauses ? ScoreDetailsColumns.Pauses : ScoreDetailsColumns.None)
         | (config.ShowCountry ? ScoreDetailsColumns.Country : ScoreDetailsColumns.None)
-        | (config.ShowClans ? ScoreDetailsColumns.Clans : ScoreDetailsColumns.None);
+        | (config.ShowClans ? ScoreDetailsColumns.Clans : ScoreDetailsColumns.None)
+        | (config.ShowAvatar ? ScoreDetailsColumns.Avatar : ScoreDetailsColumns.None);
+
+    [UIValue("avatars")]
+    public bool Avatars
+    {
+        get => config.ShowAvatar;
+        set { if (config.ShowAvatar != value) { config.ShowAvatar = value; detailsChanged(Details); } }
+    }
 
     [UIValue("time")]
     public bool Time

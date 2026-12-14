@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace BoardX.UI;
 
 [Flags]
-internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4, Country = 8, Clans = 16 }
+internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4, Country = 8, Clans = 16, Avatar = 32 }
 
 internal sealed partial class BoardTable
 {
@@ -153,6 +153,7 @@ internal sealed partial class BoardTable
     private sealed class PlayerDecoration
     {
         internal FlagCell? Country;
+        internal AvatarSlot? Avatar;
         internal readonly Badge?[] Badges = new Badge?[BadgeLimit];
     }
 
@@ -199,8 +200,18 @@ internal sealed partial class BoardTable
         var flag = country != null && _root.gameObject.activeInHierarchy ? (_flags ??= new CountryFlags()).Get(country) : null;
         var clans = HasDetail(ScoreDetailsColumns.Clans) ? profile?.Clans : null;
         var decoration = _decorations[row];
-        if (decoration == null && (flag != null || clans?.Count > 0))
+        var showAvatar = HasDetail(ScoreDetailsColumns.Avatar) && name.Length > 0;
+        if (decoration == null && (flag != null || clans?.Count > 0 || showAvatar))
             decoration = _decorations[row] = new PlayerDecoration();
+        if (showAvatar)
+        {
+            var avatar = decoration!.Avatar ??= new AvatarSlot(_graphics, _rowParents[row], row == BoardStyle.RowCount ? "you" : "table");
+            Place(avatar.Bounds, left, y + (height - 4) / 2, 4, 4);
+            avatar.Set(Images, AvatarSource.From(profile), _avatarsVisible);
+            left += 4 + BoardStyle.Gap;
+            width = Mathf.Max(0, width - 4 - BoardStyle.Gap);
+        }
+        else decoration?.Avatar?.Clear();
         if (decoration != null)
             LayoutFlag(_rowParents[row], decoration, flag, left, y, height);
         if (showCountry)

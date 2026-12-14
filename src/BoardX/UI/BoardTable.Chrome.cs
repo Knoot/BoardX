@@ -134,6 +134,11 @@ internal sealed partial class BoardTable
 
     internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation)
     {
+        if (_avatarPrimary != provider)
+        {
+            _avatarPrimary = provider;
+            UpdateProfileIdentity();
+        }
         _source.text = provider == RatingProvider.BeatLeader ? "BL" : "SS";
         _pageNumber.text = navigation.TotalPages == 0 ? "—" : page + (navigation.TotalPages is int total ? " / " + total : "");
         SetControl(_navigationButtons[0], navigation.First.HasValue);

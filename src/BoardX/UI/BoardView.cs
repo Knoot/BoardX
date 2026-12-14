@@ -30,6 +30,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<bool>? VisibilityChanged;
     internal Func<bool>? CanLoad;
     internal ScoreAnalyticsService? ScoreAnalytics;
+    internal Images.ImageService? Images;
     internal Action<Task>? LoadStarted;
     internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
     internal Func<bool>? CanMaskNativeHeader;
@@ -55,6 +56,7 @@ public sealed class BoardView : BSMLResourceViewController
         if (!Equals(_query, query) || _provider != provider)
         {
             _table?.CloseOverview();
+            _table?.ClearRowAvatars();
 
         }
         _query = query; _provider = provider;
@@ -114,6 +116,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table.ReplayKey = () => ResolveReplayMapKey?.Invoke();
             _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.ScoreAnalytics = ScoreAnalytics;
+            _table.Images = Images;
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
             _table.OverviewDebug = message => _logger?.Debug(message);
             _parsed = true;
@@ -303,6 +306,7 @@ public sealed class BoardView : BSMLResourceViewController
         ReleaseNativeHeaderMask();
         CloseSettings?.Invoke();
         _table?.CloseOverview();
+        _table?.SetAvatarsVisible(false);
 
         _table?.HideHint();
         if (wasVisible) VisibilityChanged?.Invoke(false);
@@ -316,6 +320,7 @@ public sealed class BoardView : BSMLResourceViewController
     }
 
     internal void CloseScoreOverview() => _table?.CloseOverview();
+    internal void ReleaseAvatarViews() => _table?.SetAvatarsVisible(false);
 
     private void StartLoad(bool refresh)
     {
@@ -328,6 +333,7 @@ public sealed class BoardView : BSMLResourceViewController
         RenderRatings();
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
         if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
+        _table?.SetAvatarsVisible(true);
         QueueRenderingSnapshot();
     }
     private async System.Threading.Tasks.Task ObserveAsync(System.Threading.Tasks.Task task)

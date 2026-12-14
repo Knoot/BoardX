@@ -4,7 +4,7 @@
 
 - [ ] IMG-QA. Проверить production Image System на обеих версиях в Unity, включая память, churn и изоляцию сетевых cookies. [Сценарии](image-system.md#приёмка-и-открытые-ограничения).
 - [ ] IMG-QA-02. Получить production ZIP 0.19.1 для обеих версий. Проверка изоляции cookies, полной матрицы измерений и готовности Avatar System остаётся открытой. [Запуск](image-validation.md).
-- [ ] Avatar System 0.20.0. Подключить изображения к таблице, You, Player Profile и Score Details. [Контракт](image-system.md#контракт-avatar-system-0200).
+- [ ] Avatar System 0.20.0. Подключение реализовано, игровая приёмка открыта. [Сценарии](avatar-system.md#приёмка).
 
 - [x] SDT-01–08. Реализовать четыре REST-вкладки аналитики Score Details, общую загрузку и дополнения Overview.
 - [ ] SDT-QA. Выполнить [игровую приёмку Analytics](score-analytics.md#приёмка) на обеих версиях.

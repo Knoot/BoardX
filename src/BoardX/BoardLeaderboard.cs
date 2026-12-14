@@ -80,7 +80,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _manager = manager; _settings = settings; _logger = logger;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
-            visible => _view?.SetScoreVisible(visible), details => _view?.SetDetailsColumns(details), SelectPrimary);
+            visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); }, SelectPrimary);
         _menu = menu;
         _soloFlow = soloFlow;
         _levels = levels;
@@ -171,6 +171,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         {
             if (_view == null) CreateViews();
             _images = new Images.ImageService(_activeSettings.Images, _journal);
+            _view!.Images = _images;
             _registered = true;
             _menuActive = SceneManager.GetActiveScene().name == "MainMenu" && _scenes?.isInTransition != true;
             _images.SetMenu(_menuActive);
@@ -182,6 +183,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 _scenes.transitionDidFinishEvent += OnTransitionFinished;
             }
             _session.Changed += OnStateChanged;
+            _session.PersonalChanged += OnAvatarPersonalChanged;
 #if !BS_1_44_1
             _localPlayer.Changed += OnLocalIdentityChanged;
 #endif
@@ -228,6 +230,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _scenes.transitionDidFinishEvent -= OnTransitionFinished;
         }
         _session.Changed -= OnStateChanged;
+        _session.PersonalChanged -= OnAvatarPersonalChanged;
 #if !BS_1_44_1
         _localPlayer.Changed -= OnLocalIdentityChanged;
 #endif
@@ -272,6 +275,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
         _images?.SetMenu(active);
+        if (!active)
+        {
+            _view?.ReleaseAvatarViews();
+            ClearShadowAvatars();
+        }
         _imageDiagnostics.RecordValidationMenu(active, _replayReturn != null);
         if (!active) _imageDiagnostics.Stop();
         _view?.UpdateNativeHeaderMask();
@@ -672,6 +680,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnStateChanged(LeaderboardState state)
     {
+        UpdateShadowAvatars();
         CheckRestoredReplayPage(state);
         RecordHandoffPrimary(state);
         UpdatePanel();

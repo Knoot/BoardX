@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0
+
+- Подключены аватары BL и SS в Table, You, Player Profile и Score Details.
+- Show avatars сразу изменяет Table и You. Player Profile выбирает Avatar, Name и Country из одного снимка по активному Primary.
+- Shadow с Context Handoff готовит изображения только для совместимой визуальной выборки, используя общий ImageService.
+
 ## 0.19.1
 
 - Отмена передачи страницы декодера сохраняет буфер до подтверждения уже начатой загрузки. Усилена изоляция поколений и проверка владения lease.

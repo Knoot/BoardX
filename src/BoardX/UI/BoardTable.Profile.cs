@@ -22,6 +22,8 @@ internal sealed partial class BoardTable
         _profileSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         var panel = _profileSurface.rectTransform;
         _profileAvatar = _graphics.Panel(panel, _rounded, BoardStyle.Alternate);
+        _localAvatar = new AvatarSlot(_graphics, _profileAvatar.rectTransform, "profile");
+        Place(_localAvatar.Bounds, 0, 0, 6.4f, 6.4f);
         _profilePrestige = _graphics.Panel(panel, _rounded, BoardStyle.Secondary);
         _profileFlag = _graphics.Panel(panel, null, Color.white);
         _profileFlag.preserveAspect = true;
@@ -75,17 +77,7 @@ internal sealed partial class BoardTable
         var row = (int)provider;
         if (Equals(_profileSnapshots[row], snapshot)) return;
         _profileSnapshots[row] = snapshot;
-        var name = _profileSnapshots[0]?.Name ?? _profileSnapshots[1]?.Name ?? "—";
-        name = SafeName(name);
-        if (_profileName.text != name)
-        {
-            _profileName.text = name;
-            FitText(_profileName, 2.8f);
-        }
-        var country = _profileSnapshots[0]?.Country ?? _profileSnapshots[1]?.Country;
-        var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
-        if (_profileFlag.sprite != flag?.Sprite) _profileFlag.sprite = flag?.Sprite;
-        _profileFlag.enabled = flag != null;
+        UpdateProfileIdentity();
         var placeholder = snapshot?.State == PlayerProfileState.Loading ? "…" : "—";
         var global = snapshot?.GlobalRank;
         var national = snapshot?.CountryRank;

@@ -252,6 +252,7 @@ internal sealed partial class BoardLeaderboard
                 return;
             }
             _shadowQuery = query;
+            UpdateShadowAvatars();
             await ObserveLoadAsync(_session.ShowAsync(query));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -281,6 +282,7 @@ internal sealed partial class BoardLeaderboard
 
     private void ResetShadowNavigation()
     {
+        ClearShadowAvatars();
         ++_shadowEpoch;
         _handoffTransition.Reset();
         _shadowCancellation?.Cancel();
@@ -383,6 +385,13 @@ internal sealed partial class BoardLeaderboard
             _shadowNavigation = null;
             _observed = null;
             _view!.SetQuery(target, target.Provider);
+            if (target.Provider == source.Provider && source.PlayerId is { } profileOwner)
+            {
+                _view.SetProfile(RatingProvider.BeatLeader, _profiles.Peek(RatingProvider.BeatLeader, profileOwner));
+                _view.SetProfile(RatingProvider.ScoreSaber, _profiles.Peek(RatingProvider.ScoreSaber, profileOwner));
+            }
+            if (_shadowAvatars.Count > 0 && compatible)
+                _journal.Record(BoardRunMode.Normal, "avatars", "handoff");
             RecordHandoffPrimary(_session.State);
             UpdatePanel();
             await _session.ShowAsync(target);

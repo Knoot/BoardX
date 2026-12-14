@@ -113,7 +113,7 @@ internal static class ScoreJson
                 (clans ??= new()).Add(new ScoreClan(id, tag, ReadString(clan["name"]), rgb));
             }
         var name = Text(player["name"]);
-        var avatar = Text(player["avatar"]);
+        var avatar = ReadString(player["avatar"]);
         var beatLeader = provider == RatingProvider.BeatLeader;
         var rank = beatLeader ? Count(player["rank"]) : null;
         var countryRank = beatLeader ? Count(player["countryRank"]) : null;
@@ -126,7 +126,9 @@ internal static class ScoreJson
             && pp == null && prestige == null && level == null && experience == null && socials == null) return null;
         return new ScoreProfile(country, clans == null ? Array.Empty<ScoreClan>() : clans.AsReadOnly())
         {
-            Name = name, AvatarUrl = avatar, GlobalRank = rank, CountryRank = countryRank, TotalPp = pp,
+            Name = name, AvatarUrl = avatar, AvatarRevision = provider == RatingProvider.ScoreSaber
+                && player["avatarVersion"] is { Type: JTokenType.Integer } version ? version.ToString(Formatting.None) : null,
+            GlobalRank = rank, CountryRank = countryRank, TotalPp = pp,
             Prestige = prestige, Level = level, Experience = experience, Socials = socials
         };
     }
