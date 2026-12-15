@@ -1,0 +1,84 @@
+# Context Handoff — 0.21.2
+
+## Ручная приёмка: действия пользователя
+
+Игра автоматически не запускается. После автоматизированных проверок и установки повторить один сеанс на **каждой** версии Steam (1.40.8, 1.44.1):
+
+1. Primary Auto, Shadow Mode On, Context Handoff On. SS Global → BoardX, SS Friends → BoardX. Выйти из выбора карты и вернуться без смены карты. Повторить SS Global, Country, Friends → BoardX. Проверять provider/scope и страницу отдельно от переиспользования данных.
+2. Проверить BL Global, Country, Friends → BoardX (Friends открывает BL Following). Для Global/Country выбрать страницу >1, если доступна. Многопагинные Friends проверять только при наличии результатов.
+3. Несколько раз: BL Friends → BoardX → SS Global → BoardX; BL Global → BoardX → SS Country → BoardX; SS Friends → BoardX → BL Global → BoardX.
+4. Проверить несовпадающий Hide NA оригинального SS и BoardX Friends, затем совпадающий. Настройки BoardX применять через OK → Soft Restart. Navigation должен сохранить SS Friends; несовместимая пагинация начинается с 1. Не нужны новые результаты или наличие NA. NF остаётся видимым.
+5. Проверить Primary BL/SS: межпровайдерные Global/Country начинаются с 1; Following/Friends не преобразуются друг в друга. Затем Handoff Off/On, gameplay и replay с возвратом, Soft Restart, завершение игры. Проверить отсутствие повторных observers и ImageService.Dispose exception.
+
+Для каждой попытки фиксировать Navigation Passed/Failed, Page Passed/Failed/Not Tested, Data reused/new load и восстановление после возврата. Normal-загрузка правильного контекста означает успешную навигацию, но не Data reuse. Ограничения Friends total>24/Hide NA проверять только при наличии соответствующего набора; отображение штатной недоступности допустимо.
+
+## Доказательства и границы вывода
+
+Анализировались установленные production DLL и существующие журналы **раздельно по game/session/utc**. UserData обеих установок является ссылкой на общий каталог: путь файла сам по себе не определяет версию игры. UTC JSONL сопоставляется с игровым логом со смещением +03:00.
+
+**1.44.1:** сессия 15.12.2026 с запуском 10:15:03, JSONL 1429 записей, 7 completed и 13 rejected/noObservedContext. Последний принятый SS Friends — 10:16:06.819, очистка block caches — 10:16:11.625. В игровом логе выход из selection в 10:16:11, повторная активация в 10:16:17, SS Loaded в 10:16:18/50/54/59. BL продолжает работать. Независимый BL Following после rejected — fallback, а не передача старого BL.
+
+Подтверждён дефект lifecycle: EndSelection обнуляет _detail, а MapSelectionObserver 0.21.1 восстанавливает его только из RefreshContent. IL StandardLevelDetailView.OnEnable в обеих играх не вызывает RefreshContent. Повторная активация неизменённого selection не восстанавливает условие CanObserve для SS; BL не требует _detail в своём входном callback. Regression с production MapSelectionObserver воспроизводит эту потерю на обработчике 0.21.1 и проходит после исправления. Это объясняет наблюдаемый отказ после возврата в 1.44.1. Старые журналы не записывали каждую ветку CanObserve; прямое значение _detail в момент каждой потерянной публикации не зафиксировано.
+
+**1.40.8:** в четырёх содержательных сессиях 0.21.1 зафиксированы 19 rejected/noObservedContext (2+6+4+7), при продолжающихся SS Loaded. Совпадающий дефект OnEnable подтверждён DLL, но точная причина каждого отказа этой версии **не доказана**: нет снимков gating state. Связь с Hide NA также не доказана для всех отказов. Отдельно подтверждён дефект кода: несовпадение Hide NA раньше удаляло всю Friends navigation, Global Hide NA тоже отклонялся. Эти ветки исправлены независимо от гипотезы о сессии.
+
+ScoreSaber SHA256:
+
+| Игра | Plugins/ScoreSaber.dll |
+| --- | --- |
+| 1.40.8 | 3992353D7A71B3A8B13BDC63F6905F3CE6337F8FFF423352657A03D19A331BC7 |
+| 1.44.1 | 05E024B7F025D813799A700BBBB8DCA305D43FC96B738BBA9FED1B82E1EF3D9B |
+
+В обеих DLL LeaderboardScreenScope содержит Global=0, AroundPlayer=1, Friends=2, Country=3. Production сопоставляет **имена**, не числа. Проверены ShowLoadedLeaderboard, DidActivate/DidDeactivate, CurrentState, _beatmapKey, _scope, _page, RealmId, настройки Hide NA, locationFilterMode и GameSession.PlayerId/LocalPlayerInfo.playerId. Region сохраняет ограничение несовместимости, owner проверяется против локального Steam пользователя. LeaderboardQueryService.GetLeaderboardQuery задаёт Limit=10. Для Country не выводится страница из глобального rank и не применяется Global comparator.
+
+Ошибка LeaderboardCore PanelView_SetIsLoaded связана с отсутствующим старым типом ScoreSaber.UI.Leaderboard.PanelView (см. environment.md). BoardX использует собственные hooks проверенных методов новых SS controller и LC navigation; первоначальные успешные SS Handoff доказывают, что эта ошибка сама по себе их не отключила. Связь с последующим отказом не установлена.
+
+## Контракт
+
+| Источник | Primary Auto | Страница при совместимой пагинации |
+| --- | --- | --- |
+| BL Global | BL Global | исходная |
+| BL Country | BL Country | исходная, после проверки owner/country |
+| BL Friends | BL Following | исходная, после проверки owner |
+| SS Global | SS Global | исходная |
+| SS Country | SS Country | исходная, после разрешения локального SS country |
+| SS Friends | SS Friends | исходная visual page, после проверки membership/Hide NA |
+
+Navigation Handoff устанавливает runtime provider/scope/page без зависимости от готовности Shadow page, comparator или TTL. Data Handoff отдельно использует существующую session и ключи совместимости, freshness и cancellation. Cache miss/expired TTL дают Normal-загрузку той же цели. Уменьшение total ограничивает страницу после ответа. Настройки PrimaryLeaderboard, SelectedScope, независимая страница и Hide NA не записываются при наследовании.
+
+При Primary BL/SS сохраняется принудительный provider. Global/Country могут перейти между провайдерами с Page 1 и разрешением целевого owner/country. Социальные Following и Friends несовместимы: independent fallback с incompatibleSocialScope. Нет автоматического преобразования социальной выборки.
+
+Hide NA Friends: Off/Off и On/On допускают совместимую пагинацию; Off/On и On/Off сохраняют SS Friends, используют настройку BoardX и Page 1. Global/Country оригинального SS с Hide NA наследуют provider/scope, но Page 1. Несовместимые original rows не используются для сравнения. Можно подготовить собственные данные целевого запроса Shadow, не меняя настройки оригинального мода. Membership change сбрасывает страницу, не provider/scope. Friends REST остаётся legacy по 12 с visual pages по 10; номер страницы оригинального v2 SS уже visual по 10 и не преобразуется в legacy page.
+
+SS Country использует существующие LocalPlayerSource, PlayerProfileService, ScopeResolver и Country provider. Country берётся только из подтверждённого профиля локального SS owner; не из строк таблицы или прошлого BL country. Compatible Shadow/Data работает через общую production session. Comparator Country намеренно пропускается: эквивалентность строк и глобальных/scoped rank этим исправлением не заявляется.
+
+Неразрешённая целевая страна/недоступные Friends показываются как недоступность цели. Independent fallback допустим при Handoff Off, неизвестной/устаревшей/чужой навигации либо несовместимой принудительной социальной выборке. Data miss/ошибка загрузки не являются основанием подменять SS на BL.
+
+## Lifecycle и диагностика
+
+OnEnable и RefreshContent восстанавливают selection; OnDisable очищает только текущую instance. SS публикация удерживается в текущем observer до событий активации selection/view/выхода из BoardX и проверяется синхронно по видимости, CurrentState, map/page, realm и фильтру. Однократного Task.Yield и произвольных задержек больше нет. Hide/EndSelection/смена original provider/Dispose удаляют pending publication. Переход к BoardX сохраняет прежнее bounded grace 1 секунда; смена original provider сразу инвалидирует предыдущую навигацию.
+
+SS, BL и LC switch observers имеют единственного активного владельца статических hooks. Замена освобождает прежнего владельца до подключения; поздний Dispose старой instance не снимает hooks новой. Отложенные BL callbacks инвалидируются поколением selection; comparator callbacks сохраняют request/map/epoch guards. Pending выход из Normal принимается событием видимости, без гонки с единственным Yield. Scene exit/Soft Restart освобождают hooks и отменяют работу.
+
+Добавлены observer/publicationSkipped с причинами selectionInactive, originalInactive, publicationSuperseded, selectionOrMapChanged, отсутствия comparator scores и ошибок reflection. Navigation inherited/partiallyInherited/independentFallback и dataHandoff reused/loaded/loadFailed позволяют различать перенос и загрузку. Не записываются имена, ID игроков, auth, friends filters или сырые строки. При новом отказе достаточно существующего JSONL и игрового лога конкретного сеанса; повторять старые переходы ради диагностики не требуется.
+
+## Image cleanup
+
+В 1.44.1 в 10:20:36 стек Behaviour.set_enabled → ImageService.SetMenu → Dispose указывает на уже уничтоженный **ImagePump**, единственный enabled setter этого метода. Он DontDestroyOnLoad, но Unity может уничтожить его раньше Zenject Dispose при выходе. Теперь проверяется Unity overloaded null перед enabled и доступом gameObject. Service снимается с живого pump, повторный Dispose остаётся безопасным. Отказ image cleanup изолирован в BoardLeaderboard: обязательная очистка observers, событий, отмены/session и остальных владельцев продолжается. Порядок и архитектура image jobs, worker drain и лимиты сохранены. Фактическое Unity destruction требует игровой проверки.
+
+## Автоматизированная проверка
+
+Production MapSelectionObserver/ScoreSaberObserver компилируются в тесты с минимальными runtime adapters. Проверяются повторный вход без RefreshContent, события активации, старое CurrentState, hide, disposed observer, чужой OnDisable и восстановление после unsupported scope/Hide NA. Тесты не запускают Harmony и не эмулируют Unity native destruction. Матрица шести scopes × трёх Primary modes проверяет выбор runtime provider/scope/page; социальное отклонение проверяет общий production CanTransferScope. Существующие тесты session проверяют in-flight/ready/TTL/cancellation, Friends — ранги, You, invalidation, membership, Hide NA/NF, страницы, лимиты запросов и приватность. Полная интеграционная игровая матрица остаётся открытой.
+
+REST endpoints, TTL и limits не изменены. Нет polling, фоновых retries или загрузки всех Friends pages; исключение — существующий полный snapshot total≤24. Новая навигация сама сетевых запросов не делает. При несовместимых данных выполняется обычная необходимая загрузка целевого контекста.
+
+Сохранено прежнее ограничение бюджета: SS Friends не запускает Shadow-загрузку при Context Handoff Off.
+
+## Результаты поставки 0.21.2
+
+- Полный офлайн-набор: **565 passed, 0 failed**. Шесть существующих explicit live API tests не запускались; игровой runtime не проверялся.
+- Regression повторного открытия selection воспроизведён на обработчике MapSelectionObserver из базового коммита 73eeb6a; после добавления OnEnable проходит. Добавлена 41 проверка observer/Navigation contracts, включая шесть scopes × три режима Primary, Hide NA, v2/legacy страницы, owner, Region, comparator miss и поздний Dispose старого меню. Устаревшая проверка полного отказа при Hide NA mismatch заменена проверками нового контракта; Handoff Off остаётся покрыт BoardRunPolicy.
+- Штатные Release-сборки и упаковка обеих целей успешны. 1.40.8: 0 ошибок/предупреждений; 1.44.1: 0 ошибок, 4 существующих obsolete API warnings (FindObjectOfType, CreateText, enableWordWrapping). Новых зависимостей нет. Сборка использовала локальный NuGet cache; онлайн NuGet audit недоступен в ограниченном окружении и отключён для этого запуска.
+- Проверены встроенный manifest, gameVersion, AssemblyVersion 0.21.2.0 обеих DLL, SHA256, состав ZIP и IL Unity null guard в production ImageService.SetMenu. Архивы: `BoardX-0.21.2-1.40.8.zip`, `BoardX-0.21.2-1.44.1.zip`. В каждом только BoardX.dll, BoardX.Core.dll, notices и две лицензии.
+- Обе цели размещены штатно в `IPA/Pending/Plugins/BoardX.dll` и `IPA/Pending/Libs/BoardX.Core.dll`; совпадение хешей с production artifacts проверено. Активные Plugins/Libs содержат 0.21.1 до следующего запуска BSIPA. Это отложенная установка, не подтверждение загрузки 0.21.2 игровым процессом. Конфликтующих assembly identities BoardX не обнаружено; оригинальные BL/SS не заменялись, исследовательские DLL не устанавливались.
+- Открыты ручная матрица выше, реальная многопагинная Friends при наличии набора, Unity native destruction, Soft Restart и повторные переходы gameplay/replay. Для 1.40.8 точная ветка исторических отказов остаётся неподтверждённой; добавлена адресная диагностика. Полный offline orchestration BoardLeaderboard и настоящий Harmony/Unity не эмулируются тестовыми adapters. Игровая проблема не объявляется закрытой до приёмки.

@@ -12,6 +12,10 @@ internal sealed class MapSelectionObserver : IAffinity
     public MapSelectionObserver(BoardLeaderboard board, IPA.Logging.Logger logger) { _board = board; _logger = logger; }
 
     [AffinityPostfix]
+    [AffinityPatch(typeof(StandardLevelDetailView), "OnEnable")]
+    private void AfterEnable(StandardLevelDetailView __instance) => AfterRefresh(__instance);
+
+    [AffinityPostfix]
     [AffinityPatch(typeof(StandardLevelDetailView), nameof(StandardLevelDetailView.RefreshContent))]
     private void AfterRefresh(StandardLevelDetailView __instance)
     {

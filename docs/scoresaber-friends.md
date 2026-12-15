@@ -1,5 +1,7 @@
 # ScoreSaber Friends в BoardX 0.21.0
 
+Актуальный контракт 0.21.2, доказательства отказа, правила Navigation/Data Handoff и ручная приёмка: [Context Handoff reliability](handoff-reliability.md). Исторические разделы ниже сохраняют результаты предыдущих версий.
+
 ## Приёмка 0.21.1
 
 1. На 1.40.8 включить Shadow и Context Handoff. Убедиться, что настройка Hide NA BoardX совпадает с исходной таблицей. Открыть SS Friends и перейти в BoardX. Сверить Primary, Friends и доступную страницу. Повторить с SS Global и с Handoff Off. При повторном отказе сохранить диагностический JSONL одной попытки.

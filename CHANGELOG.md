@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.2
+
+- Восстановление SS observer после повторного входа в selection через OnEnable; публикации повторно проверяются событиями активации. Старые observers и callbacks инвалидируются при смене владельца.
+- Разделены Navigation и Data Handoff: все шесть scopes, включая SS Country; cache miss и несовпадение Hide NA сохраняют целевой provider/scope. Несовместимая пагинация начинается с 1.
+- Unity destroyed ImagePump проверяется перед enabled/gameObject; ошибка image cleanup не прерывает освобождение BoardX.
+- Добавлены regression tests, адресная диагностика и [план игровой приёмки с ограничениями выводов](docs/handoff-reliability.md).
+
 ## 0.21.1
 
 - Friends Rank для You определяется по актуальным страницам Friends. При инвалидировании выдачи отдельная позиция сбрасывается, достоверный личный результат можно переиспользовать.

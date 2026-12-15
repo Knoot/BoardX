@@ -217,21 +217,28 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _journal.Flush();
     }
 
+    private void Cleanup(Action release)
+    {
+        try { release(); }
+        catch (Exception error) { _logger.Warn("BoardX cleanup: " + error.GetType().Name); }
+    }
+
     private void DisableBoard()
     {
         if (!_registered) return;
         _registered = false;
-        _imageDiagnostics.Stop();
-        _images?.Dispose();
+        Cleanup(_imageDiagnostics.Stop);
+        var images = _images;
         _images = null;
-        _scoreAnalytics.Clear();
-        CancelProfiles();
-        ClearProfileResearch();
-        UnwatchProfileGameplay();
-        _profiles.SetAccount(null);
+        if (images != null) Cleanup(images.Dispose);
+        Cleanup(_scoreAnalytics.Clear);
+        Cleanup(CancelProfiles);
+        Cleanup(ClearProfileResearch);
+        Cleanup(UnwatchProfileGameplay);
+        Cleanup(() => _profiles.SetAccount(null));
         _profileOwner = null;
-        RejectReplayPage("disabled");
-        UpdateShadowObserver();
+        Cleanup(() => RejectReplayPage("disabled"));
+        Cleanup(UpdateShadowObserver);
         SceneManager.activeSceneChanged -= OnSceneChanged;
         if (_scenes != null)
         {
@@ -243,12 +250,12 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 #if !BS_1_44_1
         _localPlayer.Changed -= OnLocalIdentityChanged;
 #endif
-        _localPlayer.SetActive(false);
-        StopLoading("disabled");
-        _columnSettings.Hide();
-        _view?.ReleaseNativeHeaderMask();
-        _manager.Unregister(this);
-        DestroyViews();
+        Cleanup(() => _localPlayer.SetActive(false));
+        Cleanup(() => StopLoading("disabled"));
+        Cleanup(_columnSettings.Hide);
+        Cleanup(() => _view?.ReleaseNativeHeaderMask());
+        Cleanup(() => _manager.Unregister(this));
+        Cleanup(DestroyViews);
         _detail = null;
         _map = null;
         _replayMap = null;
@@ -256,7 +263,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _runtimeScope = null;
         _runtimeProvider = null;
         _pageNumber = 1;
-        _journal.Flush();
+        Cleanup(_journal.Flush);
     }
 
     private void DestroyViews()
@@ -338,12 +345,15 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _detail = detail;
         OnLeaderboardSet(detail.beatmapKey);
         ReconcileMode();
+        _scoreSaberObserver?.SelectionActivated();
     }
 
     internal void EndSelection(StandardLevelDetailView detail)
     {
         if (_detail != detail) return;
         _detail = null;
+        _beatLeaderObserver?.EndSelection();
+        _scoreSaberObserver?.EndSelection();
         StopLoading();
     }
 
@@ -360,7 +370,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
                 if (_replayReturn != null || _restoredReplayPage?.Equals(_query) == true) ReconcileMode();
-                else if (!BeginHandoff()) RestoreIndependentContext();
+                else if (!BeginHandoff()) RestoreIndependentContext(_activeSettings.HandoffEnabled ? "navigationUnavailable" : "handoffDisabled");
                 UpdatePanel();
             }
             return;
@@ -378,6 +388,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         if (_shadowNavigation == null) _session.Hide("normalHidden");
         ReconcileMode();
+        AcceptPendingOriginal();
+        _scoreSaberObserver?.SelectionActivated();
     }
 
     private void ReconcileMode()
@@ -410,16 +422,16 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         UpdateHandoffObserver();
         if (!_registered || !_menuActive || !_activeSettings.ShadowMode)
         {
-            _beatLeaderObserver?.Dispose();
+            Cleanup(() => _beatLeaderObserver?.Dispose());
             _beatLeaderObserver = null;
+            Cleanup(() => _scoreSaberObserver?.Dispose());
+            _scoreSaberObserver = null;
+            _observerChecked = false;
             if (_shadowNavigation != null || _handoffPending)
             {
                 if (_view?.Visible == true) ResetShadowNavigation();
                 else StopShadowNavigation("observerDisabled");
             }
-            _scoreSaberObserver?.Dispose();
-            _scoreSaberObserver = null;
-            _observerChecked = false;
             _observed = null;
             return;
         }
@@ -439,7 +451,12 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             }, () =>
             {
                 OnOriginalHidden(RatingProvider.ScoreSaber);
-            }, () => CanObserve, ObserveScoreSaberFriends))
+            }, () => CanObserve, reason =>
+            {
+                _journal.Record(BoardRunMode.Shadow, "observer", "publicationSkipped", RatingProvider.ScoreSaber,
+                    data: new { reason, registered = _registered, menuActive = _menuActive,
+                        detailActive = _detail != null && _detail.isActiveAndEnabled, boardVisible = _view?.Visible == true });
+            }))
             {
                 _scoreSaberObserver = observer;
                 _logger.Debug("BoardX ScoreSaber observer: publication and hide hooks attached");
@@ -457,33 +474,28 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
     }
 
-    private void ObserveScoreSaber(BeatmapKey key, int originalPage, IReadOnlyList<SnapshotRow> rows)
+    private void ObserveScoreSaber(BeatmapKey key, int originalPage, LeaderboardScope scope, bool hideNa, string? owner,
+        IReadOnlyList<SnapshotRow>? rows)
     {
-        if (!CanObserve || ToMap(key) is not { } map || !map.Equals(_map)) return;
-        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, (rows[0].Position - 1) / 10 + 1);
-        AcceptShadowNavigation(new ShadowNavigation(query, null), false, published: true);
-        var previous = _observed;
-        var now = DateTimeOffset.UtcNow;
-        if (previous != null && previous.Query.Equals(query) && previous.Rows.SequenceEqual(rows)) return;
-        var snapshot = _observed = new ShadowSnapshot(query, rows[0].Position, rows[^1].Position, null, rows, now);
-        _journal.Mode = BoardRunMode.Shadow;
-        _ = CompareShadowAsync(snapshot);
-    }
-
-    private void ObserveScoreSaberFriends(BeatmapKey key, int page, bool hideNa)
-    {
-        if (!CanObserve) return;
-        var map = ToMap(key);
-        var rejection = ShadowNavigation.ScoreSaberFriendsRejection(_map, map, page, _activeSettings.HandoffEnabled,
-            hideNa, _friendsHideNa);
-        if (rejection != null)
+        if (!CanObserve || ToMap(key) is not { } map || !map.Equals(_map))
         {
-            StopShadowNavigation(rejection);
+            _journal.Record(BoardRunMode.Shadow, "observer", "publicationSkipped", RatingProvider.ScoreSaber,
+                data: new { reason = "selectionOrMapChanged" });
             return;
         }
-        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map!, page, LeaderboardScope.Following)
-            .WithFriends(null, hideNa);
-        AcceptShadowNavigation(new ShadowNavigation(query, null), false, published: true);
+        var navigation = ShadowNavigation.FromScoreSaber(map, scope, originalPage, hideNa, _friendsHideNa, owner);
+        if (navigation == null) { StopShadowNavigation("invalidScoreSaberContext"); return; }
+        if (rows == null)
+        {
+            AcceptShadowNavigation(navigation, false, published: true);
+            return;
+        }
+        if (!navigation.PaginationCompatible || scope != LeaderboardScope.Global || rows.Count == 0) return;
+        var query = navigation.Query;
+        var previous = _observed;
+        if (previous != null && previous.Query.Equals(query) && previous.Rows.SequenceEqual(rows)) return;
+        var snapshot = _observed = new ShadowSnapshot(query, rows[0].Position, rows[^1].Position, null, rows, DateTimeOffset.UtcNow);
+        _ = CompareShadowAsync(snapshot);
     }
     private async Task CompareShadowAsync(ShadowSnapshot snapshot)
     {
@@ -558,8 +570,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private LeaderboardScope SavedScope => Enum.TryParse<LeaderboardScope>(_settings.SelectedScope, out var scope)
         && scope is LeaderboardScope.Country or LeaderboardScope.Following ? scope : LeaderboardScope.Global;
 
-    private void RestoreIndependentContext()
+    private void RestoreIndependentContext(string reason = "independentContext")
     {
+        _journal.Record(BoardRunMode.Normal, "navigation", "independentFallback", data: new { reason });
         ResetShadowNavigation(); // The production session and its caches can still serve this request.
         _runtimeProvider = null;
         _runtimeScope = null;
@@ -750,15 +763,15 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     public void Dispose()
     {
         if (_disposed) return;
-        DisableBoard();
-        _replayTab?.Dispose();
         _disposed = true;
-        _settingsMenu?.RemoveSettingsMenu(_modSettings);
+        Cleanup(DisableBoard);
+        Cleanup(() => _replayTab?.Dispose());
+        Cleanup(() => _settingsMenu?.RemoveSettingsMenu(_modSettings));
         _settingsMenu = null;
-        _localPlayer.Dispose();
-        DestroyViews();
+        Cleanup(_localPlayer.Dispose);
+        Cleanup(DestroyViews);
         _map = null; _query = null;
-        _session.ClearCache();
+        Cleanup(_session.ClearCache);
         _ = ReleaseTransportAsync();
     }
 

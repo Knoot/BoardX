@@ -43,11 +43,12 @@ internal sealed class LeaderboardCoreSwitchObserver : IDisposable
             new[] { typeof(BeatSaberMarkupLanguage.FloatingScreen.FloatingScreen), typeof(UnityEngine.Vector3),
                 typeof(PlatformLeaderboardViewController) }, null);
         if (left == null || right == null || switchToIndex == null || show == null) return false;
+        _active?.Dispose();
+        _active = this;
         Patch(left, nameof(BeforeLeft));
         Patch(right, nameof(BeforeRight));
         Patch(switchToIndex, nameof(BeforeIndexedSwitch));
         Patch(show, nameof(BeforeShow));
-        _active = this;
         return true;
     }
 
@@ -90,8 +91,11 @@ internal sealed class LeaderboardCoreSwitchObserver : IDisposable
 
     public void Dispose()
     {
-        if (ReferenceEquals(_active, this)) _active = null;
-        foreach (var target in _targets) _harmony.Unpatch(target, HarmonyPatchType.Prefix, Owner);
+        if (ReferenceEquals(_active, this))
+        {
+            _active = null;
+            foreach (var target in _targets) _harmony.Unpatch(target, HarmonyPatchType.Prefix, Owner);
+        }
         _targets.Clear();
     }
 }

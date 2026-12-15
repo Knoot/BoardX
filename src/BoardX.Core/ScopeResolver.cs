@@ -32,12 +32,11 @@ public sealed class ScopeResolver(PlayerProfileService profiles, ILocalPlayerSou
         var revision = profiles.AccountRevision;
         var player = await local.GetAsync(token);
         token.ThrowIfCancellationRequested();
-        if (player == null || (!query.IsScoreSaberFriends || navigation.Owner != null)
+        if (player == null || (query.Provider != RatingProvider.ScoreSaber || navigation.Owner != null)
             && !StringComparer.Ordinal.Equals(player.ProfileId, navigation.Owner)
             || !profiles.TrySetAccount(player.ProfileId, revision)) return null;
         var resolved = await ResolveForPlayerAsync(query, player.ProfileId, token);
-        if (resolved.IsScoreSaberFriends && (resolved.FriendsFilter == null || resolved.HideNa != query.HideNa)) return null;
-        return resolved.Selection == LeaderboardScope.Country && resolved.Country == null ? null : resolved;
+        return resolved;
     }
 
     private async Task<LeaderboardQuery> ResolveForPlayerAsync(LeaderboardQuery query, string id, CancellationToken token)

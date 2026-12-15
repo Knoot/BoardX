@@ -237,15 +237,6 @@ public sealed class ScoreSaberFriendsTests
     private static LeaderboardQuery Query(int page, string owner = Owner) =>
         new(RatingProvider.ScoreSaber, Map, page, LeaderboardScope.Following, playerId: owner);
 
-    [TestCase(false, false, true, "handoffDisabled")]
-    [TestCase(true, true, false, "friendsHideNaMismatch")]
-    [TestCase(true, true, true, null)]
-    public void FriendsHandoffChecksActivePolicy(bool enabled, bool originalHideNa, bool configuredHideNa, string? expected)
-    {
-        Assert.That(ShadowNavigation.ScoreSaberFriendsRejection(Map, Map, 3, enabled, originalHideNa, configuredHideNa),
-            Is.EqualTo(expected));
-    }
-
     [Test]
     public async Task HideNaAcrossPageBoundaryPreservesNfAndRecalculatesRank()
     {

@@ -22,6 +22,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
     private readonly object _gate = new();
     private Action? _pending;
     private bool _queued;
+    private int _generation;
     private volatile bool _disposed;
     private FieldInfo _type = null!;
     private FieldInfo _map = null!;
@@ -62,11 +63,12 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         if (!_owner.GetParameters()[0].IsOut)
             throw BeatLeaderContract.Incompatible(player, "TryGetUserId", "out parameter");
 
+        _active?.Dispose();
+        _active = this;
         Patch(page, nameof(AfterPage));
         Patch(seek, nameof(AfterSeek));
         Patch(visibility, nameof(AfterVisibility));
         Patch(update, nameof(AfterUpdate));
-        _active = this;
     }
 
     private void Patch(MethodInfo target, string callback)
@@ -145,7 +147,8 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         lock (_gate)
         {
             if (_disposed) return;
-            _pending = action;
+            var generation = _generation;
+            _pending = () => { if (!_disposed && generation == _generation) action(); };
             if (_queued) return;
             _queued = true;
         }
@@ -163,11 +166,18 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         }, null);
     }
 
+    internal void EndSelection()
+    {
+        lock (_gate) { ++_generation; _pending = null; _requests.Clear(); _responses.Clear(); }
+    }
+
     public void Dispose()
     {
-        if (ReferenceEquals(_active, this)) _active = null;
+        var ownsHooks = ReferenceEquals(_active, this);
+        if (ownsHooks) _active = null;
         lock (_gate) { _disposed = true; _pending = null; _requests.Clear(); _responses.Clear(); }
-        foreach (var target in _targets) _harmony.Unpatch(target, HarmonyPatchType.All, Owner);
+        if (ownsHooks)
+            foreach (var target in _targets) _harmony.Unpatch(target, HarmonyPatchType.All, Owner);
         _targets.Clear();
     }
 }

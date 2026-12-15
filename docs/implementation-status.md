@@ -1,5 +1,7 @@
 # Статус реализации — 0.12.2
 
+Актуальный контракт 0.21.2, доказательства отказа, правила Navigation/Data Handoff и ручная приёмка: [Context Handoff reliability](handoff-reliability.md). Исторические разделы ниже сохраняют результаты предыдущих версий.
+
 В 0.21.1 Friends Rank личной строки привязан к кешу legacy-выборки. Добавлены диагностика отказов ScoreSaber Handoff и ограниченная отложенная проверка ранней публикации. [Проверки и ограничения](scoresaber-friends.md#приёмка-0211).
 
 В 0.21.0 добавлен ограниченный Steam ScoreSaber Friends через legacy REST, с Friends Rank, Hide NA для малых наборов и кешем страниц в RAM. [Контракт и открытая игровая приёмка](scoresaber-friends.md).

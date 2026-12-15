@@ -25,7 +25,6 @@ internal sealed partial class BoardLeaderboard
     private bool _handoffPending;
     private bool _shadowScheduled;
     private (ShadowNavigation Navigation, bool Reopened)? _normalExitNavigation;
-    private bool _normalExitScheduled;
 
     private sealed class Handoff(LeaderboardQuery source, long started, long requests)
     {
@@ -42,7 +41,7 @@ internal sealed partial class BoardLeaderboard
     {
         if (!AcceptSelection || !_activeSettings.HandoffEnabled)
         {
-            _switchObserver?.Dispose();
+            Cleanup(() => _switchObserver?.Dispose());
             _switchObserver = null;
             _switchObserverChecked = false;
             if (_handoff is { } handoff && !_activeSettings.HandoffEnabled)
@@ -86,12 +85,15 @@ internal sealed partial class BoardLeaderboard
 
     private void OnLeaderboardCoreDestination(bool boardSelected)
     {
-        if (!AcceptSelection || !_activeSettings.HandoffEnabled || _view?.Visible == true) return;
+        if (!AcceptSelection || !_activeSettings.HandoffEnabled) return;
         if (!boardSelected)
         {
-            _handoffTransition.Disarm();
+            _beatLeaderObserver?.EndSelection();
+            _scoreSaberObserver?.EndSelection();
+            ResetShadowNavigation();
             return;
         }
+        if (_view?.Visible == true) return;
         if (_shadowNavigation is not { } navigation || !navigation.Query.Map.Equals(_map) || !_handoffTransition.Arm()) return;
         _journal.Record(BoardRunMode.Shadow, "behavior", "handoffDestinationSelected", navigation.Query.Provider,
             value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope });
@@ -136,11 +138,6 @@ internal sealed partial class BoardLeaderboard
         if (_view?.Visible == true)
         {
             _normalExitNavigation = navigation == null ? null : (navigation, reopened);
-            if (!_normalExitScheduled)
-            {
-                _normalExitScheduled = true;
-                _ = AcceptAfterNormalExitAsync();
-            }
             return;
         }
         if (navigation == null)
@@ -151,10 +148,8 @@ internal sealed partial class BoardLeaderboard
         AcceptShadowNavigation(navigation, reopened);
     }
 
-    private async Task AcceptAfterNormalExitAsync()
+    private void AcceptPendingOriginal()
     {
-        await Task.Yield();
-        _normalExitScheduled = false;
         var pending = _normalExitNavigation;
         _normalExitNavigation = null;
         if (pending is { } intent && CanObserve && intent.Navigation.Query.Map.Equals(_map) && _shadowNavigation == null)
@@ -190,7 +185,8 @@ internal sealed partial class BoardLeaderboard
                 ? "originalContextChanged" : "originalPageChanged";
         _journal.Record(BoardRunMode.Shadow, "behavior", action, navigation.Query.Provider,
             value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, contextHandoff = _activeSettings.HandoffEnabled,
-                publication = published ? "published" : "requested" });
+                publication = published ? "published" : "requested", originalPage = navigation.OriginalPage ?? navigation.Query.PageNumber,
+                paginationCompatible = navigation.PaginationCompatible });
         if (previous != navigation)
         {
             ResetShadowNavigation();
@@ -225,6 +221,7 @@ internal sealed partial class BoardLeaderboard
     private void StartShadowNavigation()
     {
         if (!CanObserve || _shadowNavigation is not { } navigation || !navigation.Query.Map.Equals(_map)) return;
+        if (navigation.Query.IsScoreSaberFriends && !_activeSettings.HandoffEnabled) return;
         if (_shadowQuery != null)
         {
             _journal.Mode = BoardRunMode.Shadow;
@@ -248,7 +245,7 @@ internal sealed partial class BoardLeaderboard
                 || _handoffTransition.OriginalHidden || !navigation.Query.Map.Equals(_map)) return;
             if (query == null)
             {
-                StopShadowNavigation("selectionOwnerOrCountryUnavailable");
+                StopShadowNavigation("selectionOwnerOrCountryUnavailable", keepNavigation: true);
                 return;
             }
             _shadowQuery = query;
@@ -259,7 +256,7 @@ internal sealed partial class BoardLeaderboard
         catch (Exception error)
         {
             if (_shadowNavigation == navigation && !token.IsCancellationRequested)
-                StopShadowNavigation("shadowResolutionFailed");
+                StopShadowNavigation("shadowResolutionFailed", keepNavigation: true);
             _logger.Debug("BoardX shadow scope: " + error.GetType().Name);
         }
     }
@@ -322,6 +319,7 @@ internal sealed partial class BoardLeaderboard
         if (!_activeSettings.HandoffEnabled) return false;
         if (_shadowNavigation is not { } navigation)
         {
+            _journal.Record(BoardRunMode.Normal, "navigation", "unavailable", data: new { reason = "noObservedContext" });
             _journal.Record(BoardRunMode.Normal, "handoff", "rejected", data: new { reason = "noObservedContext" });
             return false;
         }
@@ -347,7 +345,8 @@ internal sealed partial class BoardLeaderboard
         {
             sourceProvider = navigation.Query.ProviderName, targetProvider = hint.ProviderName,
             sourceScope = navigation.Query.Scope, targetScope = hint.Scope,
-            sourcePage = navigation.Query.PageNumber, targetPage = hint.PageNumber
+            sourcePage = navigation.OriginalPage ?? navigation.Query.PageNumber, targetPage = hint.PageNumber,
+            paginationCompatible = navigation.PaginationCompatible
         });
         var owner = _shadowCancellation ??= new CancellationTokenSource();
         _shadowResolution ??= _scopeResolver.ResolveObservedAsync(navigation, owner.Token);
@@ -360,33 +359,50 @@ internal sealed partial class BoardLeaderboard
     {
         try
         {
-            var source = await resolution;
+            LeaderboardQuery? source;
+            var resolutionFailed = false;
+            try { source = await resolution; }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception) { source = null; resolutionFailed = true; }
             if (!StillHandoff(handoff, token)) return;
-            if (source == null)
-            {
-                RejectHandoff(handoff, hint.IsScoreSaberFriends ? "friendsScopeResolutionFailed" : "selectionOwnerOrCountryUnavailable");
-                return;
-            }
-            if (source.Selection == LeaderboardScope.Country && (source.PlayerId is not { } owner
-                || _profiles.GetCountry(source.Provider, owner) != source.Country))
+            if (source == null && !resolutionFailed && handoff.Source.PlayerId != null
+                && handoff.Source.Selection != LeaderboardScope.Global)
             {
                 RejectHandoff(handoff, "selectionOwnerOrCountryUnavailable");
                 return;
             }
+            source ??= handoff.Source;
             var compatible = source.Provider == hint.Provider;
-            if (!compatible && (source.IsScoreSaberFriends || hint.IsScoreSaberFriends))
+            if (!ShadowNavigation.CanTransferScope(source, hint))
             {
                 RejectHandoff(handoff, "incompatibleSocialScope");
                 return;
             }
-            var target = compatible && !source.IsScoreSaberFriends ? source
-                : await _scopeResolver.ResolveAsync(compatible ? source : hint, token);
-            if (!StillHandoff(handoff, token)) return;
-            if (source.IsScoreSaberFriends && !source.SameSelection(target))
+            LeaderboardQuery target;
+            try
             {
-                RejectHandoff(handoff, "friendsMembershipChanged");
+                target = compatible && source.Selection == LeaderboardScope.Global ? source
+                    : await _scopeResolver.ResolveAsync(compatible ? source : hint, token);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception)
+            {
+                // Keep the established destination; its provider reports the unavailable owner/country.
+                target = hint.WithPage(1);
+            }
+            if (!StillHandoff(handoff, token)) return;
+            if (compatible && handoff.Source.PlayerId is { } originalOwner && target.PlayerId is { } targetOwner
+                && originalOwner != targetOwner)
+            {
+                RejectHandoff(handoff, "selectionOwnerChanged");
                 return;
             }
+            if (source.IsScoreSaberFriends && !source.SameSelection(target))
+            {
+                target = target.WithPage(1);
+            }
+            if (source.Selection == LeaderboardScope.Country && !source.SameSelection(target)) target = target.WithPage(1);
+            if (target.Selection == LeaderboardScope.Country && target.Country == null) target = target.WithPage(1);
             handoff.Target = target;
             var ready = _session.HasFreshPage(target);
             var inFlight = _session.HasActiveLoad(target);
@@ -398,6 +414,9 @@ internal sealed partial class BoardLeaderboard
             _pageNumber = target.PageNumber;
             _query = target;
             _handoffPending = false;
+            _journal.Record(BoardRunMode.Normal, "navigation", compatible ? "inherited" : "partiallyInherited", target.Provider,
+                data: new { sourceScope = source.Scope, targetScope = target.Scope, sourcePage = source.PageNumber,
+                    targetPage = target.PageNumber, data = ready || inFlight ? "reused" : "loadRequired" });
             _shadowNavigation = null;
             _observed = null;
             _view!.SetQuery(target, target.Provider);
@@ -424,6 +443,8 @@ internal sealed partial class BoardLeaderboard
                 if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
             }
             var published = _session.State.Page?.Query.Equals(target) == true;
+            _journal.Record(BoardRunMode.Normal, "dataHandoff", !published ? "loadFailed"
+                : ready || inFlight ? "reused" : "loaded", target.Provider);
             _journal.Record(BoardRunMode.Normal, "handoff", !published ? "rejected" : compatible ? "completed" : "partiallyReused",
                 target.Provider, data: new
                 {
@@ -450,7 +471,7 @@ internal sealed partial class BoardLeaderboard
     private void RejectHandoff(Handoff handoff, string reason)
     {
         _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider, data: new { reason });
-        RestoreIndependentContext();
+        RestoreIndependentContext(reason);
     }
 
     private void RecordHandoffPrimary(LeaderboardState state)

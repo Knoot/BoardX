@@ -5,14 +5,22 @@ namespace BoardX.Core;
 // Requested navigation is independent of whether the original mod has published a response.
 public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
 {
-    internal static string? ScoreSaberFriendsRejection(MapContext? selected, MapContext? published, int page,
-        bool handoffEnabled, bool observedHideNa, bool configuredHideNa)
+    public bool PaginationCompatible { get; init; } = true;
+    public int? OriginalPage { get; init; }
+
+    public static ShadowNavigation? FromScoreSaber(MapContext map, LeaderboardScope scope, int originalPage,
+        bool observedHideNa, bool configuredHideNa, string? owner = null)
     {
-        if (!handoffEnabled) return "handoffDisabled";
-        if (observedHideNa != configuredHideNa) return "friendsHideNaMismatch";
-        if (published?.Mode != "Standard" || page < 1) return "invalidFriendsMapOrPage";
-        return published.Equals(selected) ? null : "friendsMapChanged";
+        if (originalPage < 1 || map.Mode != "Standard") return null;
+        var compatible = scope == LeaderboardScope.Following ? observedHideNa == configuredHideNa : !observedHideNa;
+        // Installed SS uses v2 Limit=10. Legacy Friends REST pages (12) stay inside its loader.
+        var page = compatible ? originalPage : 1;
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, page, scope,
+            playerId: scope == LeaderboardScope.Global ? null : owner);
+        if (scope == LeaderboardScope.Following) query = query.WithFriends(null, configuredHideNa);
+        return new ShadowNavigation(query, owner) { PaginationCompatible = compatible, OriginalPage = originalPage };
     }
+
     public static ShadowNavigation? FromBeatLeader(MapContext map, string? owner, string context, string scope, int page)
     {
         // BeatLeader 0.10.666 calls its General context "modifiers" on the wire.
@@ -38,6 +46,9 @@ public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
         catch (ArgumentException) { return null; }
     }
 
+    public static bool CanTransferScope(LeaderboardQuery source, LeaderboardQuery target) =>
+        source.Provider == target.Provider || source.Selection != LeaderboardScope.Following;
+
     public LeaderboardQuery Inherit(string configured, MapContext map)
     {
         var provider = configured switch
@@ -46,7 +57,7 @@ public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
             "SS" => RatingProvider.ScoreSaber,
             _ => Query.Provider
         };
-        var same = provider == Query.Provider && map.Equals(Query.Map);
+        var same = provider == Query.Provider && map.Equals(Query.Map) && PaginationCompatible;
         return new LeaderboardQuery(provider, map, same ? Query.PageNumber : 1, Query.Selection,
             same ? Query.Country : null, same ? Query.PlayerId : null);
     }

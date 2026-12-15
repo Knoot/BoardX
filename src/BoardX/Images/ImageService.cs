@@ -218,7 +218,7 @@ internal sealed class ImageService : IDisposable
             _menuGate?.Dispose();
             _menuGate = null;
         }
-        _pump.enabled = open;
+        if (_pump != null) _pump.enabled = open;
         _lastTick = Time.realtimeSinceStartupAsDouble;
         Record(open ? "menu" : "paused");
         if (!open)
@@ -282,7 +282,7 @@ internal sealed class ImageService : IDisposable
                 _pool ??= new ImageBlockPool(_options.PoolBytes));
             job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
-            job.Request.SetRequestHeader("User-Agent", "BoardX/0.21.1");
+            job.Request.SetRequestHeader("User-Agent", "BoardX/0.21.2");
             job.Request.SendWebRequest();
             Record("http");
         }
@@ -552,7 +552,11 @@ internal sealed class ImageService : IDisposable
         _pool = null;
         _primary = null;
         Array.Clear(_scratch, 0, _scratch.Length);
-        Object.Destroy(_pump.gameObject);
+        if (_pump != null)
+        {
+            _pump.Service = null;
+            Object.Destroy(_pump.gameObject);
+        }
     }
 
     private void VerifyOwner()
