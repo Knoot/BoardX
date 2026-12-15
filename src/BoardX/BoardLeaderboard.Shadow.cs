@@ -369,8 +369,19 @@ internal sealed partial class BoardLeaderboard
                 return;
             }
             var compatible = source.Provider == hint.Provider;
-            var target = compatible ? source : await _scopeResolver.ResolveAsync(hint, token);
+            if (!compatible && (source.IsScoreSaberFriends || hint.IsScoreSaberFriends))
+            {
+                RejectHandoff(handoff, "incompatibleSocialScope");
+                return;
+            }
+            var target = compatible && !source.IsScoreSaberFriends ? source
+                : await _scopeResolver.ResolveAsync(compatible ? source : hint, token);
             if (!StillHandoff(handoff, token)) return;
+            if (source.IsScoreSaberFriends && !source.SameSelection(target))
+            {
+                RejectHandoff(handoff, "friendsMembershipChanged");
+                return;
+            }
             handoff.Target = target;
             var ready = _session.HasFreshPage(target);
             var inFlight = _session.HasActiveLoad(target);
@@ -398,7 +409,7 @@ internal sealed partial class BoardLeaderboard
             if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
             if (_session.State.Page is { } page && target.Equals(page.Query) && Math.Max(1, page.TotalPages) < target.PageNumber)
             {
-                target = new LeaderboardQuery(target.Provider, target.Map, Math.Max(1, page.TotalPages), target.Selection, target.Country, target.PlayerId);
+                target = target.WithPage(Math.Max(1, page.TotalPages));
                 _query = handoff.Target = target;
                 _pageNumber = target.PageNumber;
                 handoff.PrimaryMs = null;

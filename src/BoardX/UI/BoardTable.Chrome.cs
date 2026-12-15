@@ -148,10 +148,12 @@ internal sealed partial class BoardTable
         for (var i = 0; i < _scopeButtons.Length; i++)
         {
             var button = _scopeButtons[i];
-            var available = i != (int)LeaderboardScope.Following || provider == RatingProvider.BeatLeader;
-            button.interactable = available;
-            button.targetGraphic.color = i == (int)scope ? BoardStyle.You : available ? BoardStyle.Surface : BoardStyle.Alternate;
-            button.transform.GetChild(0).GetComponent<TMP_Text>().color = available ? BoardStyle.Text : BoardStyle.Secondary;
+            var caption = button.transform.GetChild(0).GetComponent<TMP_Text>();
+            if (i == (int)LeaderboardScope.Following)
+                caption.text = provider == RatingProvider.BeatLeader ? "Following" : "Friends";
+            button.interactable = true;
+            button.targetGraphic.color = i == (int)scope ? BoardStyle.You : BoardStyle.Surface;
+            caption.color = BoardStyle.Text;
         }
     }
 

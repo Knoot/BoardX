@@ -50,7 +50,9 @@ public sealed class RestRatingMetadataProvider
             var metadata = ScoreSaberRankingStatus.ParseMetadata(map, scoreSaber);
             if (metadata.Ranking == RankingStatus.Unknown) return null;
             return new RatingMapMetadata(key, metadata.Ranking == RankingStatus.Ranked ? MapRanking.Ranked : MapRanking.Unranked,
-                metadata.DisplayStatus, metadata.Stars, metadata.RawStatus == "QUALIFIED", default);
+                metadata.DisplayStatus, metadata.Stars, metadata.RawStatus == "QUALIFIED", default,
+                metadata.LeaderboardId?.ToString(CultureInfo.InvariantCulture), ScoreSaberRealmId: metadata.RealmId,
+                ScoreSaberMaxScore: metadata.MaxScore);
         }
         var root = ScoreJson.Read(json);
         if (!StringComparer.OrdinalIgnoreCase.Equals(root.Value<string>("songHash"), map.Hash)) return null;

@@ -17,6 +17,7 @@ public sealed class LeaderboardSession
     private readonly DiagnosticJournal? _journal;
     private readonly LeaderboardBlockCache? _blocks;
     private readonly PersonalNotFoundCache? _missing;
+    internal ScoreSaberFriendsLoader? FriendsLoader { get; set; }
     private CancellationTokenSource? _personalCancellation;
     private Task<PersonalScoreSnapshot>? _personalLoad;
     private DiagnosticJournal.Activity? _personalActivity;
@@ -71,7 +72,7 @@ public sealed class LeaderboardSession
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
         if (_visible && Equals(_current, query) && !refresh
-            && (!_load.IsCompleted || State.Page is not { } page || _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime))
+            && (!_load.IsCompleted || State.Page is not { } page || IsFresh(page)))
             return _load;
         return StartLoad(query, refresh);
     }
@@ -83,7 +84,10 @@ public sealed class LeaderboardSession
     public bool HasActiveLoad(LeaderboardQuery query) => _visible && query.Equals(_current) && !_load.IsCompleted;
 
     public bool HasFreshPage(LeaderboardQuery query) => _visible && query.Equals(_current)
-        && State.Page is { } page && query.Equals(page.Query) && _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime;
+        && State.Page is { } page && query.Equals(page.Query) && IsFresh(page);
+
+    private bool IsFresh(LeaderboardPage page) => _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime
+        && (!page.Query.IsScoreSaberFriends || _now() - page.FriendsContextConfirmedAt < RatingMetadataPolicy.Count);
 
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
         EnrichmentSnapshot? retainedEnrichment = null, PersonalScoreSnapshot? retainedPersonal = null)
@@ -111,14 +115,14 @@ public sealed class LeaderboardSession
         _loadMode = _journal?.Mode ?? BoardRunMode.Off;
         using var activity = _journal?.EnterCycle(generation, _loadMode);
         _loadActivity = _journal?.CurrentActivity;
-        if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh);
+        if (_metadata != null && retainedPage == null) StartRatings(query.Map, refresh, query.IsScoreSaberFriends);
         _load = LoadAsync(query, generation, cts, refresh, retainedPage, retainedEnrichment, retainedPersonal, reason == "pageChanged");
         _pending.Add(_load);
         _ = ForgetAsync(_load);
         return _load;
     }
 
-    private void StartRatings(MapContext map, bool refresh)
+    private void StartRatings(MapContext map, bool refresh, bool friends = false)
     {
         if (!map.Equals(_ratingMap) || refresh)
         {
@@ -137,7 +141,7 @@ public sealed class LeaderboardSession
                 if (token.IsCancellationRequested) return;
                 _ratings[provider] = value;
                 RatingsChanged?.Invoke();
-            }, token);
+            }, token, requireRecentScoreSaberContext: friends && provider == RatingProvider.ScoreSaber);
             _ratingLoads[provider] = task;
             _pending.Add(task);
             _ = ForgetAsync(task);
@@ -178,7 +182,8 @@ public sealed class LeaderboardSession
         var mode = _loadMode;
         _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation,
             data: new { scope = query.Scope, columns = (int)_pointsColumns, visualPage = query.PageNumber,
-                visualSize = query.PageSize, primaryNetworkSize = _blocks == null ? query.PageSize : LeaderboardBlockCache.BlockSize,
+                visualSize = query.PageSize, primaryNetworkSize = query.IsScoreSaberFriends ? ScoreSaberFriends.LegacyPageSize
+                    : _blocks == null ? query.PageSize : LeaderboardBlockCache.BlockSize,
                 enrichmentNetworkSize = 100,
                 strategy = query.Selection != LeaderboardScope.Global ? "cache-personal"
                     : _blocks != null && query.PageNumber > 10 ? "cache-percentile-relative100-personal" : "cache-top100-personal" });
@@ -187,6 +192,7 @@ public sealed class LeaderboardSession
         {
             if (refresh)
             {
+                if (query.IsScoreSaberFriends) FriendsLoader?.Clear();
                 _missing?.Refresh(query.Map);
                 if (_cache.Remove(query))
                     _journal?.Record(mode, "cacheEvict", "primary:refresh", query.Provider);
@@ -216,7 +222,7 @@ public sealed class LeaderboardSession
             _journal?.Record(mode, "cache", retainedPage != null || fromCache ? "primary:hit" : "primary:miss", query.Provider,
                 value: _cache.Count, cycle: generation);
             if (retainedPage != null) page = retainedPage;
-            else if (!fromCache && _blocks?.TryLoadVisual(query) is { } blockPage)
+            else if (!fromCache && !query.IsScoreSaberFriends && _blocks?.TryLoadVisual(query) is { } blockPage)
             {
                 page = blockPage;
                 fromCache = true;
@@ -225,7 +231,8 @@ public sealed class LeaderboardSession
             {
                 Publish(new LeaderboardState(LoadStatus.Loading, "Loading " + query.ProviderName + "…"));
                 await Task.Delay(150, cts.Token);
-                if (_blocks != null) page = await _blocks.LoadVisualAsync(query, _provider, cts.Token);
+                if (query.IsScoreSaberFriends) (page, fromCache) = await LoadFriendsAsync(query, cts.Token);
+                else if (_blocks != null) page = await _blocks.LoadVisualAsync(query, _provider, cts.Token);
                 else if (query.Provider == RatingProvider.BeatLeader && _provider is PrimaryLeaderboardProvider router)
                 {
                     var progress = new Progress<LeaderboardPage>(scores =>
@@ -250,7 +257,7 @@ public sealed class LeaderboardSession
                     _journal?.Record(mode, "cacheEvict", "primary:capacity", oldest.Provider);
                 }
             }
-            _cache[query] = page;
+            if (!query.IsScoreSaberFriends) _cache[query] = page;
             if (!fromCache && retainedPage == null && page.Scope == "global")
                 _metadata?.RecordGlobalTotal(RatingMapKey.For(query.Provider, page.Map), page.Total);
             primaryPublished = true;
@@ -299,6 +306,31 @@ public sealed class LeaderboardSession
         }
     }
 
+    private async Task<(LeaderboardPage, bool)> LoadFriendsAsync(LeaderboardQuery query, CancellationToken token)
+    {
+        if (FriendsLoader == null || query.FriendsFilter == null || query.Map.Mode != "Standard")
+        {
+            FriendsLoader?.Clear();
+            _personal?.ClearFriendsRanks(query);
+            throw new ProviderException("ScoreSaber Friends: Steam membership or map context unavailable.", unsupported: true);
+        }
+        if (!_ratingLoads.TryGetValue(RatingProvider.ScoreSaber, out var load)
+            || await load is not { ScoreSaberRealmId: 1, ScoreSaberMaxScore: > 0 } metadata
+            || !long.TryParse(metadata.LeaderboardId, out var leaderboardId))
+        {
+            FriendsLoader.Clear();
+            _personal?.ClearFriendsRanks(query);
+            throw new ProviderException("ScoreSaber Friends: compatible default realm or MaxScore unavailable.", unsupported: true);
+        }
+        token.ThrowIfCancellationRequested();
+        _personal?.ClearFriendsRanks(query, keepCompatible: true);
+        var map = new ScoreSaberMapMetadata(query.Map, metadata.Status.ToUpperInvariant(), metadata.Difficulty,
+            metadata.ScoreSaberRealmId, metadata.ScoreSaberMaxScore, leaderboardId);
+        var (selection, retrievedAt, cached) = await FriendsLoader.LoadAsync(query, map, query.FriendsFilter, query.HideNa, token);
+        return (new LeaderboardPage(query, new List<ScoreRow>(selection.Rows), selection.Total, retrievedAt, metadata: map)
+            { Friends = selection, FriendsContextConfirmedAt = metadata.ConfirmedAt }, cached);
+    }
+
     private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationTokenSource cts,
         PersonalScoreSnapshot? retained)
     {
@@ -309,6 +341,10 @@ public sealed class LeaderboardSession
             Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
             PersonalChanged?.Invoke(Personal);
             var reuse = _personalLoad != null && (!_personalLoad.IsCompleted || _now() - _personalStarted < TimeSpan.FromMinutes(2));
+            if (reuse && page.Friends is { } friends)
+                reuse = !friends.Complete && _personalLoad!.IsCompletedSuccessfully
+                    && _personalLoad.Result.Page.Metadata?.MaxScore == page.Metadata?.MaxScore
+                    && _personalLoad.Result.Page.Metadata?.LeaderboardId == page.Metadata?.LeaderboardId;
             if (!reuse)
             {
                 CancelPersonal("ttl");
@@ -404,6 +440,7 @@ public sealed class LeaderboardSession
         _missing?.Refresh(map);
         _personal?.ClearCache();
         _blocks?.Clear(map);
+        FriendsLoader?.Clear();
     }
 
     private void CancelLoad(string reason)
@@ -426,7 +463,7 @@ public sealed class LeaderboardSession
         catch (OperationCanceledException) { }
         finally { if (_metadata != null) await _metadata.FlushAsync(); }
     }
-    public void ClearCache() { _cache.Clear(); _blocks?.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); }
+    public void ClearCache() { _cache.Clear(); _blocks?.Clear(); _enricher?.ClearCache(); _personal?.ClearCache(); FriendsLoader?.Clear(); }
 
     public void InvalidateCountry(LeaderboardQuery selection)
     {
@@ -441,6 +478,7 @@ public sealed class LeaderboardSession
     }
     public void NotifyIdentityChanged()
     {
+        FriendsLoader?.Clear();
         CancelPersonal("identityChanged");
         _personal?.ClearCache();
         Personal = null;

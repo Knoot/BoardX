@@ -10,6 +10,9 @@ public sealed class ScoreSaberMapMetadata
     public MapContext Map { get; }
     public string RawStatus { get; }
     public double? ReportedStars { get; }
+    public int? RealmId { get; }
+    public long? MaxScore { get; }
+    public long? LeaderboardId { get; }
     public DateTimeOffset RetrievedAt { get; }
     public RankingStatus Ranking => RawStatus == "RANKED" ? RankingStatus.Ranked
         : RawStatus == "UNRANKED" || RawStatus == "QUALIFIED" || RawStatus == "LOVED" ? RankingStatus.Unranked : RankingStatus.Unknown;
@@ -18,6 +21,10 @@ public sealed class ScoreSaberMapMetadata
         "RANKED" => "ranked", "UNRANKED" => "unranked", "QUALIFIED" => "qualified", "LOVED" => "loved", _ => "status unknown"
     };
     public double? Stars => Ranking == RankingStatus.Ranked && ReportedStars > 0 ? ReportedStars : null;
-    internal ScoreSaberMapMetadata(MapContext map, string rawStatus, double? stars)
-    { Map = map; RawStatus = rawStatus; ReportedStars = stars; RetrievedAt = DateTimeOffset.UtcNow; }
+    internal ScoreSaberMapMetadata(MapContext map, string rawStatus, double? stars,
+        int? realmId = null, long? maxScore = null, long? leaderboardId = null)
+    {
+        Map = map; RawStatus = rawStatus; ReportedStars = stars; RetrievedAt = DateTimeOffset.UtcNow;
+        RealmId = realmId; MaxScore = maxScore; LeaderboardId = leaderboardId;
+    }
 }

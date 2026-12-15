@@ -46,9 +46,11 @@
   </Target>
   <ItemGroup Condition="'$(GameVersion)' == '1.40.8'">
     <Reference Include="$(Managed)/PlatformUserModel.dll" Private="false" ExternallyResolved="true" />
+    <Reference Include="$(Managed)/Steamworks.NET.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
   <ItemGroup Condition="'$(GameVersion)' == '1.44.1'">
     <Reference Include="$(Managed)/OculusStudios.Platform.Core.dll" Private="false" ExternallyResolved="true" />
+    <Reference Include="$(Managed)/com.rlabrecque.steamworks.net.dll" Private="false" ExternallyResolved="true" />
   </ItemGroup>
   <Target Name="CheckGameVersion">
     <Error Condition="'$(GameVersion)' == ''"

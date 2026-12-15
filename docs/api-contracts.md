@@ -6,6 +6,10 @@
 
 Дата: **2026-12-04**. Здесь разделены реально полученный ответ, статическое чтение текущих контрактов и непроверенные возможности. Серверные API меняются независимо от Beat Saber 1.40.8. Версия PC-клиента/main не считается версией игрового API. Массовые запросы и нагрузочные тесты против сервисов не проводились.
 
+## ScoreSaber Friends
+
+Публичные endpoint, правила формирования запроса и mapping legacy описаны в [контракте Friends](scoresaber-friends.md#контракты-и-кеш). Адаптер читает `scores/metadata.total` отдельно от v2 `data/metadata.totalItems`. Подтверждение отдельных полей и их ограничения сохранены в [исследовании legacy](research/ss-friends-legacy-compatibility.md#9-итоговый-mapping-legacy--boardx).
+
 ## BeatLeader — реализованный provider (0.2.0)
 
 Источники: [Swagger UI](https://api.beatleader.com/swagger/index.html), [полная OpenAPI-схема](https://api.beatleader.com/swagger/blapifull/swagger.json), [ScoreController commit 1474312](https://github.com/BeatLeader/beatleader-server/blob/1474312940511b2810f403649cae80a15684baac/Controllers/ScoreController.cs). Адрес `/swagger/v1/swagger.json` вернул 404; действующий адрес найден в официальном `swagger/index.js`, не угадан.

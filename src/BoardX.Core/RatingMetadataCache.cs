@@ -19,7 +19,8 @@ public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, strin
 
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
     bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
-    [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null);
+    [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null,
+    int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null);
 
 internal static class RatingMetadataPolicy
 {
@@ -55,7 +56,7 @@ public sealed class RatingMetadataCache
     }
 
     public async Task<RatingMapMetadata?> ResolveAsync(RatingMapKey key, bool refresh,
-        Action<RatingMapMetadata> display, CancellationToken token)
+        Action<RatingMapMetadata> display, CancellationToken token, bool requireRecentScoreSaberContext = false)
     {
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
         var saved = await (_disk ??= _path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(_path)));
@@ -72,7 +73,8 @@ public sealed class RatingMetadataCache
         if (_entries.TryGetValue(key, out var cached))
         {
             display(cached);
-            if (!refresh && IsFresh(cached))
+            if (!refresh && IsFresh(cached) && (!requireRecentScoreSaberContext
+                || cached.ScoreSaberRealmId.HasValue && _now() - cached.ConfirmedAt < RatingMetadataPolicy.Count))
             {
                 _journal?.Record(mode, "cache", _restoredKeys.Contains(key) ? "metadata:persistentHit" : "metadata:hit",
                     key.Provider, value: _entries.Count);

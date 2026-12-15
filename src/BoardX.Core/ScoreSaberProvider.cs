@@ -23,7 +23,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     {
         if (query.Provider != RatingProvider.ScoreSaber) throw new ArgumentException("Expected a ScoreSaber query.", nameof(query));
         if (query.Selection == LeaderboardScope.Following)
-            throw new ProviderException("ScoreSaber Friends requires authorization.", unsupported: true);
+            throw new ProviderException("ScoreSaber Friends requires a resolved Steam selection.", unsupported: true);
         if (query.Selection == LeaderboardScope.Country && query.Country == null)
             throw new ProviderException("ScoreSaber: local profile country unavailable.", unsupported: true);
         var difficulty = DifficultyValue(query.Map);

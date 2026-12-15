@@ -66,7 +66,7 @@ public sealed class PersonalScoreLoader
     private readonly IPersonalScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, SecondaryScore> _cache = new Dictionary<SecondaryQuery, SecondaryScore>();
-    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform), ScopeRank> _ranks = new();
+    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform, long? MaxScore, long? Leaderboard), ScopeRank> _ranks = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
     private readonly LeaderboardBlockCache? _blocks;
@@ -79,6 +79,12 @@ public sealed class PersonalScoreLoader
     internal void ClearRanks(MapContext map)
     {
         foreach (var key in _ranks.Keys.Where(key => key.Selection.Map.Equals(map)).ToArray()) _ranks.Remove(key);
+    }
+    internal void ClearFriendsRanks(LeaderboardQuery query, bool keepCompatible = false)
+    {
+        foreach (var key in _ranks.Keys.Where(key => key.Selection.IsScoreSaberFriends &&
+            (!keepCompatible || key.Selection.PlayerId != query.PlayerId || key.Selection.FriendsFilter != query.FriendsFilter)).ToArray())
+            _ranks.Remove(key);
     }
     internal void ClearScoreSaberCache(MapContext map)
     {
@@ -147,6 +153,29 @@ public sealed class PersonalScoreLoader
 
     private PersonalScoreSnapshot? FindScore(LeaderboardPage page, PlayerIdentity local)
     {
+        if (page.Friends is { } friends)
+        {
+            if (page.Query.PlayerId != local.ProfileId)
+                return new PersonalScoreSnapshot(page, PersonalStatus.IdentityMismatch, "ScoreSaber Friends owner changed.", local);
+            for (var index = 0; index < friends.KnownRows.Count; index++)
+            {
+                var row = friends.KnownRows[index];
+                if (_identity.Match(local, row.Player).Status != IdentityMatch.ExactMatch) continue;
+                var position = friends.KnownOffset + index + 1;
+                var visible = position > friends.Offset && position <= friends.Offset + page.Rows.Count;
+                var rank = new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock,
+                    page.RetrievedAt);
+                return CreateFromRow(page, local, row, visible, page.RetrievedAt,
+                    friends.Complete ? rank : RememberRank(page, local, rank, null));
+            }
+            if (friends.Complete)
+            {
+                var excluded = friends.UnfilteredRows?.FirstOrDefault(row => row.Player.ProfileId == local.ProfileId);
+                return excluded == null
+                    ? new PersonalScoreSnapshot(page, PersonalStatus.NotFound, "No result in the complete Friends selection.", local)
+                    : CreateFromRow(page, local, excluded, false, page.RetrievedAt, null);
+            }
+        }
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
         foreach (var row in page.Rows)
             if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
@@ -181,8 +210,9 @@ public sealed class PersonalScoreLoader
     private ScopeRank? RememberRank(LeaderboardPage page, PlayerIdentity local, ScopeRank? rowRank, ScopeRank? apiRank)
     {
         var selection = page.Query;
-        var key = (new LeaderboardQuery(selection.Provider, selection.Map, 1, selection.Selection, selection.Country, selection.PlayerId),
-            local.ProfileId, local.Platform);
+        var key = (selection.WithPage(1), local.ProfileId, local.Platform,
+            selection.IsScoreSaberFriends ? page.Metadata?.MaxScore : null,
+            selection.IsScoreSaberFriends ? page.Metadata?.LeaderboardId : null);
         _ranks.TryGetValue(key, out var saved);
         if (saved != null && !IsFresh(saved)) { _ranks.Remove(key); saved = null; }
         if (rowRank != null && !IsFresh(rowRank)) rowRank = null;

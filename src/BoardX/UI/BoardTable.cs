@@ -288,7 +288,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         {
             var row = _page != null && i < _page.Rows.Count ? _page.Rows[i] : null;
             _rowSurfaces[i].raycastTarget = row != null;
-            var values = row == null ? default : new RowData(row.Rank, SafeName(row.Name), row.ModifiedScore,
+            var values = row == null ? default : new RowData(_page!.DisplayRank(i), SafeName(row.Name), row.ModifiedScore,
                 row.Accuracy, row.Timeset, row.PlayDetails, _provider, now);
             for (var column = 0; column < Columns.Length; ++column)
             {

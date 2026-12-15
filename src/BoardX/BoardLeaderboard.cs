@@ -65,6 +65,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private LeaderboardQuery? _independentPage;
     private bool _restoreIndependentPage;
     private readonly ActiveModSettings _activeSettings;
+    private readonly bool _friendsHideNa;
     private Images.ImageService? _images;
     private readonly ImageDiagnostics _imageDiagnostics;
     private (bool Enabled, bool Shadow, bool Handoff)? _appliedSettings;
@@ -79,6 +80,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         _manager = manager; _settings = settings; _logger = logger;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
+        _friendsHideNa = settings.ScoreSaberFriendsHideNa;
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
             visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); }, SelectPrimary);
         _menu = menu;
@@ -96,7 +98,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer = new LocalPlayerSource(platformUser);
         _profiles = new PlayerProfileService(_transport, _journal);
         _scoreAnalytics = new ScoreAnalyticsService(_transport, _journal);
-        _scopeResolver = new ScopeResolver(_profiles, _localPlayer);
+        var steamFriends = new SteamFriendsSource(reason =>
+            _journal.Record(_journal.OperationMode, "scopeUnavailable", reason, RatingProvider.ScoreSaber));
+        _scopeResolver = new ScopeResolver(_profiles, _localPlayer)
+        {
+            FriendsFilter = steamFriends.ReadFilter,
+            HideNa = () => _friendsHideNa
+        };
         var blocks = new LeaderboardBlockCache(_journal);
         var missing = new PersonalNotFoundCache(_journal);
         var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
@@ -104,7 +112,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, loadMetadata: false),
             enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal, getTotal: cache.GetGlobalTotal),
             personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks), pointsColumns: _columnSettings.Selection, metadata: cache,
-            journal: _journal, blocks: blocks, missing: missing);
+            journal: _journal, blocks: blocks, missing: missing)
+        { FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal) };
     }
 
     public void Initialize()
@@ -429,7 +438,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             }, () =>
             {
                 OnOriginalHidden(RatingProvider.ScoreSaber);
-            }, () => CanObserve))
+            }, () => CanObserve, ObserveScoreSaberFriends))
                 _scoreSaberObserver = observer;
             else observer.Dispose();
         }
@@ -453,6 +462,18 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _ = CompareShadowAsync(snapshot);
     }
 
+    private void ObserveScoreSaberFriends(BeatmapKey key, int page, bool hideNa)
+    {
+        if (!CanObserve || !_activeSettings.HandoffEnabled || hideNa != _friendsHideNa
+            || ToMap(key) is not { Mode: "Standard" } map || !map.Equals(_map))
+        {
+            StopShadowNavigation("unsupportedFriendsContext");
+            return;
+        }
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, page, LeaderboardScope.Following)
+            .WithFriends(null, hideNa);
+        AcceptShadowNavigation(new ShadowNavigation(query, null), false, published: true);
+    }
     private async Task CompareShadowAsync(ShadowSnapshot snapshot)
     {
         await Task.Yield();
@@ -591,7 +612,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         }
         if (refresh || !Equals(query, _session.State.Page?.Query)) _view.CloseScoreOverview();
         if (query == null || query.Selection == LeaderboardScope.Global
-            || !refresh && query.PlayerId != null && (query.Selection == LeaderboardScope.Following || query.Country != null))
+            || !refresh && !query.IsScoreSaberFriends && query.PlayerId != null
+                && (query.Selection == LeaderboardScope.Following || query.Country != null))
         {
             query = replay != null && query != null ? ApplyReplayPage(query) : ApplyIndependentPage(query);
             _view.SetQuery(query, CurrentProvider, load: !refresh);
@@ -651,8 +673,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _restoreIndependentPage = false;
         _pageNumber = target.Value;
         if (_query is { } selection)
-            _independentPage = new LeaderboardQuery(selection.Provider, selection.Map, _pageNumber,
-                selection.Selection, selection.Country, selection.PlayerId);
+            _independentPage = selection.WithPage(_pageNumber);
         UpdateContext();
     }
 
@@ -683,6 +704,19 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         UpdateShadowAvatars();
         CheckRestoredReplayPage(state);
         RecordHandoffPrimary(state);
+        if (_handoff == null && _view?.Visible == true && state.Page is { Friends: { } friends } page
+            && page.Query.Equals(_query) && friends.PageNumber != page.Query.PageNumber)
+            _ = ClampFriendsPageAsync(page.Query, friends.PageNumber);
+        UpdatePanel();
+    }
+
+    private async Task ClampFriendsPageAsync(LeaderboardQuery previous, int page)
+    {
+        await Task.Yield();
+        if (!AcceptSelection || _view?.Visible != true || !previous.Equals(_query)) return;
+        _pageNumber = page;
+        _query = _independentPage = previous.WithPage(page);
+        _view.SetQuery(_query, previous.Provider);
         UpdatePanel();
     }
 

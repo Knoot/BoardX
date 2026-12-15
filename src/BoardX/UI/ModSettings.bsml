@@ -8,6 +8,7 @@
                                  pad-left="5" pad-right="5">
     <text text="General" font-size="5" />
     <toggle-setting id="enabled-toggle" text="Enabled" value="enabled" on-change="handoff-availability" apply-on-change="false" />
+    <toggle-setting text="ScoreSaber Friends: Hide NA" value="ss-friends-hide-na" apply-on-change="false" />
     <text text="Diagnostics" font-size="5" />
     <toggle-setting id="shadow-toggle" text="Shadow Mode" value="shadow" on-change="handoff-availability" apply-on-change="false" />
     <toggle-setting text="Profile latency research" value="profile-latency-research" apply-on-change="false" />

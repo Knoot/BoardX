@@ -42,11 +42,20 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     public int PageSize { get; }
     public string Context => Provider == RatingProvider.BeatLeader ? "general" : "active-realm";
     public LeaderboardScope Selection { get; }
-    public string Scope => Selection.ToString().ToLowerInvariant();
+    public string Scope => IsScoreSaberFriends ? "friends" : Selection.ToString().ToLowerInvariant();
     public string? Country { get; }
     public string? PlayerId { get; }
     public string Sort => "score-desc";
     public string ProviderName => Provider.ToString();
+    internal bool IsScoreSaberFriends => Provider == RatingProvider.ScoreSaber && Selection == LeaderboardScope.Following;
+    internal string? FriendsFilter { get; private set; }
+    internal bool HideNa { get; private set; }
+    internal LeaderboardQuery WithFriends(string? filter, bool hideNa) =>
+        new LeaderboardQuery(Provider, Map, PageNumber, Selection, Country, PlayerId, PageSize)
+        { FriendsFilter = filter, HideNa = hideNa };
+    internal LeaderboardQuery WithPage(int page) =>
+        new LeaderboardQuery(Provider, Map, page, Selection, Country, PlayerId, PageSize)
+        { FriendsFilter = FriendsFilter, HideNa = HideNa };
     public LeaderboardQuery(RatingProvider provider, MapContext map, int pageNumber = 1)
         : this(provider, map, pageNumber, 10) { }
 
@@ -66,11 +75,13 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     }
     public bool Equals(LeaderboardQuery? other) => other != null && Provider == other.Provider && Map.Equals(other.Map)
         && PageNumber == other.PageNumber && PageSize == other.PageSize && Context == other.Context
-        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Sort == other.Sort;
+        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Sort == other.Sort
+        && FriendsFilter == other.FriendsFilter && HideNa == other.HideNa;
     public override bool Equals(object? obj) => Equals(obj as LeaderboardQuery);
-    public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Selection, Country, PlayerId).GetHashCode();
+    public override int GetHashCode() => (Provider, Map, PageNumber, PageSize, Context, Selection, Country, PlayerId, FriendsFilter, HideNa).GetHashCode();
     public bool SameSelection(LeaderboardQuery other) => Provider == other.Provider && Map.Equals(other.Map)
-        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Context == other.Context && Sort == other.Sort;
+        && Selection == other.Selection && Country == other.Country && PlayerId == other.PlayerId && Context == other.Context && Sort == other.Sort
+        && FriendsFilter == other.FriendsFilter && HideNa == other.HideNa;
 }
 
 public sealed class PlayerIdentity
@@ -181,6 +192,9 @@ public sealed class ScoreRow
 
 public sealed class LeaderboardPage
 {
+    internal ScoreSaberFriends.Selection? Friends { get; set; }
+    internal DateTimeOffset? FriendsContextConfirmedAt { get; set; }
+    public int DisplayRank(int index) => Friends is { } friends ? friends.Offset + index + 1 : Rows[index].Rank;
     public LeaderboardQuery Query { get; }
     public MapContext Map => Query.Map;
     public IReadOnlyList<ScoreRow> Rows { get; }

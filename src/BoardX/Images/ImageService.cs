@@ -282,7 +282,7 @@ internal sealed class ImageService : IDisposable
                 _pool ??= new ImageBlockPool(_options.PoolBytes));
             job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
-            job.Request.SetRequestHeader("User-Agent", "BoardX/0.20.1");
+            job.Request.SetRequestHeader("User-Agent", "BoardX/0.21.0");
             job.Request.SendWebRequest();
             Record("http");
         }

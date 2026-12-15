@@ -84,6 +84,8 @@ internal sealed class ModSettings(BoardConfig config, Func<Task> openFolder, Fun
     }
 
     [UIValue("animated")] public bool Animated { get => config.AnimatedAvatars; set => config.AnimatedAvatars = value; }
+    [UIValue("ss-friends-hide-na")]
+    public bool ScoreSaberFriendsHideNa { get => config.ScoreSaberFriendsHideNa; set => config.ScoreSaberFriendsHideNa = value; }
     [UIValue("resolutions")] public List<object> Resolutions { get; } = new() { 64, 96, 128 };
     [UIValue("frame-rates")] public List<object> FrameRates { get; } = new() { 10, 15, 20, 30 };
     [UIValue("animation-sizes")] public List<object> AnimationSizes { get; } = new() { 2, 4, 8, 16, 32 };

@@ -71,8 +71,7 @@ internal sealed partial class BoardLeaderboard
         if (!AcceptSelection || _view?.Visible != true || !restored.Equals(_query)) return;
         _logger.Debug($"Replay page clamped: {restored.PageNumber} -> {target}");
         _pageNumber = target;
-        _query = _independentPage = new LeaderboardQuery(restored.Provider, restored.Map, target, restored.Selection,
-            restored.Country, restored.PlayerId);
+        _query = _independentPage = restored.WithPage(target);
         _view.SetQuery(_query, restored.Provider);
         UpdatePanel();
     }

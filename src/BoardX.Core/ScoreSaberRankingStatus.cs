@@ -77,8 +77,17 @@ public sealed class ScoreSaberRankingStatus
         if (starsToken != null && (starsToken.Type == JTokenType.Integer || starsToken.Type == JTokenType.Float)
             && double.TryParse(starsToken.ToString(Formatting.None), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
             && !double.IsNaN(value) && !double.IsInfinity(value) && value >= 0) stars = value;
-        return new ScoreSaberMapMetadata(map, root["realm"]?.Value<string>("leaderboardStatus") ?? "", stars);
+        var realm = root["realm"] as JObject;
+        var realmNumber = ReadInteger(realm?["realmId"], 0);
+        return new ScoreSaberMapMetadata(map, realm?.Value<string>("leaderboardStatus") ?? "", stars,
+            realmNumber is <= int.MaxValue ? (int?)realmNumber : null,
+            ReadInteger(root["maxScore"], 1), ReadInteger(root["id"], 1));
     }
+
+    private static long? ReadInteger(JToken? token, long minimum) =>
+        token?.Type == JTokenType.Integer &&
+        long.TryParse(token.ToString(Formatting.None), NumberStyles.None, CultureInfo.InvariantCulture, out var value)
+        && value >= minimum ? value : null;
 
     private sealed class Entry
     {
