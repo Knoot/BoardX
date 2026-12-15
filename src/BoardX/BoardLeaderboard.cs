@@ -429,18 +429,26 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         var observer = new ScoreSaberObserver();
         try
         {
-            if (observer.Attach(ObserveScoreSaber, () =>
+            if (observer.Attach(ObserveScoreSaber, reason =>
             {
                 if (!CanObserve) return;
                 StopShadowNavigation("unsupportedShadowContext");
-                _journal.Record(BoardRunMode.Shadow, "behavior", "unsupportedOriginalContext", RatingProvider.ScoreSaber);
+                _journal.Record(BoardRunMode.Shadow, "behavior", "unsupportedOriginalContext", RatingProvider.ScoreSaber,
+                    data: new { reason });
                 _journal.Flush();
             }, () =>
             {
                 OnOriginalHidden(RatingProvider.ScoreSaber);
             }, () => CanObserve, ObserveScoreSaberFriends))
+            {
                 _scoreSaberObserver = observer;
-            else observer.Dispose();
+                _logger.Debug("BoardX ScoreSaber observer: publication and hide hooks attached");
+            }
+            else
+            {
+                observer.Dispose();
+                _logger.Warn("BoardX ScoreSaber observer: publication or hide contract unavailable");
+            }
         }
         catch (Exception error)
         {
@@ -464,13 +472,16 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void ObserveScoreSaberFriends(BeatmapKey key, int page, bool hideNa)
     {
-        if (!CanObserve || !_activeSettings.HandoffEnabled || hideNa != _friendsHideNa
-            || ToMap(key) is not { Mode: "Standard" } map || !map.Equals(_map))
+        if (!CanObserve) return;
+        var map = ToMap(key);
+        var rejection = ShadowNavigation.ScoreSaberFriendsRejection(_map, map, page, _activeSettings.HandoffEnabled,
+            hideNa, _friendsHideNa);
+        if (rejection != null)
         {
-            StopShadowNavigation("unsupportedFriendsContext");
+            StopShadowNavigation(rejection);
             return;
         }
-        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, page, LeaderboardScope.Following)
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map!, page, LeaderboardScope.Following)
             .WithFriends(null, hideNa);
         AcceptShadowNavigation(new ShadowNavigation(query, null), false, published: true);
     }

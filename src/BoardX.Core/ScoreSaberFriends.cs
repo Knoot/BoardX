@@ -16,7 +16,10 @@ internal static class ScoreSaberFriends
 
     internal sealed record LegacyPage(int Number, int Total, IReadOnlyList<ScoreRow> Rows);
     internal sealed record Selection(int PageNumber, int Total, int Offset, IReadOnlyList<ScoreRow> Rows,
-        bool Complete, IReadOnlyList<ScoreRow> KnownRows, int KnownOffset, IReadOnlyList<ScoreRow>? UnfilteredRows);
+        bool Complete, IReadOnlyList<ScoreRow> KnownRows, int KnownOffset, IReadOnlyList<ScoreRow>? UnfilteredRows)
+    {
+        internal (ScoreRow Row, int Position, DateTimeOffset At)? CachedOwner { get; init; }
+    }
 
     internal static string? BuildFilter(string owner, IEnumerable<string> friends)
     {

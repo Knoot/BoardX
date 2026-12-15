@@ -5,6 +5,14 @@ namespace BoardX.Core;
 // Requested navigation is independent of whether the original mod has published a response.
 public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
 {
+    internal static string? ScoreSaberFriendsRejection(MapContext? selected, MapContext? published, int page,
+        bool handoffEnabled, bool observedHideNa, bool configuredHideNa)
+    {
+        if (!handoffEnabled) return "handoffDisabled";
+        if (observedHideNa != configuredHideNa) return "friendsHideNaMismatch";
+        if (published?.Mode != "Standard" || page < 1) return "invalidFriendsMapOrPage";
+        return published.Equals(selected) ? null : "friendsMapChanged";
+    }
     public static ShadowNavigation? FromBeatLeader(MapContext map, string? owner, string context, string scope, int page)
     {
         // BeatLeader 0.10.666 calls its General context "modifiers" on the wire.

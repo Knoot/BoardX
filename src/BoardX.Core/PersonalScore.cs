@@ -66,7 +66,7 @@ public sealed class PersonalScoreLoader
     private readonly IPersonalScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, SecondaryScore> _cache = new Dictionary<SecondaryQuery, SecondaryScore>();
-    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform, long? MaxScore, long? Leaderboard), ScopeRank> _ranks = new();
+    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform), ScopeRank> _ranks = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
     private readonly LeaderboardBlockCache? _blocks;
@@ -79,12 +79,6 @@ public sealed class PersonalScoreLoader
     internal void ClearRanks(MapContext map)
     {
         foreach (var key in _ranks.Keys.Where(key => key.Selection.Map.Equals(map)).ToArray()) _ranks.Remove(key);
-    }
-    internal void ClearFriendsRanks(LeaderboardQuery query, bool keepCompatible = false)
-    {
-        foreach (var key in _ranks.Keys.Where(key => key.Selection.IsScoreSaberFriends &&
-            (!keepCompatible || key.Selection.PlayerId != query.PlayerId || key.Selection.FriendsFilter != query.FriendsFilter)).ToArray())
-            _ranks.Remove(key);
     }
     internal void ClearScoreSaberCache(MapContext map)
     {
@@ -163,11 +157,15 @@ public sealed class PersonalScoreLoader
                 if (_identity.Match(local, row.Player).Status != IdentityMatch.ExactMatch) continue;
                 var position = friends.KnownOffset + index + 1;
                 var visible = position > friends.Offset && position <= friends.Offset + page.Rows.Count;
-                var rank = new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock,
-                    page.RetrievedAt);
+                var rank = _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime
+                    ? new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock, page.RetrievedAt)
+                    : null;
                 return CreateFromRow(page, local, row, visible, page.RetrievedAt,
-                    friends.Complete ? rank : RememberRank(page, local, rank, null));
+                    rank);
             }
+            if (friends.CachedOwner is { } cached && _now() - cached.At < LeaderboardBlockCache.Lifetime)
+                return CreateFromRow(page, local, cached.Row, false, cached.At,
+                    new ScopeRank(cached.Position, ScopeRankSource.CachedBlock, cached.At));
             if (friends.Complete)
             {
                 var excluded = friends.UnfilteredRows?.FirstOrDefault(row => row.Player.ProfileId == local.ProfileId);
@@ -210,9 +208,8 @@ public sealed class PersonalScoreLoader
     private ScopeRank? RememberRank(LeaderboardPage page, PlayerIdentity local, ScopeRank? rowRank, ScopeRank? apiRank)
     {
         var selection = page.Query;
-        var key = (selection.WithPage(1), local.ProfileId, local.Platform,
-            selection.IsScoreSaberFriends ? page.Metadata?.MaxScore : null,
-            selection.IsScoreSaberFriends ? page.Metadata?.LeaderboardId : null);
+        if (selection.IsScoreSaberFriends) return null;
+        var key = (selection.WithPage(1), local.ProfileId, local.Platform);
         _ranks.TryGetValue(key, out var saved);
         if (saved != null && !IsFresh(saved)) { _ranks.Remove(key); saved = null; }
         if (rowRank != null && !IsFresh(rowRank)) rowRank = null;

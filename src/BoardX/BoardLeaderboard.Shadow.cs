@@ -319,7 +319,12 @@ internal sealed partial class BoardLeaderboard
 
     private bool BeginHandoff()
     {
-        if (!_activeSettings.HandoffEnabled || _shadowNavigation is not { } navigation) return false;
+        if (!_activeSettings.HandoffEnabled) return false;
+        if (_shadowNavigation is not { } navigation)
+        {
+            _journal.Record(BoardRunMode.Normal, "handoff", "rejected", data: new { reason = "noObservedContext" });
+            return false;
+        }
         if (!_handoffTransition.CanTransfer(DateTimeOffset.UtcNow))
         {
             StopShadowNavigation("handoffActivationTimeout");
@@ -359,7 +364,7 @@ internal sealed partial class BoardLeaderboard
             if (!StillHandoff(handoff, token)) return;
             if (source == null)
             {
-                RejectHandoff(handoff, "selectionOwnerOrCountryUnavailable");
+                RejectHandoff(handoff, hint.IsScoreSaberFriends ? "friendsScopeResolutionFailed" : "selectionOwnerOrCountryUnavailable");
                 return;
             }
             if (source.Selection == LeaderboardScope.Country && (source.PlayerId is not { } owner

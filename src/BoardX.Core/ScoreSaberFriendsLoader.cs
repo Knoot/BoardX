@@ -99,6 +99,21 @@ internal sealed class ScoreSaberFriendsLoader
                 foreach (var pair in fetched) _pages[(context, pair.Key)] = pair.Value;
                 while (_pages.Count > 32)
                     _pages.Remove(_pages.OrderBy(pair => pair.Value.ReceivedAt).First().Key);
+                if (!result.Complete)
+                {
+                    foreach (var entry in combined)
+                    {
+                        if (!_pages.ContainsKey((context, entry.Page.Number))) continue;
+                        for (var index = 0; index < entry.Page.Rows.Count; index++)
+                        {
+                            var row = entry.Page.Rows[index];
+                            if (row.Player.ProfileId != context.Owner) continue;
+                            result = result with { CachedOwner = (row,
+                                (entry.Page.Number - 1) * ScoreSaberFriends.LegacyPageSize + index + 1, entry.ReceivedAt) };
+                            break;
+                        }
+                    }
+                }
             }
             _journal?.Record(mode, "cache", fetched.Count == 0 ? "friends:hit" : "friends:miss", RatingProvider.ScoreSaber,
                 data: new { page = query.PageNumber, requests = fetched.Count, total = result.Total });
@@ -109,6 +124,7 @@ internal sealed class ScoreSaberFriendsLoader
             lock (_sync)
                 if (generation == _generation)
                     foreach (var key in _pages.Keys.Where(key => key.Context == context).ToArray()) _pages.Remove(key);
+            _journal?.Record(mode, "cacheEvict", "friends:inconsistentSnapshot", RatingProvider.ScoreSaber);
             throw new ProviderException("ScoreSaber Friends returned inconsistent pages or invalid score metrics.");
         }
     }

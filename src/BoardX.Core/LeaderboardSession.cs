@@ -311,7 +311,6 @@ public sealed class LeaderboardSession
         if (FriendsLoader == null || query.FriendsFilter == null || query.Map.Mode != "Standard")
         {
             FriendsLoader?.Clear();
-            _personal?.ClearFriendsRanks(query);
             throw new ProviderException("ScoreSaber Friends: Steam membership or map context unavailable.", unsupported: true);
         }
         if (!_ratingLoads.TryGetValue(RatingProvider.ScoreSaber, out var load)
@@ -319,11 +318,9 @@ public sealed class LeaderboardSession
             || !long.TryParse(metadata.LeaderboardId, out var leaderboardId))
         {
             FriendsLoader.Clear();
-            _personal?.ClearFriendsRanks(query);
             throw new ProviderException("ScoreSaber Friends: compatible default realm or MaxScore unavailable.", unsupported: true);
         }
         token.ThrowIfCancellationRequested();
-        _personal?.ClearFriendsRanks(query, keepCompatible: true);
         var map = new ScoreSaberMapMetadata(query.Map, metadata.Status.ToUpperInvariant(), metadata.Difficulty,
             metadata.ScoreSaberRealmId, metadata.ScoreSaberMaxScore, leaderboardId);
         var (selection, retrievedAt, cached) = await FriendsLoader.LoadAsync(query, map, query.FriendsFilter, query.HideNa, token);
@@ -363,6 +360,13 @@ public sealed class LeaderboardSession
         }
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
         Personal = result;
+        if (page.Query.IsScoreSaberFriends)
+            _journal?.Record(_loadMode, "friendsRank", result.ScopeRank != null ? "confirmed" : "unknown",
+                RatingProvider.ScoreSaber, cycle: generation, data: new
+                {
+                    source = result.ScopeRank?.Source.ToString(), result = result.Status.ToString(),
+                    reused = result.ScopeRank?.Source == ScopeRankSource.CachedBlock
+                });
         PersonalChanged?.Invoke(result);
         if (_enricher == null || result.Status != PersonalStatus.Available || result.FromPage || result.Score == null) return;
         // Reuse the existing bounded enrichment/cache and exact-ID checks for one additional visible row.

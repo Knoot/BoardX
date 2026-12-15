@@ -237,6 +237,199 @@ public sealed class ScoreSaberFriendsTests
     private static LeaderboardQuery Query(int page, string owner = Owner) =>
         new(RatingProvider.ScoreSaber, Map, page, LeaderboardScope.Following, playerId: owner);
 
+    [TestCase(false, false, true, "handoffDisabled")]
+    [TestCase(true, true, false, "friendsHideNaMismatch")]
+    [TestCase(true, true, true, null)]
+    public void FriendsHandoffChecksActivePolicy(bool enabled, bool originalHideNa, bool configuredHideNa, string? expected)
+    {
+        Assert.That(ShadowNavigation.ScoreSaberFriendsRejection(Map, Map, 3, enabled, originalHideNa, configuredHideNa),
+            Is.EqualTo(expected));
+    }
+
+    [Test]
+    public async Task HideNaAcrossPageBoundaryPreservesNfAndRecalculatesRank()
+    {
+        var tokens = new[] { "", " NA ", "NF", "SS", "FS", "NF, NA", "NF, SS", "NF,NO,NB,NA" };
+        var session = FriendsSession(page =>
+        {
+            var data = JObject.Parse(Response(page, 24));
+            var rows = (JArray)data["scores"]!;
+            for (var i = 0; i < rows.Count; i++)
+                rows[i]["modifiers"] = tokens[((page - 1) * 12 + i) % tokens.Length];
+            return data.ToString();
+        });
+        var query = Query(1).WithFriends(Filter(), true);
+        await session.ShowAsync(query);
+        Assert.That(session.State.Page!.Total, Is.EqualTo(15));
+        Assert.That(session.State.Page.Rows.Any(row => row.Modifiers == "NF"), Is.True);
+        Assert.That(session.State.Page.Rows.All(row => !row.Modifiers!.Split(',').Contains("NA")), Is.True);
+        await session.ShowAsync(query.WithPage(2));
+        Assert.That(session.State.Page!.Rows.Count, Is.EqualTo(5));
+        Assert.That(session.State.Page.DisplayRank(4), Is.EqualTo(15));
+    }
+
+    [TestCase(false, LoadStatus.Empty)]
+    [TestCase(true, LoadStatus.Error)]
+    public async Task HideNaDistinguishesAllExcludedFromUnknownModifiers(bool unknown, LoadStatus expected)
+    {
+        var session = FriendsSession(page =>
+        {
+            var data = JObject.Parse(ResponseWithOwner(page, 1, 1));
+            var row = (JObject)data["scores"]![0]!;
+            if (unknown) row.Remove("modifiers");
+            else row["modifiers"] = "NA";
+            return data.ToString();
+        });
+        await session.ShowAsync(Query(1).WithFriends(Filter(), true));
+        Assert.That(session.State.Status, Is.EqualTo(expected));
+        if (!unknown)
+        {
+            Assert.That(session.Personal!.Status, Is.EqualTo(PersonalStatus.Available));
+            Assert.That(session.Personal.ScopeRank, Is.Null);
+        }
+    }
+
+    [Test]
+    public async Task RefreshGenerationRejectsLateReplyEvenWithoutTransportCancellation()
+    {
+        var response = new TaskCompletionSource<string>();
+        var calls = 0;
+        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+            ++calls == 1 ? response.Task : Task.FromResult(Response(page, 0)));
+        var pending = loader.LoadAsync(Query(1), Metadata(), Filter(), false, default);
+        loader.Clear();
+        await loader.LoadAsync(Query(1), Metadata(), Filter(), false, default);
+        response.SetResult(ResponseWithOwner(1, 1, 1));
+        Assert.ThrowsAsync<OperationCanceledException>(async () => await pending);
+        Assert.That((await loader.LoadAsync(Query(1), Metadata(), Filter(), false, default)).Selection.Total, Is.Zero);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
+    [TestCase(0)]
+    [TestCase(1)]
+    [TestCase(10)]
+    [TestCase(11)]
+    [TestCase(12)]
+    [TestCase(13)]
+    [TestCase(20)]
+    [TestCase(24)]
+    [TestCase(25)]
+    [TestCase(36)]
+    [TestCase(39)]
+    public async Task ProductionPagesDisplayContinuousFriendsRanks(int total)
+    {
+        var requests = new List<int>();
+        var session = FriendsSession(page =>
+        {
+            requests.Add(page);
+            return Response(page, total);
+        });
+        var query = Query(1).WithFriends(Filter(), false);
+        var count = Math.Max(1, (total + 9) / 10);
+        for (var number = 1; number <= count; number++)
+        {
+            await session.ShowAsync(query.WithPage(number));
+            var page = session.State.Page!;
+            var offset = (number - 1) * 10;
+            Assert.That(page.Total, Is.EqualTo(total));
+            Assert.That(Enumerable.Range(0, page.Rows.Count).Select(page.DisplayRank),
+                Is.EqualTo(Enumerable.Range(offset + 1, Math.Min(10, total - offset))));
+            Assert.That(page.Rows.All(row => row.Rank > total), Is.True);
+        }
+        for (var number = count; number >= 1; number--)
+            await session.ShowAsync(query.WithPage(number));
+        Assert.That(requests, Is.EqualTo(Enumerable.Range(1, Math.Max(1, (total + 11) / 12))));
+    }
+
+    [TestCase(30, 30, 13, 15)]
+    [TestCase(25, 26, 13, 22)]
+    [TestCase(30, 24, 13, 3)]
+    [TestCase(24, 25, 3, 13)]
+    [TestCase(25, 24, 3, 13)]
+    public async Task RefreshUsesOnlyCurrentSnapshotForYou(int initialTotal, int nextTotal, int initial, int next)
+    {
+        var total = initialTotal;
+        var owner = initial;
+        var session = FriendsSession(page => ResponseWithOwner(page, total, owner));
+        var query = Query(1).WithFriends(Filter(), false);
+        await session.ShowAsync(query.WithPage((initial - 1) / 10 + 1));
+        Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(initial));
+        total = nextTotal;
+        owner = next;
+        await session.ShowAsync(query, refresh: true);
+        if (nextTotal > 24 && next > 12)
+        {
+            Assert.That(session.Personal!.ScopeRank, Is.Null);
+            await session.ShowAsync(query.WithPage((next - 1) / 10 + 1));
+        }
+        Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(next));
+    }
+
+    [Test]
+    public async Task InconsistentPageInvalidatesPositionWhileKeepingKnownScore()
+    {
+        var total = 25;
+        var position = 13;
+        var session = FriendsSession(page => ResponseWithOwner(page, total, position));
+        var query = Query(1).WithFriends(Filter(), false);
+        await session.ShowAsync(query.WithPage(2));
+        Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(13));
+        total = 26;
+        position = 15;
+        await session.ShowAsync(query.WithPage(3));
+        Assert.That(session.State.Status, Is.EqualTo(LoadStatus.Error));
+        await session.ShowAsync(query);
+        Assert.That(session.Personal!.ScopeRank, Is.Null);
+        Assert.That(session.Personal.Score, Is.Not.Null);
+        await session.ShowAsync(query.WithPage(2));
+        Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(15));
+    }
+
+    [Test]
+    public async Task RefreshClampsRestoredPageAfterTotalShrinks()
+    {
+        var total = 37;
+        var position = 31;
+        var session = FriendsSession(page => ResponseWithOwner(page, total, position));
+        var query = Query(4).WithFriends(Filter(), false);
+        await session.ShowAsync(query);
+        Assert.That(session.State.Page!.Friends!.PageNumber, Is.EqualTo(4));
+        total = 13;
+        position = 12;
+        await session.ShowAsync(query, refresh: true);
+        Assert.That(session.State.Page!.Friends!.PageNumber, Is.EqualTo(2));
+        Assert.That(session.State.Page.DisplayRank(0), Is.EqualTo(11));
+        Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(12));
+    }
+
+    private static string ResponseWithOwner(int page, int total, int position)
+    {
+        var result = JObject.Parse(Response(page, total));
+        var offset = position - (page - 1) * 12 - 1;
+        var rows = (JArray)result["scores"]!;
+        if (offset >= 0 && offset < rows.Count)
+            rows[offset]["leaderboardPlayerInfo"]!["id"] = Owner;
+        return result.ToString();
+    }
+
+    private static LeaderboardSession FriendsSession(Func<int, string> response)
+    {
+        var metadata = new RatingMetadataCache((key, _) => Task.FromResult<RatingMapMetadata?>(
+            new RatingMapMetadata(key, MapRanking.Ranked, "ranked", 1, false, default, "42",
+                ScoreSaberRealmId: 1, ScoreSaberMaxScore: 200)));
+        return new LeaderboardSession(new UnexpectedPrimary(),
+            personal: new PersonalScoreLoader(new Local(), new FriendsPersonal()),
+            metadata: metadata, blocks: new LeaderboardBlockCache())
+        { FriendsLoader = new ScoreSaberFriendsLoader((_, page, _, _) => Task.FromResult(response(page))) };
+    }
+
+    private sealed class FriendsPersonal : IPersonalScoreProvider
+    {
+        public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken token) =>
+            Task.FromResult<SecondaryScore?>(new SecondaryScore(query, new PlayerIdentity("ScoreSaber", Owner),
+                "900", 150, .75, null, null, null, rank: 1000));
+    }
+
     private static ScoreSaberMapMetadata Metadata(int realm = 1) => new(Map, "RANKED", 1, realm, 200, 42);
 
     private static string Filter() => ScoreSaberFriends.BuildFilter(Owner, Enumerable.Range(1, 40).Select(id => id.ToString()))!;
