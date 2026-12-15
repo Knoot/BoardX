@@ -123,6 +123,67 @@ public sealed class ShadowNavigationTests
         Assert.That(session.State.Page?.Query.PageNumber, Is.EqualTo(3));
     });
 
+    [TestCase("global", LeaderboardScope.Global, 2, "ready", false)]
+    [TestCase("country", LeaderboardScope.Country, 3, "active", false)]
+    [TestCase("friends", LeaderboardScope.Following, 1, "missing", true)]
+    [TestCase("friends", LeaderboardScope.Following, 3, "expired", true)]
+    public void IntermediateDestinationDoesNotTriggerIndependentFallback(string scope, LeaderboardScope selection,
+        int page, string cache, bool hideFirst) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var provider = new Primary(() => now);
+        var session = new LeaderboardSession(provider, () => now);
+        ShadowNavigation? current = ShadowNavigation.FromBeatLeader(Map, Owner, "general", scope, page)!;
+        var transition = new ShadowHandoffTransition();
+        if (cache is "ready" or "expired") provider.Release.SetResult(true);
+        var shadowLoad = cache == "missing" ? null : session.ShowAsync(current.Query);
+        if (cache is "ready" or "expired") await shadowLoad!;
+        if (cache == "expired") now = now.AddMinutes(2);
+
+        void Destination(LeaderboardDestination destination, bool confirmed)
+        {
+            if (transition.OnDestination(destination, confirmed, current?.Query.Provider) == DestinationDecision.Invalidate)
+                current = null;
+        }
+
+        if (hideFirst) transition.OnOriginalHidden(now);
+        Destination(LeaderboardDestination.Other, false);
+        Destination(LeaderboardDestination.BeatLeader, true);
+        Destination(LeaderboardDestination.BoardX, false);
+        Destination(LeaderboardDestination.ScoreSaber, false);
+        transition.OnOriginalHidden(now);
+        transition.OnOriginalHidden(now.AddMilliseconds(50));
+        Destination(LeaderboardDestination.BoardX, true);
+        Destination(LeaderboardDestination.BoardX, true);
+
+        var target = current != null && transition.CanTransfer(now.AddMilliseconds(400))
+            ? current.Inherit("Auto", Map) : new LeaderboardQuery(RatingProvider.ScoreSaber, Map, 1);
+        var normalLoad = session.ShowAsync(target);
+        if (!provider.Release.Task.IsCompleted) provider.Release.SetResult(true);
+        await normalLoad;
+        if (shadowLoad != null) await shadowLoad;
+        await session.DrainAsync();
+        Assert.That(target.Provider, Is.EqualTo(RatingProvider.BeatLeader), "Independent fallback");
+        Assert.That(target.Selection, Is.EqualTo(selection));
+        Assert.That(target.PageNumber, Is.EqualTo(page));
+        if (cache is "active" or "ready") Assert.That(normalLoad, Is.SameAs(shadowLoad));
+        Assert.That(session.State.Page?.Query, Is.EqualTo(target));
+        Assert.That(provider.Calls, Is.EqualTo(cache == "expired" ? 2 : 1));
+    });
+
+    [TestCase(RatingProvider.BeatLeader, nameof(LeaderboardDestination.ScoreSaber))]
+    [TestCase(RatingProvider.ScoreSaber, nameof(LeaderboardDestination.BeatLeader))]
+    [TestCase(RatingProvider.BeatLeader, nameof(LeaderboardDestination.Other))]
+    [TestCase(RatingProvider.ScoreSaber, nameof(LeaderboardDestination.Other))]
+    public void OnlyConfirmedDifferentDestinationInvalidates(RatingProvider source, string target)
+    {
+        var destination = Enum.Parse<LeaderboardDestination>(target);
+        var transition = new ShadowHandoffTransition();
+        Assert.That(transition.OnDestination(destination, false, source), Is.EqualTo(DestinationDecision.Retain));
+        Assert.That(transition.OnDestination(destination, true, source), Is.EqualTo(DestinationDecision.Invalidate));
+        Assert.That(transition.OnDestination(LeaderboardDestination.BoardX, true, null), Is.EqualTo(DestinationDecision.Retain));
+    }
+
     [Test]
     public void RapidMapChangeCannotPublishTheLateFirstMap() => CoreTests.OwnerThread.Run(async () =>
     {

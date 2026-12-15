@@ -87,7 +87,10 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         {
             if (_active is not { } observer || !observer.IsVisible || !observer.IsPlayerTable) return;
             var navigation = ShadowNavigation.FromBeatLeaderRequest(mapHash, mapDiff, mapMode, userId, context, scope, page);
-            observer.Queue(() => observer._navigation(navigation, false));
+            observer.Queue(() =>
+            {
+                if (observer.IsVisible && observer.IsPlayerTable) observer._navigation(navigation, false);
+            });
         }
         catch (Exception) { }
     }
@@ -126,7 +129,10 @@ internal sealed partial class BeatLeaderObserver : IDisposable
             {
                 var navigation = BoardLeaderboard.ToMap(key) is { } map
                     ? ShadowNavigation.FromBeatLeader(map, args[0] as string, context, scope, page) : null;
-                observer.Queue(() => observer._navigation(navigation, true));
+                observer.Queue(() =>
+                {
+                    if (observer.IsVisible && observer.IsPlayerTable) observer._navigation(navigation, true);
+                });
             }
         }
         catch (Exception) { }

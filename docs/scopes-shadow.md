@@ -1,6 +1,6 @@
 # Country, Following и Shadow Mode 2.0
 
-Актуальный контракт 0.21.2, доказательства отказа, правила Navigation/Data Handoff и ручная приёмка: [Context Handoff reliability](handoff-reliability.md). Исторические разделы ниже сохраняют результаты предыдущих версий.
+С 0.21.3 прогноз индекса сохраняет исходный Shadow context. Смена активной таблицы инвалидирует устаревшую навигацию. Правила Navigation/Data Handoff и ручная приёмка описаны отдельно. [Context Handoff reliability](handoff-reliability.md)
 
 | Возможность | BeatLeader | ScoreSaber |
 | --- | --- | --- |

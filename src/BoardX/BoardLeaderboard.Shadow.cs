@@ -83,20 +83,32 @@ internal sealed partial class BoardLeaderboard
         }
     }
 
-    private void OnLeaderboardCoreDestination(bool boardSelected)
+    private void OnLeaderboardCoreDestination(string callback, LeaderboardDestination destination, bool confirmed)
     {
         if (!AcceptSelection || !_activeSettings.HandoffEnabled) return;
-        if (!boardSelected)
+        var visible = _view?.Visible == true;
+        var navigation = _shadowNavigation;
+        var source = navigation?.Query.Provider;
+        var decision = !visible && navigation?.Query.Map.Equals(_map) == true
+            ? _handoffTransition.OnDestination(destination, confirmed, source)
+            : DestinationDecision.Retain;
+        _journal.Record(BoardRunMode.Shadow, "navigation", confirmed ? "destinationConfirmed" : "destinationPredicted",
+            source, value: navigation?.Query.PageNumber ?? 0,
+            data: new { callback, destination = destination.ToString(), decision = decision.ToString(),
+                epoch = _shadowEpoch, boardVisible = visible, scope = navigation?.Query.Scope });
+        if (confirmed && destination != LeaderboardDestination.BoardX)
         {
-            _beatLeaderObserver?.EndSelection();
-            _scoreSaberObserver?.EndSelection();
-            ResetShadowNavigation();
-            return;
+            if (destination != LeaderboardDestination.BeatLeader)
+            {
+                _beatLeaderObserver?.EndSelection();
+                _normalExitNavigation = null;
+            }
+            if (destination != LeaderboardDestination.ScoreSaber) _scoreSaberObserver?.EndSelection();
         }
-        if (_view?.Visible == true) return;
-        if (_shadowNavigation is not { } navigation || !navigation.Query.Map.Equals(_map) || !_handoffTransition.Arm()) return;
-        _journal.Record(BoardRunMode.Shadow, "behavior", "handoffDestinationSelected", navigation.Query.Provider,
-            value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope });
+        if (decision == DestinationDecision.Invalidate) StopShadowNavigation("destinationChanged");
+        if (decision == DestinationDecision.Arm && navigation != null)
+            _journal.Record(BoardRunMode.Shadow, "behavior", "handoffDestinationSelected", source,
+                value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope });
     }
 
     private void AttachBeatLeaderObserver()
@@ -263,9 +275,12 @@ internal sealed partial class BoardLeaderboard
 
     private void OnOriginalHidden(RatingProvider provider)
     {
+        if (provider == RatingProvider.BeatLeader) _normalExitNavigation = null;
         if (_shadowNavigation?.Query.Provider != provider) return;
         if (!_handoffTransition.OnOriginalHidden(DateTimeOffset.UtcNow)) return;
         var epoch = ++_shadowEpoch;
+        _journal.Record(BoardRunMode.Shadow, "navigation", "originalHidden", provider,
+            data: new { epoch, retained = true });
         _ = CloseOriginalAsync(epoch);
     }
 
