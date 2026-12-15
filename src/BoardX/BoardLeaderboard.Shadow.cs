@@ -26,9 +26,10 @@ internal sealed partial class BoardLeaderboard
     private bool _shadowScheduled;
     private (ShadowNavigation Navigation, bool Reopened)? _normalExitNavigation;
 
-    private sealed class Handoff(LeaderboardQuery source, long started, long requests)
+    private sealed class Handoff(LeaderboardQuery source, long started, long requests, double? retainedMs)
     {
         internal LeaderboardQuery Source = source;
+        internal double? RetainedMs = retainedMs;
         internal LeaderboardQuery? Target;
         internal long Started = started;
         internal long Requests = requests;
@@ -44,6 +45,8 @@ internal sealed partial class BoardLeaderboard
             Cleanup(() => _switchObserver?.Dispose());
             _switchObserver = null;
             _switchObserverChecked = false;
+            if (!_activeSettings.HandoffEnabled && _handoffTransition.OriginalHidden)
+                StopShadowNavigation("handoffDisabled");
             if (_handoff is { } handoff && !_activeSettings.HandoffEnabled)
             {
                 var wasPending = _handoffPending;
@@ -95,7 +98,8 @@ internal sealed partial class BoardLeaderboard
         _journal.Record(BoardRunMode.Shadow, "navigation", confirmed ? "destinationConfirmed" : "destinationPredicted",
             source, value: navigation?.Query.PageNumber ?? 0,
             data: new { callback, destination = destination.ToString(), decision = decision.ToString(),
-                epoch = _shadowEpoch, boardVisible = visible, scope = navigation?.Query.Scope });
+                epoch = _shadowEpoch, boardVisible = visible, scope = navigation?.Query.Scope,
+                elapsedMs = _handoffTransition.ElapsedMs(DateTimeOffset.UtcNow) });
         if (confirmed && destination != LeaderboardDestination.BoardX)
         {
             if (destination != LeaderboardDestination.BeatLeader)
@@ -105,7 +109,8 @@ internal sealed partial class BoardLeaderboard
             }
             if (destination != LeaderboardDestination.ScoreSaber) _scoreSaberObserver?.EndSelection();
         }
-        if (decision == DestinationDecision.Invalidate) StopShadowNavigation("destinationChanged");
+        if (decision == DestinationDecision.Intermediate && source is { } original)
+            OnOriginalHidden(original); // Anchor Grace even if the original hide callback was absent.
         if (decision == DestinationDecision.Arm && navigation != null)
             _journal.Record(BoardRunMode.Shadow, "behavior", "handoffDestinationSelected", source,
                 value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope });
@@ -116,7 +121,7 @@ internal sealed partial class BoardLeaderboard
         var observer = new BeatLeaderObserver(ObserveBeatLeader, reason =>
         {
             if (reason == "originalHidden") OnOriginalHidden(RatingProvider.BeatLeader);
-            else if (CanObserve && _shadowNavigation?.Query.Provider != RatingProvider.ScoreSaber)
+            else if (CanObserve)
                 StopShadowNavigation(reason);
         });
         try
@@ -191,6 +196,10 @@ internal sealed partial class BoardLeaderboard
     private void AcceptShadowNavigation(ShadowNavigation navigation, bool reopened, bool published = false)
     {
         var previous = _shadowNavigation;
+        if (_handoffTransition.Intermediate && previous != null && previous != navigation)
+            _journal.Record(BoardRunMode.Shadow, "navigation", "retainedContextReplaced", navigation.Query.Provider,
+                value: navigation.Query.PageNumber, data: new { scope = navigation.Query.Scope, epoch = _shadowEpoch,
+                    elapsedMs = _handoffTransition.ElapsedMs(DateTimeOffset.UtcNow) });
         var action = published ? "originalPublished" : reopened ? "originalReopened" : previous == null ? "originalOpened"
             : previous == navigation ? "originalRepeatedRequest"
             : !previous.Query.SameSelection(navigation.Query) || previous.Owner != navigation.Owner
@@ -289,7 +298,7 @@ internal sealed partial class BoardLeaderboard
         // LeaderboardCore may activate the destination on a later frame.
         await Task.Delay(ShadowHandoffTransition.Grace);
         if (_shadowEpoch == epoch && _view?.Visible != true && _registered && _menuActive)
-            StopShadowNavigation("originalHidden");
+            StopShadowNavigation("transitionExpired");
     }
 
     private void ResetShadowNavigation()
@@ -350,11 +359,13 @@ internal sealed partial class BoardLeaderboard
             ResetShadowNavigation();
             return false;
         }
+        var retainedMs = _handoffTransition.Intermediate
+            ? _handoffTransition.ElapsedMs(DateTimeOffset.UtcNow) : (double?)null;
         ++_shadowEpoch;
         _handoffTransition.Reset();
         _restoreIndependentPage = false;
         _handoffPending = true;
-        var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent);
+        var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent, retainedMs);
         var hint = navigation.Inherit(_settings.PrimaryLeaderboard, map);
         _journal.Record(BoardRunMode.Normal, "handoff", "attempted", hint.Provider, data: new
         {
@@ -419,6 +430,10 @@ internal sealed partial class BoardLeaderboard
             if (source.Selection == LeaderboardScope.Country && !source.SameSelection(target)) target = target.WithPage(1);
             if (target.Selection == LeaderboardScope.Country && target.Country == null) target = target.WithPage(1);
             handoff.Target = target;
+            if (handoff.RetainedMs is { } elapsedMs)
+                _journal.Record(BoardRunMode.Normal, "navigation", "retainedContextInherited", handoff.Source.Provider,
+                    value: target.PageNumber, data: new { scope = target.Scope, epoch = _shadowEpoch, elapsedMs,
+                        targetProvider = target.ProviderName });
             var ready = _session.HasFreshPage(target);
             var inFlight = _session.HasActiveLoad(target);
             var reusedYou = (ready || inFlight) && _session.Personal?.Status == PersonalStatus.Available;

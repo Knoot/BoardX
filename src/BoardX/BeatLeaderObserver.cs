@@ -100,7 +100,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         try
         {
             if (_active is { } observer && observer.IsVisible && observer.IsPlayerTable)
-                observer.Queue(() => observer._stop("aroundMe"));
+                observer.Queue(() => { if (observer.IsVisible && observer.IsPlayerTable) observer._stop("aroundMe"); });
         }
         catch (Exception) { }
     }
@@ -110,7 +110,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         try
         {
             if (_active is { } observer && observer.IsVisible && !observer.IsPlayerTable)
-                observer.Queue(() => observer._stop("clanTable"));
+                observer.Queue(() => { if (observer.IsVisible && !observer.IsPlayerTable) observer._stop("clanTable"); });
         }
         catch (Exception) { }
     }
@@ -121,7 +121,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         {
             if (_active is not { } observer) return;
             if (!__0) { observer.Queue(() => observer._stop("originalHidden")); return; }
-            if (!observer.IsPlayerTable) { observer.Queue(() => observer._stop("clanTable")); return; }
+            if (!observer.IsPlayerTable) { observer.Queue(() => { if (observer.IsVisible && !observer.IsPlayerTable) observer._stop("clanTable"); }); return; }
             var args = new object?[] { null };
             if (Equals(observer._owner.Invoke(null, args), true)
                 && observer._map.GetValue(__instance) is BeatmapKey key && observer._page.GetValue(__instance) is int page

@@ -123,12 +123,12 @@ public sealed class ShadowNavigationTests
         Assert.That(session.State.Page?.Query.PageNumber, Is.EqualTo(3));
     });
 
-    [TestCase("global", LeaderboardScope.Global, 2, "ready", false)]
-    [TestCase("country", LeaderboardScope.Country, 3, "active", false)]
-    [TestCase("friends", LeaderboardScope.Following, 1, "missing", true)]
-    [TestCase("friends", LeaderboardScope.Following, 3, "expired", true)]
+    [TestCase("global", LeaderboardScope.Global, 2, "ready", false, 143)]
+    [TestCase("country", LeaderboardScope.Country, 3, "active", false, 143)]
+    [TestCase("friends", LeaderboardScope.Following, 1, "missing", true, 161)]
+    [TestCase("friends", LeaderboardScope.Following, 3, "expired", true, 167)]
     public void IntermediateDestinationDoesNotTriggerIndependentFallback(string scope, LeaderboardScope selection,
-        int page, string cache, bool hideFirst) => CoreTests.OwnerThread.Run(async () =>
+        int page, string cache, bool hideFirst, int elapsedMs) => CoreTests.OwnerThread.Run(async () =>
     {
         var now = DateTimeOffset.UtcNow;
         var provider = new Primary(() => now);
@@ -142,8 +142,8 @@ public sealed class ShadowNavigationTests
 
         void Destination(LeaderboardDestination destination, bool confirmed)
         {
-            if (transition.OnDestination(destination, confirmed, current?.Query.Provider) == DestinationDecision.Invalidate)
-                current = null;
+            if (transition.OnDestination(destination, confirmed, current?.Query.Provider) == DestinationDecision.Intermediate)
+                transition.OnOriginalHidden(now);
         }
 
         if (hideFirst) transition.OnOriginalHidden(now);
@@ -151,12 +151,13 @@ public sealed class ShadowNavigationTests
         Destination(LeaderboardDestination.BeatLeader, true);
         Destination(LeaderboardDestination.BoardX, false);
         Destination(LeaderboardDestination.ScoreSaber, false);
+        Destination(LeaderboardDestination.ScoreSaber, true);
         transition.OnOriginalHidden(now);
         transition.OnOriginalHidden(now.AddMilliseconds(50));
         Destination(LeaderboardDestination.BoardX, true);
         Destination(LeaderboardDestination.BoardX, true);
 
-        var target = current != null && transition.CanTransfer(now.AddMilliseconds(400))
+        var target = current != null && transition.CanTransfer(now.AddMilliseconds(elapsedMs))
             ? current.Inherit("Auto", Map) : new LeaderboardQuery(RatingProvider.ScoreSaber, Map, 1);
         var normalLoad = session.ShowAsync(target);
         if (!provider.Release.Task.IsCompleted) provider.Release.SetResult(true);
@@ -171,16 +172,37 @@ public sealed class ShadowNavigationTests
         Assert.That(provider.Calls, Is.EqualTo(cache == "expired" ? 2 : 1));
     });
 
+    [TestCase(100, true)]
+    [TestCase(500, true)]
+    [TestCase(999, true)]
+    [TestCase(1000, false)]
+    [TestCase(1001, false)]
+    public void IntermediateAndDuplicateEventsDoNotExtendGrace(int elapsedMs, bool expected)
+    {
+        var transition = new ShadowHandoffTransition();
+        var hiddenAt = DateTimeOffset.UnixEpoch;
+        transition.OnOriginalHidden(hiddenAt);
+        foreach (var confirmed in new[] { false, true, true })
+        {
+            if (transition.OnDestination(LeaderboardDestination.BeatLeader, confirmed, RatingProvider.ScoreSaber)
+                == DestinationDecision.Intermediate)
+                transition.OnOriginalHidden(hiddenAt.AddMilliseconds(20));
+        }
+        transition.OnDestination(LeaderboardDestination.BoardX, false, RatingProvider.ScoreSaber);
+        transition.OnDestination(LeaderboardDestination.BoardX, true, RatingProvider.ScoreSaber);
+        Assert.That(transition.CanTransfer(hiddenAt.AddMilliseconds(elapsedMs)), Is.EqualTo(expected));
+    }
+
     [TestCase(RatingProvider.BeatLeader, nameof(LeaderboardDestination.ScoreSaber))]
     [TestCase(RatingProvider.ScoreSaber, nameof(LeaderboardDestination.BeatLeader))]
     [TestCase(RatingProvider.BeatLeader, nameof(LeaderboardDestination.Other))]
     [TestCase(RatingProvider.ScoreSaber, nameof(LeaderboardDestination.Other))]
-    public void OnlyConfirmedDifferentDestinationInvalidates(RatingProvider source, string target)
+    public void OnlyConfirmedDifferentDestinationMarksIntermediate(RatingProvider source, string target)
     {
         var destination = Enum.Parse<LeaderboardDestination>(target);
         var transition = new ShadowHandoffTransition();
         Assert.That(transition.OnDestination(destination, false, source), Is.EqualTo(DestinationDecision.Retain));
-        Assert.That(transition.OnDestination(destination, true, source), Is.EqualTo(DestinationDecision.Invalidate));
+        Assert.That(transition.OnDestination(destination, true, source), Is.EqualTo(DestinationDecision.Intermediate));
         Assert.That(transition.OnDestination(LeaderboardDestination.BoardX, true, null), Is.EqualTo(DestinationDecision.Retain));
     }
 

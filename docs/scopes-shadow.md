@@ -1,5 +1,7 @@
 # Country, Following и Shadow Mode 2.0
 
+В 0.21.4 промежуточная таблица сохраняет исходную навигацию в пределах Grace. Достоверная новая публикация заменяет её. [Контракт и игровая приёмка](handoff-reliability.md)
+
 С 0.21.3 прогноз индекса сохраняет исходный Shadow context. Смена активной таблицы инвалидирует устаревшую навигацию. Правила Navigation/Data Handoff и ручная приёмка описаны отдельно. [Context Handoff reliability](handoff-reliability.md)
 
 | Возможность | BeatLeader | ScoreSaber |
