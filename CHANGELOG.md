@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.3
+
+- В Map Skill Triangle зазор под Tech и Acc сокращён до 1.5 units, высота tooltip до 29 units.
+- В Player Profile ранги и PP/AP расположены в трёх строках с увеличенным текстом. Рядом с Country Rank показан флаг соответствующего провайдера, перед Global Rank — общий глобус.
+
 ## 0.23.2
 
 - BL Rating Metadata использует маршрут оригинального BeatLeader по хешу. Для deep fake отсутствие коэффициентов сохраняет Tech/Acc/Pass при No Obstacles. Для Tangerine Rays применяется серверный `no = −0.20`.

@@ -11,6 +11,8 @@ namespace BoardX.UI;
 
 internal sealed partial class BoardTable
 {
+    private const float MapSkillWidth = 42f;
+    private const float MapSkillHeight = 29f;
     private readonly MapSkillHover _mapSkillHover = new();
     private MapContext? _beatLeaderMap;
     private RatingMapMetadata? _beatLeaderMetadata;
@@ -79,7 +81,7 @@ internal sealed partial class BoardTable
             var panel = _mapSkillPanel.rectTransform;
             _mapSkillMesh = new GameObject("Map rating mesh", typeof(RectTransform)).AddComponent<MapSkillMesh>();
             _mapSkillMesh.rectTransform.SetParent(panel, false);
-            Place(_mapSkillMesh.rectTransform, 0, 0, 42, 32);
+            Place(_mapSkillMesh.rectTransform, 0, 0, MapSkillWidth, MapSkillHeight);
             _mapSkillMesh.material = _mapSkillPanel.material;
             _mapSkillMesh.raycastTarget = false;
             _mapSkillLabels = new TMP_Text[4];
@@ -91,15 +93,15 @@ internal sealed partial class BoardTable
             }
             Place(_mapSkillLabels[0].rectTransform, 0, 1, 21, 4);
             Place(_mapSkillLabels[1].rectTransform, 21, 1, 21, 4);
-            Place(_mapSkillLabels[2].rectTransform, 0, 27, 42, 4);
-            Place(_mapSkillLabels[3].rectTransform, 0, 12, 42, 5);
+            Place(_mapSkillLabels[2].rectTransform, 0, 24, MapSkillWidth, 4);
+            Place(_mapSkillLabels[3].rectTransform, 0, 9, MapSkillWidth, 5);
             _mapSkillLabels[3].color = new Color(1f, .83f, .29f);
             _mapSkillLabels[3].fontSize = 3.3f;
         }
         var card = _ratingSurfaces[(int)RatingProvider.BeatLeader].rectTransform;
         Place(_mapSkillPanel.rectTransform,
-            Mathf.Clamp(card.anchoredPosition.x + (card.rect.width - 42) / 2, 0, Mathf.Max(0, _root.rect.width - 42)),
-            -card.anchoredPosition.y + card.rect.height + 1, 42, 32);
+            Mathf.Clamp(card.anchoredPosition.x + (card.rect.width - MapSkillWidth) / 2, 0, Mathf.Max(0, _root.rect.width - MapSkillWidth)),
+            -card.anchoredPosition.y + card.rect.height + 1, MapSkillWidth, MapSkillHeight);
         _mapSkillPanel.transform.SetAsLastSibling();
         _mapSkillMesh!.Assign(geometry);
         _mapSkillLabels![0].text = "Tech: " + FormatRating(rating.Tech!.Value) + "★";
@@ -144,7 +146,7 @@ internal sealed class MapSkillMesh : MaskableGraphic
         mesh.Clear();
         if (_geometry is not { } geometry) return;
         var radius = canvas != null ? _curve.GetCurvedCanvasSettings(canvas)?.radius ?? 0 : 0;
-        var center = rectTransform.rect.center + new Vector2(0, 1);
+        var center = rectTransform.rect.center + new Vector2(0, 2.5f);
         const float size = 11;
         Vector2 At(TrianglePoint point) => center + new Vector2((float)point.X, (float)point.Y) * size;
 
