@@ -34,8 +34,10 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<Task>? LoadStarted;
     internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
     internal Func<bool>? CanMaskNativeHeader;
-    internal Action? OpenSettings;
+    internal Action<RectTransform>? OpenSettings;
+    internal Action<RectTransform>? ResizeSettings;
     internal Action? CloseSettings;
+    internal Func<bool>? SettingsShown;
     internal Action? Refresh;
     internal Action<int>? PageAction;
     internal Action<LeaderboardScope>? ScopeAction;
@@ -125,7 +127,11 @@ public sealed class BoardView : BSMLResourceViewController
                 foreach (Transform child in _root) Destroy(child.gameObject);
                 return;
             }
-            _table.OpenSettings = OpenSettings;
+            _table.OpenSettings = () =>
+            {
+                _table.CloseOverview();
+                OpenSettings?.Invoke(_root);
+            };
             _table.Refresh = Refresh;
             _table.PageAction = PageAction;
             _table.ScopeAction = ScopeAction;
@@ -135,7 +141,8 @@ public sealed class BoardView : BSMLResourceViewController
             _table.OverviewParent = gameObject;
             _table.Replay = Replay;
             _table.ReplayKey = () => ResolveReplayMapKey?.Invoke();
-            _table.CanOpenOverview = page => _visible && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
+            _table.CanOpenOverview = page => _visible && SettingsShown?.Invoke() != true
+                && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.ScoreAnalytics = ScoreAnalytics;
             _table.Images = Images;
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
@@ -258,6 +265,8 @@ public sealed class BoardView : BSMLResourceViewController
         var max = layoutParent.InverseTransformPoint(upperRight);
         var available = Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         _table.SetMeasuredBounds(available, layoutParent.rect.center);
+        if (_root.gameObject.activeSelf) ResizeSettings?.Invoke(_root);
+        else CloseSettings?.Invoke();
 
         if (!logGeometry || _logger == null) return;
         _logger.Debug($"BoardX rendering layout area={available} layoutParent={layoutParent.rect} navigationLane={results}");
@@ -384,7 +393,8 @@ public sealed class BoardView : BSMLResourceViewController
         _modifiers = null;
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
-        OpenSettings = null; CloseSettings = null; Refresh = null; PageAction = null; ScopeAction = null;
+        OpenSettings = null; ResizeSettings = null; CloseSettings = null; SettingsShown = null;
+        Refresh = null; PageAction = null; ScopeAction = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

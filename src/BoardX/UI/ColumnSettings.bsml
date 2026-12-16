@@ -1,23 +1,37 @@
-<modal id="columns-modal" size-delta-x="54" size-delta-y="82" click-off-closes="true">
-  <vertical anchor-min-x="0.5" anchor-min-y="0.5" anchor-max-x="0.5" anchor-max-y="0.5" size-delta-x="50" size-delta-y="78" pad="2" spacing="0.5">
-    <text id="primary-label" text="Primary" align="Center" font-size="3" pref-height="4" />
-    <horizontal spacing="1" pref-height="5">
-      <button text="Auto" on-click="primary-auto" />
-      <button text="BL" on-click="primary-bl" />
-      <button text="SS" on-click="primary-ss" />
+<modal id="columns-modal" click-off-closes="false">
+  <text id="settings-title" text="Settings" align="Left" font-size="4" />
+  <button id="settings-close" text="" on-click="close-columns" />
+  <horizontal id="settings-tabs" spacing="1" child-expand-width="false"
+              horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+    <button id="general-tab" text="General" on-click="show-general" min-width="22" pref-width="22" />
+    <button id="table-tab" text="Table" on-click="show-table" min-width="22" pref-width="22" />
+  </horizontal>
+  <scrollable-settings-container id="general-pane" spacing="1"
+      child-expand-width="true" child-expand-height="false" child-control-height="true"
+      child-align="UpperLeft" pad="3">
+    <text text="Primary leaderboard" font-size="3" pref-height="5" />
+    <horizontal spacing="1" pref-height="6" child-expand-width="false"
+                horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
+      <button id="primary-auto" text="Auto" on-click="primary-auto" min-width="13" />
+      <button id="primary-bl" text="BL" on-click="primary-bl" min-width="13" />
+      <button id="primary-ss" text="SS" on-click="primary-ss" min-width="13" />
     </horizontal>
-    <text text="Table columns" align="Center" font-size="3" pref-height="4" />
-    <toggle-setting text="BeatLeader PP" value="bl-pp" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="ScoreSaber PP" value="ss-pp" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="AccSaber AP" value="as-ap" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Score" value="score" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Time" value="time" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Mistakes" value="mistakes" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Pauses" value="pauses" min-width="44" pref-width="44" apply-on-change="true" />
-    <text text="Player details" align="Center" font-size="3" pref-height="4" />
-    <toggle-setting text="Show avatars" value="avatars" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Country" value="country" min-width="44" pref-width="44" apply-on-change="true" />
-    <toggle-setting text="Clans" value="clans" min-width="44" pref-width="44" apply-on-change="true" />
-    <button text="Done" on-click="close-columns" min-width="16" pref-width="16" min-height="5" pref-height="5" />
-  </vertical>
+  </scrollable-settings-container>
+  <scrollable-settings-container id="table-pane" spacing="1"
+      child-expand-width="true" child-expand-height="false" child-control-height="true"
+      child-align="UpperLeft" pad="3">
+    <text text="Rating columns" font-size="3" pref-height="4.5" />
+    <toggle-setting text="BeatLeader PP" value="bl-pp" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="ScoreSaber PP" value="ss-pp" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="AccSaber AP" value="as-ap" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <text text="Score columns" font-size="3" pref-height="4.5" />
+    <toggle-setting text="Score" value="score" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Time" value="time" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Mistakes" value="mistakes" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Pauses" value="pauses" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <text text="Player details" font-size="3" pref-height="4.5" />
+    <toggle-setting text="Show avatars" value="avatars" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Country" value="country" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Clans" value="clans" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+  </scrollable-settings-container>
 </modal>

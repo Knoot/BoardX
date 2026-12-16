@@ -147,12 +147,14 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _view.SetScoreVisible(_columnSettings.Score);
         _view.SetDetailsColumns(_columnSettings.Details);
         var view = _view;
-        view.OpenSettings = () =>
+        view.OpenSettings = table =>
         {
             _logger.Debug("BoardX settings button clicked");
-            _columnSettings.Show(view.gameObject, message => _logger.Warn("BoardX settings: " + message));
+            _columnSettings.Show(view.gameObject, table, message => _logger.Warn("BoardX settings: " + message));
         };
+        view.ResizeSettings = _columnSettings.UpdateBounds;
         view.CloseSettings = _columnSettings.Hide;
+        view.SettingsShown = () => _columnSettings.IsShown;
         view.Refresh = () =>
         {
             _profilePending = PlayerProfileRequest.Refresh;
@@ -265,7 +267,6 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 #endif
         Cleanup(() => _localPlayer.SetActive(false));
         Cleanup(() => StopLoading("disabled"));
-        Cleanup(_columnSettings.Hide);
         Cleanup(() => _view?.ReleaseNativeHeaderMask());
         Cleanup(() => _manager.Unregister(this));
         Cleanup(DestroyViews);
@@ -282,6 +283,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void DestroyViews()
     {
         _view?.Detach();
+        _columnSettings.Dispose();
         if (_view != null) UnityEngine.Object.Destroy(_view.gameObject);
         if (_panel != null) UnityEngine.Object.Destroy(_panel.gameObject);
         _view = null;

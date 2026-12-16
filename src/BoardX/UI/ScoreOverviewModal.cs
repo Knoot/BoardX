@@ -26,6 +26,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     private readonly (TMP_Text Label, TMP_Text Value)[] _metrics = new (TMP_Text, TMP_Text)[Metrics.Length];
 
     [UIComponent("score-details")] private ModalView _modal = null!;
+    private RectTransform? _outsideBlocker;
     private TMP_Text _name = null!;
     private TMP_Text _avatar = null!;
     private AvatarSlot? _avatarSlot;
@@ -62,7 +63,10 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
         _avatarSlot?.Set(images, AvatarSource.From(score.Profile), true);
-        BindOutsideClick();
+        _outsideBlocker = BoardModalBounds.GetBlocker(_modal);
+        var blockerCanvas = _outsideBlocker.GetComponent<Canvas>();
+        blockerCanvas.sortingLayerID = _modal.GetComponent<Canvas>().sortingLayerID;
+        UpdateBounds();
         ApplyPendingTypography();
         if (!_snapshotCaptured && debug != null && owner.isActiveAndEnabled)
         {
@@ -91,6 +95,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             ?? throw new InvalidOperationException("Score Details markup is missing.");
         using var reader = new StreamReader(resource);
         BSMLParser.Instance.Parse(reader.ReadToEnd(), parent, this);
+        _modal.blockerClickedEvent += Hide;
         var root = (RectTransform)_modal.transform;
 
         var background = graphics.Panel(root, null, BoardStyle.Background, input: true);
@@ -234,9 +239,10 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             if (owner != null) owner.StopCoroutine(_renderingSnapshot);
             _renderingSnapshot = null;
         }
+        if (_outsideBlocker != null) _outsideBlocker.gameObject.SetActive(false);
+        _outsideBlocker = null;
         if (IsShown)
         {
-            _modal.blockerClickedEvent -= Hide;
             foreach (var hint in _hints)
                 if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
             _modal.Hide(false, null);
@@ -244,23 +250,10 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _current = null;
     }
 
-    private void BindOutsideClick()
+    internal void UpdateBounds()
     {
-        // HMUI inserts its owned blocker immediately before the modal canvas on both target versions.
-        var root = _modal.transform;
-        var index = root.GetSiblingIndex();
-        if (index > 0 && root.parent.GetChild(index - 1) is { name: "Blocker" } blocker
-            && blocker.GetComponent<Touchable>() != null && owner.transform is RectTransform table)
-        {
-            var target = blocker.gameObject.AddComponent<ScoreDetailsOutsideClick>();
-            target.Table = table;
-            target.Close = Hide;
-        }
-        else
-        {
-            debug?.Invoke("Score Details blocker layout was not recognized.");
-            _modal.blockerClickedEvent += Hide;
-        }
+        if (_outsideBlocker != null && owner.transform is RectTransform table)
+            BoardModalBounds.Fit(_outsideBlocker, table);
     }
 
     public void Dispose()

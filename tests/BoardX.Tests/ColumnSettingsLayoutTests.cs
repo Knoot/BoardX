@@ -1,0 +1,48 @@
+using System.Globalization;
+using System.Xml.Linq;
+using NUnit.Framework;
+
+namespace BoardX.Tests;
+
+public sealed class ColumnSettingsLayoutTests
+{
+    private static XElement Load()
+    {
+        using var markup = typeof(ColumnSettingsLayoutTests).Assembly.GetManifestResourceStream("ColumnSettings.bsml")!;
+        return XElement.Load(markup);
+    }
+
+    [Test]
+    public void SettingsHasTwoScrollPanesAndOneBindingPerExistingSetting()
+    {
+        var modal = Load();
+        var panes = modal.Elements("scrollable-settings-container").ToArray();
+        Assert.That(panes.Select(pane => (string?)pane.Attribute("id")), Is.EqualTo(new[] { "general-pane", "table-pane" }));
+        Assert.That((string?)modal.Attribute("click-off-closes"), Is.EqualTo("false"));
+        Assert.That(modal.Elements("button").Select(button => (string?)button.Attribute("on-click")),
+            Is.EqualTo(new[] { "close-columns" }));
+        Assert.That(panes[0].Descendants("button").Select(button => (string?)button.Attribute("text")),
+            Is.EqualTo(new[] { "Auto", "BL", "SS" }));
+        Assert.That(panes[1].Elements("text").Select(text => (string?)text.Attribute("text")),
+            Is.EqualTo(new[] { "Rating columns", "Score columns", "Player details" }));
+
+        var switches = modal.Descendants("toggle-setting").ToArray();
+        Assert.That(switches.Select(toggle => (string?)toggle.Attribute("value")),
+            Is.EqualTo(new[] { "bl-pp", "ss-pp", "as-ap", "score", "time", "mistakes", "pauses", "avatars", "country", "clans" }));
+        Assert.That(switches.All(toggle => (bool?)toggle.Attribute("apply-on-change") == true), Is.True);
+    }
+
+    [TestCase(71.35f, true)]
+    [TestCase(100f, false)]
+    public void TablePreferredHeightExercisesOverflowAndFit(float viewportHeight, bool overflows)
+    {
+        var pane = Load().Elements("scrollable-settings-container").Last();
+        var rows = pane.Elements().ToArray();
+        var height = rows.Sum(row => Read(row, "pref-height"))
+            + 2 * Read(pane, "pad") + (rows.Length - 1) * Read(pane, "spacing");
+        Assert.That(height > viewportHeight, Is.EqualTo(overflows));
+    }
+
+    private static float Read(XElement element, string attribute) =>
+        float.Parse(element.Attribute(attribute)!.Value, CultureInfo.InvariantCulture);
+}

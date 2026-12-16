@@ -4,7 +4,9 @@ using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
 using BoardX.Core;
 using HMUI;
+using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace BoardX.UI;
 
@@ -12,29 +14,123 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     Action<ScoreDetailsColumns> detailsChanged, Action<string> primaryChanged)
 {
     [UIComponent("columns-modal")] private ModalView _modal = null!;
-    [UIComponent("primary-label")] private TMPro.TMP_Text _primaryLabel = null!;
+    [UIComponent("settings-title")] private TMP_Text _title = null!;
+    [UIComponent("settings-close")] private Button _close = null!;
+    [UIComponent("settings-tabs")] private RectTransform _tabs = null!;
+    [UIComponent("general-tab")] private Button _generalTab = null!;
+    [UIComponent("table-tab")] private Button _tableTab = null!;
+    [UIComponent("general-pane")] private ScrollView _general = null!;
+    [UIComponent("table-pane")] private ScrollView _table = null!;
+    [UIComponent("primary-auto")] private Button _auto = null!;
+    [UIComponent("primary-bl")] private Button _bl = null!;
+    [UIComponent("primary-ss")] private Button _ss = null!;
 
-    internal void Show(GameObject parent, Action<string> logFailure)
+    private (Button Button, SettingsScrollPane Pane)[] _panes = [];
+    private int _selectedTab;
+    private BoardIcons? _icons;
+
+    internal bool IsShown => _modal != null && _modal.isShown;
+
+    internal void Show(GameObject parent, RectTransform table, Action<string> logFailure)
     {
-        if (_modal == null)
+        if (IsShown) return;
+        try
         {
-            try
-            {
-                using var resource = typeof(ColumnSettings).Assembly.GetManifestResourceStream("BoardX.UI.ColumnSettings.bsml")
-                    ?? throw new InvalidOperationException("Column settings markup is missing.");
-                using var reader = new StreamReader(resource);
-                BSMLParser.Instance.Parse(reader.ReadToEnd(), parent, this);
-            }
-            catch (Exception error)
-            {
-                if (_modal != null) UnityEngine.Object.Destroy(_modal.gameObject);
-                _modal = null!;
-                logFailure(error.Message);
-                return;
-            }
+            if (_modal == null) Create(parent);
+            UpdatePrimary();
+            var modal = _modal ?? throw new InvalidOperationException("Settings modal is missing.");
+            modal.Show(false, true, null);
+            BoardModalBounds.GetBlocker(modal).gameObject.SetActive(false);
+            UpdateBounds(table);
+            var canvas = modal.GetComponent<Canvas>();
+            foreach (var (_, pane) in _panes) pane.SetSorting(canvas);
         }
-        if (_primaryLabel != null) _primaryLabel.text = "Primary: " + config.PrimaryLeaderboard;
-        if (_modal != null && !_modal.isShown) _modal.Show(true, true, null);
+        catch (Exception error)
+        {
+            Hide();
+            if (_modal != null) UnityEngine.Object.Destroy(_modal.gameObject);
+            _modal = null!;
+            logFailure(error.Message);
+        }
+    }
+
+    private void Create(GameObject parent)
+    {
+        using var resource = typeof(ColumnSettings).Assembly.GetManifestResourceStream("BoardX.UI.ColumnSettings.bsml")
+            ?? throw new InvalidOperationException("Column settings markup is missing.");
+        using var reader = new StreamReader(resource);
+        BSMLParser.Instance.Parse(reader.ReadToEnd(), parent, this);
+
+        var root = (RectTransform)_modal.transform;
+        var graphics = new BoardStyle.Graphics();
+        var background = graphics.Panel(root, null, BoardStyle.Background, input: true);
+        background.rectTransform.SetAsFirstSibling();
+        Stretch(background.rectTransform, Vector2.zero, Vector2.zero);
+        var templateBackground = root.Find("BG");
+        if (templateBackground != null) templateBackground.gameObject.SetActive(false);
+
+        TopBand(_title.rectTransform, 0, 2, 7, 3, -10, stretch: true);
+        TopBand((RectTransform)_close.transform, 1, 2, 7, -8, -2);
+        TopBand(_tabs, 0, 9, 6, 3, 0, stretch: true);
+
+        var closeIcon = graphics.Panel((RectTransform)_close.transform, null, BoardStyle.Text);
+        closeIcon.sprite = (_icons ??= new BoardIcons()).Get("close");
+        closeIcon.preserveAspect = true;
+        closeIcon.rectTransform.anchorMin = new Vector2(.28f, .29f);
+        closeIcon.rectTransform.anchorMax = new Vector2(.72f, .71f);
+        closeIcon.rectTransform.offsetMin = closeIcon.rectTransform.offsetMax = Vector2.zero;
+        _panes = [(_generalTab, CreatePane(_general)), (_tableTab, CreatePane(_table))];
+        SelectTab(_selectedTab);
+    }
+
+    private static SettingsScrollPane CreatePane(ScrollView scroll)
+    {
+        Stretch((RectTransform)scroll.transform, new Vector2(2, 2), new Vector2(-2, -16));
+        return scroll.gameObject.AddComponent<SettingsScrollPane>().Initialize(scroll);
+    }
+
+    private static void TopBand(RectTransform rect, float anchorX, float top, float height, float left, float right,
+        bool stretch = false)
+    {
+        rect.anchorMin = new Vector2(anchorX, 1);
+        rect.anchorMax = new Vector2(stretch ? 1 : anchorX, 1);
+        rect.offsetMin = new Vector2(left, -top - height);
+        rect.offsetMax = new Vector2(right, -top);
+    }
+
+    private static void Stretch(RectTransform rect, Vector2 min, Vector2 max)
+    {
+        rect.anchorMin = Vector2.zero;
+        rect.anchorMax = Vector2.one;
+        rect.offsetMin = min;
+        rect.offsetMax = max;
+    }
+
+    internal void UpdateBounds(RectTransform table)
+    {
+        if (!IsShown) return;
+        BoardModalBounds.Fit((RectTransform)_modal.transform, table);
+    }
+
+    [UIAction("show-general")] private void ShowGeneral() => SelectTab(0);
+    [UIAction("show-table")] private void ShowTable() => SelectTab(1);
+
+    private void SelectTab(int index)
+    {
+        _selectedTab = index;
+        for (var i = 0; i < _panes.Length; i++)
+        {
+            var (button, pane) = _panes[i];
+            pane.gameObject.SetActive(i == index);
+            MarkSelected(button, i == index);
+        }
+    }
+
+    private static void MarkSelected(Button button, bool selected)
+    {
+        var label = button.GetComponentInChildren<TMP_Text>(true);
+        label.color = selected ? BoardStyle.Accent : BoardStyle.Text;
+        label.fontStyle = selected ? FontStyles.Bold : FontStyles.Normal;
     }
 
     [UIAction("primary-auto")] private void SelectAuto() => SelectPrimary("Auto");
@@ -44,13 +140,30 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     private void SelectPrimary(string choice)
     {
         primaryChanged(choice);
-        if (_primaryLabel != null) _primaryLabel.text = "Primary: " + config.PrimaryLeaderboard;
+        UpdatePrimary();
+    }
+
+    private void UpdatePrimary()
+    {
+        MarkSelected(_auto, config.PrimaryLeaderboard == "Auto");
+        MarkSelected(_bl, config.PrimaryLeaderboard == "BL");
+        MarkSelected(_ss, config.PrimaryLeaderboard == "SS");
     }
 
     [UIAction("close-columns")]
     internal void Hide()
     {
-        if (_modal != null && _modal.isShown) _modal.Hide(false, null);
+        if (IsShown) _modal.Hide(false, null);
+    }
+
+    internal void Dispose()
+    {
+        Hide();
+        if (_modal != null) UnityEngine.Object.Destroy(_modal.gameObject);
+        _modal = null!;
+        _panes = [];
+        _icons?.Dispose();
+        _icons = null;
     }
 
     internal PointsColumns Selection =>

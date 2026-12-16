@@ -130,6 +130,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _root.localScale = Vector3.one;
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
         _root.sizeDelta = new Vector2(width, height);
+        _overview?.UpdateBounds();
         var footerY = height - padding - footer;
         var navigationY = footerY - gap - BoardStyle.NavigationHeight;
         var personalY = navigationY - gap - personalHeight;

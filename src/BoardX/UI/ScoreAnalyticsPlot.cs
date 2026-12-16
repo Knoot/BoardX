@@ -145,16 +145,3 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
         Readout?.Invoke(sample.Time, sample.Accuracy);
     }
 }
-
-internal sealed class ScoreDetailsOutsideClick : MonoBehaviour, IPointerClickHandler
-{
-    internal RectTransform? Table;
-    internal Action? Close;
-
-    public void OnPointerClick(PointerEventData eventData)
-    {
-        if (eventData.button != PointerEventData.InputButton.Left || Table == null) return;
-        var hit = eventData.pointerCurrentRaycast;
-        if (hit.gameObject == gameObject && Table.rect.Contains(Table.InverseTransformPoint(hit.worldPosition))) Close?.Invoke();
-    }
-}
