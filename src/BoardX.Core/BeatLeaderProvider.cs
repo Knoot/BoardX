@@ -108,22 +108,31 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
 
     public static (double? Stars, int? Status) ParseMetadata(MapContext map, string json)
     {
-        var root = ScoreJson.Read(json);
+        var difficulty = FindDifficulty(map, ScoreJson.Read(json));
+        if (difficulty == null) return default;
+        var (stars, status) = ReadDifficulty(difficulty);
+        return (stars > 0 ? stars : null, status);
+    }
+
+    internal static JObject? FindDifficulty(MapContext map, JObject root)
+    {
         var difficulty = root["difficulty"] as JObject;
         var song = root["song"] as JObject;
         if (!StringComparer.OrdinalIgnoreCase.Equals(song?.Value<string>("hash"), map.Hash)
             || difficulty?.Value<string>("difficultyName") != map.Difficulty
-            || difficulty?.Value<string>("modeName") != map.Mode) return default;
+            || difficulty?.Value<string>("modeName") != map.Mode) return null;
+        return difficulty;
+    }
+
+    internal static (double? Stars, int? Status) ReadDifficulty(JObject difficulty)
+    {
 
         var statusToken = difficulty["status"];
         int? status = statusToken?.Type == JTokenType.Integer
             && int.TryParse(statusToken.ToString(Formatting.None), NumberStyles.Integer,
                 CultureInfo.InvariantCulture, out var code) ? code : null;
 
-        var token = difficulty["stars"];
-        if (token?.Type != JTokenType.Integer && token?.Type != JTokenType.Float) return (null, status);
-        var stars = token.Value<double>();
-        return (stars > 0 && !double.IsInfinity(stars) ? stars : null, status);
+        return (ScoreJson.FiniteNumber(difficulty["stars"]), status);
     }
     public static LeaderboardPage Parse(LeaderboardQuery query, string json)
     {

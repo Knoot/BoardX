@@ -40,6 +40,25 @@ public sealed class PlayerProfileTests
     }
 
     [Test]
+    public void BeatLeaderSkillPpUsesOptionalNumericFieldsFromGeneralProfile()
+    {
+        var json = JObject.Parse(Bl);
+        json["techPp"] = 340.25;
+        json["accPp"] = 0;
+        json["passPp"] = JValue.CreateNull();
+        var profile = PlayerProfileService.Parse(RatingProvider.BeatLeader, Id, json.ToString(), DateTimeOffset.UtcNow);
+        Assert.That(profile.Context, Is.EqualTo("General"));
+        Assert.That(profile.TechPp, Is.EqualTo(340.25));
+        Assert.That(profile.AccPp, Is.Zero);
+        Assert.That(profile.PassPp, Is.Null);
+        json["techPp"] = "340.25";
+        json["passPp"] = -1;
+        profile = PlayerProfileService.Parse(RatingProvider.BeatLeader, Id, json.ToString(), DateTimeOffset.UtcNow);
+        Assert.That(profile.TechPp, Is.Null);
+        Assert.That(profile.PassPp, Is.Null);
+    }
+
+    [Test]
     public void ExactIdentityAndNullableMetrics()
     {
         var now = DateTimeOffset.UtcNow;

@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -38,11 +40,16 @@ public sealed class RestRatingMetadataProvider
         var map = key.Map;
         if (key.Provider == RatingProvider.BeatLeader)
         {
-            var (stars, status) = BeatLeaderProvider.ParseMetadata(map, json);
+            var beatLeader = ScoreJson.Read(json);
+            var difficulty = BeatLeaderProvider.FindDifficulty(map, beatLeader);
+            if (difficulty == null) return null;
+            var (stars, status) = BeatLeaderProvider.ReadDifficulty(difficulty);
             if (status is not (>= 0 and <= 7)) return null;
             var labels = new[] { "Unranked", "Nominated", "Qualified", "Ranked", "Unrankable", "Outdated", "Event", "OST" };
             return new RatingMapMetadata(key, status is 2 or 3 ? MapRanking.Ranked : MapRanking.Unranked,
-                labels[status.Value], stars, status is 1 or 2, default);
+                labels[status.Value], stars > 0 ? stars : null, status is 1 or 2, default,
+                beatLeader["id"]?.Type == JTokenType.String ? beatLeader.Value<string>("id") : null,
+                BeatLeader: ReadBeatLeaderRatings(difficulty, status.Value));
         }
         if (key.Provider == RatingProvider.ScoreSaber)
         {
@@ -78,6 +85,41 @@ public sealed class RestRatingMetadataProvider
             Guid.TryParse(match.Value<string>("id"), out var id) ? id.ToString() : null,
             ReadCount(match["statistics"]?["totalScores"]),
             match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"));
+    }
+
+    private static BeatLeaderMapRatings ReadBeatLeaderRatings(JObject difficulty, int status)
+    {
+        var modifiers = difficulty["modifiersRating"] as JObject;
+        IReadOnlyDictionary<string, double>? multipliers = null;
+        if (difficulty["modifierValues"] is JObject values)
+        {
+            var numbers = new Dictionary<string, double>(StringComparer.Ordinal);
+            foreach (var field in values.Properties())
+                if (ScoreJson.FiniteNumber(field.Value, allowNegative: true) is { } value) numbers.Add(field.Name, value);
+            multipliers = new ReadOnlyDictionary<string, double>(numbers);
+        }
+        return new(status, ReadSkills(difficulty, ""), modifiers == null ? null : ReadSkills(modifiers, "ss"),
+            modifiers == null ? null : ReadSkills(modifiers, "fs"), modifiers == null ? null : ReadSkills(modifiers, "sf"), multipliers);
+    }
+
+    private static BeatLeaderSkillRatings ReadSkills(JObject source, string prefix)
+    {
+        var unavailable = new Dictionary<string, BeatLeaderRatingFieldState>(StringComparer.Ordinal);
+        double? Read(string name)
+        {
+            var field = prefix.Length == 0 ? char.ToLowerInvariant(name[0]) + name.Substring(1) : prefix + name;
+            var token = source[field];
+            var number = ScoreJson.FiniteNumber(token);
+            if (!number.HasValue)
+                unavailable[field] = token == null ? BeatLeaderRatingFieldState.Missing
+                    : token.Type == JTokenType.Null ? BeatLeaderRatingFieldState.Null : BeatLeaderRatingFieldState.Invalid;
+            return number;
+        }
+        var stars = Read("Stars");
+        var tech = Read("TechRating");
+        var acc = Read("AccRating");
+        var pass = Read("PassRating");
+        return new(stars, tech, acc, pass, unavailable.Count == 0 ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable));
     }
 
     private static int? ReadCount(JToken? value) => value?.Type == JTokenType.Integer

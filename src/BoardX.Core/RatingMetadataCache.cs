@@ -20,7 +20,15 @@ public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, strin
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
     bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
     [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null,
-    int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null);
+    int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null, BeatLeaderMapRatings? BeatLeader = null,
+    [property: JsonIgnore] bool Authenticated = false);
+
+public enum BeatLeaderRatingFieldState { Missing, Null, Invalid }
+public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double? Acc, double? Pass,
+    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableFields = null);
+public sealed record BeatLeaderMapRatings(int Status, BeatLeaderSkillRatings Normal,
+    BeatLeaderSkillRatings? SlowerSong, BeatLeaderSkillRatings? FasterSong, BeatLeaderSkillRatings? SuperFastSong,
+    IReadOnlyDictionary<string, double>? ModifierValues);
 
 internal static class RatingMetadataPolicy
 {
@@ -59,17 +67,7 @@ public sealed class RatingMetadataCache
         Action<RatingMapMetadata> display, CancellationToken token, bool requireRecentScoreSaberContext = false)
     {
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
-        var saved = await (_disk ??= _path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(_path)));
-        token.ThrowIfCancellationRequested();
-        if (!_restored)
-        {
-            foreach (var entry in saved)
-            {
-                _entries[entry.Key] = entry;
-                _restoredKeys.Add(entry.Key);
-            }
-            _restored = true;
-        }
+        await RestoreAsync(token);
         if (_entries.TryGetValue(key, out var cached))
         {
             display(cached);
@@ -100,6 +98,27 @@ public sealed class RatingMetadataCache
         return current;
     }
 
+    internal async Task<RatingMapMetadata?> GetFreshAsync(RatingMapKey key, CancellationToken token)
+    {
+        await RestoreAsync(token);
+        return _entries.TryGetValue(key, out var entry) && IsFresh(entry) ? entry : null;
+    }
+
+    private async Task RestoreAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (_restored) return;
+        var saved = await (_disk ??= _path == null ? Task.FromResult(Array.Empty<RatingMapMetadata>()) : Task.Run(() => Read(_path)));
+        token.ThrowIfCancellationRequested();
+        if (_restored) return;
+        foreach (var entry in saved)
+        {
+            _entries[entry.Key] = entry;
+            _restoredKeys.Add(entry.Key);
+        }
+        _restored = true;
+    }
+
     private bool IsFresh(RatingMapMetadata metadata)
     {
         var ttl = metadata.Intermediate ? RatingMetadataPolicy.Intermediate
@@ -108,6 +127,7 @@ public sealed class RatingMetadataCache
     }
 
     internal void CancelPending() => _pending.Clear();
+    internal void CancelPending(RatingMapKey key) => _pending.Remove(key);
     public Task FlushAsync() => _save;
     public int? GetGlobalTotal(RatingMapKey key) =>
         _totals.TryGetValue(key, out var total) && _now() - total.At < RatingMetadataPolicy.Count ? total.Total : null;
@@ -126,7 +146,7 @@ public sealed class RatingMetadataCache
         {
             var result = await _load(key, token);
             token.ThrowIfCancellationRequested();
-            if (result == null || result.Key != key || result.Ranking == MapRanking.Unknown) return null;
+            if (result == null || result.Key != key || result.Authenticated || result.Ranking == MapRanking.Unknown) return null;
             if (result.GlobalTotal is int total) RecordGlobalTotal(key, total);
             result = result with { ConfirmedAt = _now() };
             if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))

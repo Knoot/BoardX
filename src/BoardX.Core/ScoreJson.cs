@@ -10,6 +10,12 @@ namespace BoardX.Core;
 
 internal static class ScoreJson
 {
+    internal static double? FiniteNumber(JToken? value, bool allowNegative = false) =>
+        value?.Type is JTokenType.Integer or JTokenType.Float
+        && double.TryParse(value.ToString(Newtonsoft.Json.Formatting.None), System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture, out var number)
+        && !double.IsNaN(number) && !double.IsInfinity(number) && (allowNegative || number >= 0) ? number : null;
+
     internal static JObject Read(string json)
     {
         using var reader = new JsonTextReader(new StringReader(json)) { DateParseHandling = DateParseHandling.None, MaxDepth = 64 };

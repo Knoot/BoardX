@@ -15,7 +15,8 @@ public enum PlayerProfileRequest { Open, Country, Refresh, AfterPlay }
 public sealed record PlayerProfileSnapshot(RatingProvider Provider, string PlayerId,
     PlayerProfileState State, DateTimeOffset RetrievedAt, string? Name = null, string? Country = null,
     int? GlobalRank = null, int? CountryRank = null, double? Total = null, string? Context = null,
-    string? ContextId = null, DateTimeOffset? UpdatedAt = null, ScoreProfile? Details = null);
+    string? ContextId = null, DateTimeOffset? UpdatedAt = null, ScoreProfile? Details = null,
+    double? TechPp = null, double? AccPp = null, double? PassPp = null);
 
 public sealed class PlayerProfileService(LeaderboardHttpTransport transport, DiagnosticJournal? journal = null,
     Func<DateTimeOffset>? clock = null)
@@ -266,7 +267,10 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
             Total(stats?[asr ? "ap" : ss ? "totalPP" : "pp"]),
             ss ? Text(stats?["realmName"]) : asr ? "Overall" : "General",
             Identifier(stats?[asr ? "categoryId" : "realmId"]),
-            ScoreDisplay.IsoTimestamp(Text(root["updatedAt"])), details);
+            ScoreDisplay.IsoTimestamp(Text(root["updatedAt"])), details,
+            ss || asr ? null : ScoreJson.FiniteNumber(root["techPp"]),
+            ss || asr ? null : ScoreJson.FiniteNumber(root["accPp"]),
+            ss || asr ? null : ScoreJson.FiniteNumber(root["passPp"]));
     }
 
     private static string? Text(JToken? value) => value?.Type == JTokenType.String ? value.Value<string>() : null;

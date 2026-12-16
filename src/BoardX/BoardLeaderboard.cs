@@ -30,7 +30,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private readonly BoardConfig _settings;
     private readonly ColumnSettings _columnSettings;
     private readonly IPA.Logging.Logger _logger;
-    private readonly HttpClient _client = new HttpClient();
+    private readonly HttpClient _client = new(new HttpClientHandler { UseCookies = false });
     private readonly LeaderboardHttpTransport _transport;
     private readonly ScoreAnalyticsService _scoreAnalytics;
     private readonly LeaderboardSession _session;
@@ -74,11 +74,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     protected override string leaderboardId => "";
 
     [Inject]
-    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu,
+    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu, BeatLeaderAuthentication authentication,
         [InjectOptional] GamePlatform? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
+        _authentication = authentication;
+        _authPlatform = platformUser;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _friendsHideNa = settings.ScoreSaberFriendsHideNa;
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
@@ -91,7 +93,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), UnityEngine.Application.version.Split('_')[0], _logger.Warn);
         _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
         _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
-        _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true);
+        _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true) { BeatLeaderCooldown = authentication.Cooldown };
         var metadata = new RestRatingMetadataProvider(_transport);
         var cache = new RatingMetadataCache(metadata.LoadAsync,
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
@@ -113,7 +115,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal, getTotal: cache.GetGlobalTotal),
             personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks), pointsColumns: _columnSettings.Selection, metadata: cache,
             journal: _journal, blocks: blocks, missing: missing)
-        { FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal) };
+        {
+            FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal),
+            AuthenticatedRatings = ReadAuthenticatedRatingsAsync,
+            AuthenticationNeeded = () => StartAuthentication(recover: true)
+        };
     }
 
     public void Initialize()
@@ -197,6 +203,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _localPlayer.Changed += OnLocalIdentityChanged;
 #endif
             _localPlayer.SetActive(_menuActive);
+            _authentication.Changed += OnAuthenticationChanged;
+            if (_menuActive) OpenAuthenticationMenu();
             _manager.Register(this);
             var detail = UnityEngine.Object.FindObjectOfType<StandardLevelDetailView>();
             if (detail != null && detail.isActiveAndEnabled && AcceptSelection) ObserveSelection(detail);
@@ -227,6 +235,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        _authentication.Changed -= OnAuthenticationChanged;
+        Cleanup(CloseAuthenticationMenu);
         Cleanup(_imageDiagnostics.Stop);
         var images = _images;
         _images = null;
@@ -302,6 +312,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         UpdateShadowObserver();
         _journal.PauseWrites(!_menuActive);
         _localPlayer.SetActive(_menuActive);
+        if (_menuActive) OpenAuthenticationMenu();
+        else CloseAuthenticationMenu();
         if (!_menuActive)
         {
             CaptureProfileBaseline(_replayReturn != null);
@@ -703,6 +715,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        CloseAuthenticationMenu();
+        if (AcceptSelection) OpenAuthenticationMenu();
         CancelProfiles();
         ClearProfileResearch();
         _profiles.SetAccount(null);

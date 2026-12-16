@@ -1,0 +1,239 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+
+namespace BoardX.Core;
+
+// Mutable state is accessed on the menu thread. The owner survives menu DI recreation.
+internal sealed class BeatLeaderAuthentication : IDisposable
+{
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan RatingLifetime = TimeSpan.FromMinutes(2);
+    private const int RatingCapacity = 128;
+    private readonly Dictionary<RatingMapKey, RatingMapMetadata> _ratings = new();
+    private readonly Action<string> _log;
+    private readonly Action<string>? _debug;
+    private readonly Func<ProviderCooldown, BeatLeaderSessionTransport> _createTransport;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly CancellationTokenSource _shutdown = new();
+    private BeatLeaderSessionTransport? _session;
+    private string? _identity;
+    private Task? _attempt;
+    private Task<string?>? _proof;
+    private DateTimeOffset? _lastAttempt;
+    private bool _rejected;
+    private bool _disposed;
+    private int _generation;
+    private int _proofRequests;
+    private int _signIns;
+    private int _recoveries;
+
+    internal BeatLeaderAuthentication(Action<string> log, Func<ProviderCooldown, BeatLeaderSessionTransport>? createTransport = null,
+        Func<DateTimeOffset>? now = null, Action<string>? debug = null)
+    {
+        _log = log;
+        _createTransport = createTransport ?? (cooldown => new(cooldown));
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        _debug = debug;
+    }
+
+    internal ProviderCooldown Cooldown { get; } = new();
+    internal event Action? Changed;
+
+    internal void SetIdentity(string? identity)
+    {
+        if (_disposed || string.Equals(identity, _identity, StringComparison.Ordinal)) return;
+        _identity = identity;
+        _rejected = false;
+        _lastAttempt = null;
+        Invalidate("identityChanged");
+    }
+
+    internal bool CanAttempt(bool allowRecovery) => !_disposed && !_rejected && _session == null
+        && (_lastAttempt is not { } last || allowRecovery && _now() - last >= RetryInterval);
+
+    internal Task EnsureAsync(string identity, Func<Task<string?>> requestProof, bool allowRecovery, CancellationToken token,
+        Func<CancellationToken, Task<bool>>? verifyCurrentIdentity = null)
+    {
+        if (_disposed || token.IsCancellationRequested || identity != _identity)
+            return Task.CompletedTask;
+        if (_attempt is { IsCompleted: false }) return _attempt;
+        if (_proof is { IsCompleted: false }) return Task.CompletedTask;
+        if (!CanAttempt(allowRecovery)) return Task.CompletedTask;
+        return _attempt = AuthenticateAsync(identity, _generation, requestProof, token, verifyCurrentIdentity);
+    }
+
+    private async Task AuthenticateAsync(string identity, int generation, Func<Task<string?>> requestProof, CancellationToken token,
+        Func<CancellationToken, Task<bool>>? verifyCurrentIdentity)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, _shutdown.Token);
+        BeatLeaderSessionTransport? candidate = null;
+        try
+        {
+            Cooldown.ThrowIfCooling(RatingProvider.BeatLeader);
+            stop.Token.ThrowIfCancellationRequested();
+            if (_lastAttempt.HasValue) _recoveries++;
+            _lastAttempt = _now();
+            _proofRequests++;
+            Report("proof");
+            var pendingProof = _proof = requestProof();
+            string? proof;
+            try { proof = await WaitForProofAsync(pendingProof, stop.Token); }
+            finally
+            {
+                _ = ClearProofAsync(pendingProof);
+            }
+            if (string.IsNullOrEmpty(proof) || generation != _generation) return;
+            if (verifyCurrentIdentity != null && !await verifyCurrentIdentity(stop.Token)) return;
+            candidate = _createTransport(Cooldown);
+            var accepted = await candidate.SignInAsync(proof!, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            if (generation != _generation) return;
+            if (!accepted)
+            {
+                _rejected = true;
+                Report("rejected");
+                return;
+            }
+            if (!candidate.HasCookies)
+            {
+                Report("noSessionCookie");
+                return;
+            }
+            var result = await candidate.ReadIdentityAsync(stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            if (generation != _generation) return;
+            if (result.Code != 200 || !BeatLeaderSessionTransport.MatchesIdentity(result.Body, identity) || !candidate.HasCookies)
+            {
+                _rejected = result.Code is 200 or 401 or 403;
+                Report(result.Code == 200 ? "identityMismatch" : "identityHttp" + result.Code);
+                return;
+            }
+            if (verifyCurrentIdentity != null && !await verifyCurrentIdentity(stop.Token)) return;
+            stop.Token.ThrowIfCancellationRequested();
+            if (generation != _generation) return;
+            _signIns += candidate.SignInRequests;
+            _session = candidate;
+            candidate = null;
+            _generation++;
+            Report("identityVerified");
+            Changed?.Invoke();
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { Report("cancelled"); }
+        catch (Exception error)
+        {
+            Report(error is ProviderException { StatusCode: { } status }
+                ? "http" + status : error.GetType().Name);
+        }
+        finally
+        {
+            if (candidate != null)
+            {
+                _signIns += candidate.SignInRequests;
+                candidate.Dispose();
+                Report("attemptFinished");
+            }
+        }
+    }
+
+    private async Task ClearProofAsync(Task<string?> proof)
+    {
+        // Retain the slot while the game owns the operation, even after BoardX stops waiting.
+        try { await proof; }
+        catch { }
+        finally { if (ReferenceEquals(_proof, proof)) _proof = null; }
+    }
+
+    private static async Task<string?> WaitForProofAsync(Task<string?> proof, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(22));
+        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = timeout.Token.Register(() => cancelled.TrySetResult(true));
+        await Task.WhenAny(proof, cancelled.Task);
+        timeout.Token.ThrowIfCancellationRequested();
+        return await proof;
+    }
+
+    internal bool Ready => _session != null;
+
+    internal async Task<RatingMapMetadata?> ReadRatingsAsync(RatingMapKey key, bool refresh, CancellationToken token)
+    {
+        var session = _session;
+        if (session == null) return null;
+        token.ThrowIfCancellationRequested();
+        if (!session.HasCookies)
+        {
+            Invalidate("sessionExpired");
+            return null;
+        }
+        if (!refresh && _ratings.TryGetValue(key, out var cached) && _now() - cached.ConfirmedAt < RatingLifetime)
+            return cached;
+        _ratings.Remove(key);
+        try
+        {
+            var result = await session.ReadRatingsAsync(key, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(session, _session)) return null;
+            _debug?.Invoke($"BoardX BL metadata authenticated HTTP {result.Code} generation={_generation}");
+            if (result.Code is 401 or 403)
+            {
+                var identity = await session.ReadIdentityAsync(token);
+                if (!token.IsCancellationRequested && ReferenceEquals(session, _session)
+                    && (identity.Code is 204 or 401 || identity.Code == 200
+                        && !BeatLeaderSessionTransport.MatchesIdentity(identity.Body, _identity!)))
+                    Invalidate("sessionExpired");
+                return null;
+            }
+            if (!session.HasCookies)
+            {
+                Invalidate("sessionExpired");
+                return null;
+            }
+            if (result.Code != 200 || RestRatingMetadataProvider.Parse(key, result.Body) is not { } metadata) return null;
+            metadata = metadata with { Authenticated = true, ConfirmedAt = _now() };
+            if (_debug != null && metadata.BeatLeader is { } ratings)
+                _debug($"BoardX BL metadata status={ratings.Status} stars={ratings.Normal.Stars.HasValue} " +
+                    $"tech={ratings.Normal.Tech.HasValue} acc={ratings.Normal.Acc.HasValue} pass={ratings.Normal.Pass.HasValue} " +
+                    $"ss={ratings.SlowerSong?.Stars.HasValue == true} fs={ratings.FasterSong?.Stars.HasValue == true} " +
+                    $"sf={ratings.SuperFastSong?.Stars.HasValue == true}");
+            if (_ratings.Count >= RatingCapacity) _ratings.Remove(_ratings.Values.OrderBy(value => value.ConfirmedAt).First().Key);
+            _ratings[key] = metadata;
+            return metadata;
+        }
+        catch (Exception error) when (error is HttpRequestException or OperationCanceledException or IOException
+            or ProviderException or JsonException or ArgumentException or FormatException or InvalidCastException or OverflowException)
+        {
+            return null;
+        }
+    }
+
+    private void Invalidate(string reason)
+    {
+        var previous = _session;
+        _session = null;
+        _generation++;
+        _ratings.Clear();
+        previous?.Dispose();
+        if (previous == null) return;
+        Report(reason);
+        Changed?.Invoke();
+    }
+
+    private void Report(string stage) =>
+        _log($"BoardX BL auth {stage} generation={_generation} proof={_proofRequests} signin={_signIns} recovery={_recoveries}");
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _shutdown.Cancel();
+        _shutdown.Dispose();
+        Invalidate("disposed");
+        _identity = null;
+    }
+}

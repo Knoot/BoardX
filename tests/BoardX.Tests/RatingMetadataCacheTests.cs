@@ -200,12 +200,61 @@ public sealed class RatingMetadataCacheTests
         Assert.That(requests[1].AbsolutePath, Does.Contain("/players/76561198000000002/"));
     });
 
+    [Test]
+    public void AuthReadyRefreshesOnlyCurrentBeatLeaderMetadataWithoutReloadingScores() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var publicLoads = new List<RatingProvider>();
+        var provider = new Primary();
+        var cache = new RatingMetadataCache((key, _) =>
+        {
+            publicLoads.Add(key.Provider);
+            return Task.FromResult<RatingMapMetadata?>(Entry(key, MapRanking.Unranked));
+        });
+        var session = new LeaderboardSession(provider, metadata: cache);
+        var query = new LeaderboardQuery(RatingProvider.BeatLeader, Map, 2);
+        var ready = false;
+        var privateLoads = 0;
+        var delayed = new TaskCompletionSource<RatingMapMetadata?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.AuthenticatedRatings = (key, _, _) =>
+        {
+            if (!ready) return Task.FromResult<RatingMapMetadata?>(null);
+            privateLoads++;
+            return Task.FromResult<RatingMapMetadata?>(Entry(key, MapRanking.Unranked) with { Difficulty = 5.36, Authenticated = true });
+        };
+        await session.ShowAsync(query);
+        await session.DrainAsync();
+        var page = session.State.Page;
+        Assert.That(session.Ratings[RatingProvider.BeatLeader].Difficulty, Is.Null);
+
+        ready = true;
+        await session.AuthenticationChangedAsync(true);
+        await session.DrainAsync();
+        Assert.That(session.State.Page, Is.SameAs(page));
+        Assert.That(provider.Loads, Is.EqualTo(1));
+        Assert.That(session.Ratings[RatingProvider.BeatLeader].Difficulty, Is.EqualTo(5.36));
+        Assert.That(privateLoads, Is.EqualTo(1));
+        Assert.That(publicLoads, Has.Count.EqualTo(3));
+
+        session.AuthenticatedRatings = (_, _, _) => delayed.Task;
+        await session.AuthenticationChangedAsync(true);
+        session.Hide();
+        delayed.SetResult(Entry(RatingMapKey.For(RatingProvider.BeatLeader, Map), MapRanking.Unranked)
+            with { Difficulty = 8, Authenticated = true });
+        await session.DrainAsync();
+        Assert.That(session.Ratings, Is.Empty);
+    });
+
     private sealed class Primary(bool twoPlayers = false) : ILeaderboardProvider
     {
-        public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken token) =>
-            Task.FromResult(new LeaderboardPage(query, Enumerable.Range(1, twoPlayers ? 2 : 1).Select(index => new ScoreRow(
+        internal int Loads { get; private set; }
+
+        public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken token)
+        {
+            Loads++;
+            return Task.FromResult(new LeaderboardPage(query, Enumerable.Range(1, twoPlayers ? 2 : 1).Select(index => new ScoreRow(
                 new PlayerIdentity(query.ProviderName, "7656119800000000" + index), "primary-" + index,
                 "Player", index, 100, 0.95, 5, null, null)).ToArray(), 20, DateTimeOffset.UtcNow));
+        }
     }
 
     private sealed class Handler(Func<Uri, string> resolve) : HttpMessageHandler

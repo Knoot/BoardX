@@ -30,6 +30,10 @@ public sealed class LeaderboardSession
     private readonly Dictionary<RatingProvider, Task<RatingMapMetadata?>> _ratingLoads = new();
     private readonly Dictionary<RatingProvider, RatingMapMetadata> _ratings = new();
     private CancellationTokenSource? _ratingCancellation;
+    private CancellationTokenSource? _beatLeaderRatingCancellation;
+    private int _authenticationChange;
+    internal Func<RatingMapKey, bool, CancellationToken, Task<RatingMapMetadata?>>? AuthenticatedRatings { get; set; }
+    internal Action? AuthenticationNeeded { get; set; }
     private MapContext? _ratingMap;
     private PointsColumns _pointsColumns;
     private readonly Func<DateTimeOffset> _now;
@@ -134,24 +138,104 @@ public sealed class LeaderboardSession
         foreach (RatingProvider provider in Enum.GetValues(typeof(RatingProvider)))
         {
             if (_ratingLoads.TryGetValue(provider, out var active) && !active.IsCompleted) continue;
-            using var scope = _journal?.EnterCycle(_generation, _loadMode);
-            if (_journal?.CurrentActivity is { } operation) _ratingActivities[provider] = operation;
-            var task = _metadata!.ResolveAsync(RatingMapKey.For(provider, map), refresh, value =>
-            {
-                if (token.IsCancellationRequested) return;
-                _ratings[provider] = value;
-                RatingsChanged?.Invoke();
-            }, token, requireRecentScoreSaberContext: friends && provider == RatingProvider.ScoreSaber);
-            _ratingLoads[provider] = task;
-            _pending.Add(task);
-            _ = ForgetAsync(task);
+            StartRating(provider, map, refresh, friends, token);
+
         }
+    }
+
+    internal async Task AuthenticationChangedAsync(bool ready)
+    {
+        if (_ratingMap is not { } map || _ratingCancellation == null) return;
+        var change = ++_authenticationChange;
+        var token = _ratingCancellation.Token;
+        if (!ready && _ratings.TryGetValue(RatingProvider.BeatLeader, out var value) && value.Authenticated)
+        {
+            _ratings.Remove(RatingProvider.BeatLeader);
+            RatingsChanged?.Invoke();
+        }
+        // The original load can still supply ranking status to secondary enrichment.
+        if (_ratingLoads.TryGetValue(RatingProvider.BeatLeader, out var active) && !active.IsCompleted)
+        {
+            try { await active; }
+            catch (OperationCanceledException) { }
+        }
+        if (token.IsCancellationRequested || change != _authenticationChange || ready && CompletePublicBeatLeader(map)) return;
+        StartRating(RatingProvider.BeatLeader, map, false, false, token, demand: false);
+    }
+
+    private bool CompletePublicBeatLeader(MapContext map) =>
+        _ratings.TryGetValue(RatingProvider.BeatLeader, out var current) && current.Key.Map.Equals(map)
+        && CompletePublicBeatLeader(current)
+        && _now() - current.ConfirmedAt < RatingMetadataPolicy.Ranked;
+
+    private static bool CompletePublicBeatLeader(RatingMapMetadata current) =>
+        !current.Authenticated && current.BeatLeader is
+            { Status: 3, Normal: { Stars: > 0, Tech: not null, Acc: not null, Pass: not null } };
+
+    private void StartRating(RatingProvider provider, MapContext map, bool refresh, bool friends, CancellationToken token, bool demand = true)
+    {
+        using var scope = _journal?.EnterCycle(_generation, _loadMode);
+        if (_journal?.CurrentActivity is { } operation) _ratingActivities[provider] = operation;
+        if (provider == RatingProvider.BeatLeader)
+        {
+            CancelBeatLeaderRating();
+            _beatLeaderRatingCancellation = CancellationTokenSource.CreateLinkedTokenSource(token);
+            token = _beatLeaderRatingCancellation.Token;
+        }
+        var task = ResolveRatingAsync(RatingMapKey.For(provider, map), refresh, friends, demand, token);
+        _ratingLoads[provider] = task;
+        _pending.Add(task);
+        _ = ForgetAsync(task);
+    }
+
+    private async Task<RatingMapMetadata?> ResolveRatingAsync(RatingMapKey key, bool refresh, bool friends, bool demand, CancellationToken token)
+    {
+        void Display(RatingMapMetadata value)
+        {
+            if (token.IsCancellationRequested) return;
+            _ratings[key.Provider] = value;
+            RatingsChanged?.Invoke();
+        }
+        if (key.Provider == RatingProvider.BeatLeader && AuthenticatedRatings != null
+            && (refresh || !CompletePublicBeatLeader(key.Map)))
+        {
+            if (!refresh && await _metadata!.GetFreshAsync(key, token) is { } publicEntry && CompletePublicBeatLeader(publicEntry))
+            {
+                Display(publicEntry);
+                return publicEntry;
+            }
+            if (demand && _journal?.Mode == BoardRunMode.Normal) AuthenticationNeeded?.Invoke();
+            var value = await AuthenticatedRatings(key, refresh, token);
+            if (token.IsCancellationRequested) return null;
+            if (value != null)
+            {
+                Display(value);
+                return value;
+            }
+            if (_ratings.TryGetValue(key.Provider, out var previous) && previous.Authenticated)
+            {
+                _ratings.Remove(key.Provider);
+                RatingsChanged?.Invoke();
+            }
+        }
+        return await _metadata!.ResolveAsync(key, refresh, Display, token,
+            requireRecentScoreSaberContext: friends && key.Provider == RatingProvider.ScoreSaber);
+    }
+
+    private void CancelBeatLeaderRating()
+    {
+        if (_beatLeaderRatingCancellation == null) return;
+        _beatLeaderRatingCancellation.Cancel();
+        _beatLeaderRatingCancellation.Dispose();
+        _beatLeaderRatingCancellation = null;
+        if (_ratingMap != null) _metadata?.CancelPending(RatingMapKey.For(RatingProvider.BeatLeader, _ratingMap));
     }
 
     private void CancelRatings(bool keepDisplay = false, string reason = "selectionChanged")
     {
         foreach (var activity in _ratingActivities.Values) activity.CancellationReason = reason;
         _ratingActivities.Clear();
+        CancelBeatLeaderRating();
         _ratingCancellation?.Cancel();
         _ratingCancellation?.Dispose();
         _ratingCancellation = null;

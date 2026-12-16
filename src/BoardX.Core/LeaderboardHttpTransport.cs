@@ -2,7 +2,6 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
-using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -21,10 +20,11 @@ public sealed class LeaderboardHttpTransport : IDisposable
     private readonly SemaphoreSlim _scoreGate = new SemaphoreSlim(1, 1);
     private readonly SemaphoreSlim[]? _providerScoreGates;
     private readonly SemaphoreSlim[] _metadataGates = { new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1), new SemaphoreSlim(1, 1) };
-    private readonly object _backoffLock = new object();
+    internal static readonly string UserAgent = "BoardX/" + typeof(LeaderboardHttpTransport).Assembly.GetName().Version!.ToString(3);
+    private readonly ProviderCooldown _cooldown = new();
+    internal ProviderCooldown? BeatLeaderCooldown { get; set; }
     private long _normalRequests;
     public long NormalRequestsSent => Interlocked.Read(ref _normalRequests);
-    private readonly DateTimeOffset[] _retryAt = new DateTimeOffset[3];
     // The caller owns the client; one client is reused for the entire menu scope.
     public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null, DiagnosticJournal? journal = null,
         bool parallelProviders = false)
@@ -61,6 +61,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             _journal?.Record(mode, "httpCancelled", kind + ":" + phase, provider, executionMs,
                 data: new { queueMs, queuedAt, page, pageSize, correlation, outcome = "cancelled", reason = activity?.CancellationReason ?? "callerOrBudget" });
         var gate = metadata ? _metadataGates[(int)provider] : _providerScoreGates?[(int)provider] ?? _scoreGate;
+        var cooldown = provider == RatingProvider.BeatLeader ? BeatLeaderCooldown ?? _cooldown : _cooldown;
         var entered = true;
         try
         {
@@ -86,12 +87,12 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 _journal?.Record(mode, "httpSuppressed", kind, provider, data: new { correlation, queuedAt, reason = "dispatchGuard" });
                 throw new OperationCanceledException();
             }
-            lock (_backoffLock)
-                if (DateTimeOffset.UtcNow < _retryAt[(int)provider])
-                {
-                    _journal?.Record(mode, "httpSuppressed", kind, provider, data: new { correlation, queuedAt, reason = "providerCooldown", status = 429 });
-                    throw new ProviderException(provider + " rate limit: retry later.", 429, _retryAt[(int)provider] - DateTimeOffset.UtcNow);
-                }
+            try { cooldown.ThrowIfCooling(provider); }
+            catch (ProviderException)
+            {
+                _journal?.Record(mode, "httpSuppressed", kind, provider, data: new { correlation, queuedAt, reason = "providerCooldown", status = 429 });
+                throw;
+            }
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(15));
             long sent = 0;
@@ -103,7 +104,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
             try
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.UserAgent.ParseAdd("BoardX/0.21.4");
+                request.Headers.UserAgent.ParseAdd(UserAgent);
                 cancellationToken.ThrowIfCancellationRequested();
                 onSent?.Invoke();
                 sent = Stopwatch.GetTimestamp();
@@ -116,14 +117,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 if (!response.IsSuccessStatusCode)
                 {
                     if (correlation != null) receivedAt = DateTimeOffset.UtcNow;
-                    TimeSpan? retry = null;
-                    if (response.StatusCode == (HttpStatusCode)429)
-                    {
-                        retry = response.Headers.RetryAfter?.Delta ?? (response.Headers.RetryAfter?.Date - DateTimeOffset.UtcNow)
-                            ?? TimeSpan.FromSeconds(30);
-                        if (retry < TimeSpan.Zero) retry = TimeSpan.Zero;
-                        lock (_backoffLock) _retryAt[(int)provider] = DateTimeOffset.UtcNow + retry.Value;
-                    }
+                    var retry = cooldown.Observe(provider, response);
                     throw new ProviderException(provider + " HTTP " + (int)response.StatusCode + ".", (int)response.StatusCode, retry);
                 }
                 if (response.Content.Headers.ContentLength > MaxResponseBytes) throw new ProviderException(provider + " response is too large.");

@@ -1,8 +1,7 @@
 # Работы после функционального MVP
 
-- [ ] BL Steam consumer. Перенести подтверждённый в Research VI путь в отдельный production этап после проверки lifecycle, изоляции приватного кеша и повторной приёмки Unranked на 1.44.1. [Research VI](research/bl-steam-authentication-vi.md).
-
-- [ ] BL Authentication и подписочные Unranked Stars. Закрыть gate независимого Steam proof, callback isolation и проверки identity. Skill Triangle опирается на проверенные публичные контракты после подтверждения General context и подписочных ответов. [Research IV](research/bl-steam-authentication-iv.md).
+- [x] BL Authentication. Подключить Steam provider, проверку identity, отдельный transport и приватный RAM-кеш. Добавить Unranked Stars и модели для Skill Triangle. [Архитектура](bl-authentication.md)
+- [ ] BL-AUTH-QA. Закрыть игровую приёмку подписочных рейтингов, Soft Restart, coexistence, Shadow/Handoff и независимости в изолированной конфигурации.
 
 Версия 1.0.0 требует явной команды пользователя. До неё используются версии 0.x.x. Задачи выполняются небольшими итерациями с фиксацией результатов и границ проверки.
 
