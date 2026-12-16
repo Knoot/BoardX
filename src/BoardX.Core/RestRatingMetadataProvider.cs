@@ -11,6 +11,7 @@ namespace BoardX.Core;
 
 public sealed class RestRatingMetadataProvider
 {
+    internal const string BeatLeaderHashRoute = "leaderboards/hash/";
     private readonly LeaderboardHttpTransport _transport;
     public RestRatingMetadataProvider(LeaderboardHttpTransport transport) => _transport = transport;
 
@@ -20,8 +21,7 @@ public sealed class RestRatingMetadataProvider
         if (key.Provider == RatingProvider.ScoreSaber && map.Mode != "Standard") return null;
         var url = key.Provider switch
         {
-            RatingProvider.BeatLeader => "https://api.beatleader.com/leaderboard/" + map.Hash + "/" +
-                Uri.EscapeDataString(map.Difficulty) + "/" + Uri.EscapeDataString(map.Mode),
+            RatingProvider.BeatLeader => "https://api.beatleader.com/" + BeatLeaderHashRoute + map.Hash,
             RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash +
                 "/SoloStandard/" + ScoreSaberProvider.DifficultyValue(map).ToString(CultureInfo.InvariantCulture),
             _ => "https://api.accsaber.com/v1/maps/hash/" + map.Hash + "?difficulty=" + RestSecondaryProvider.AsDifficulty(map.Difficulty)
@@ -29,7 +29,7 @@ public sealed class RestRatingMetadataProvider
         try
         {
             var json = await _transport.GetAsync(key.Provider, url, token, metadata: true).ConfigureAwait(false);
-            return _transport.Parse(key.Provider, "metadata", () => Parse(key, json));
+            return _transport.Parse(key.Provider, "metadata", () => key.Provider == RatingProvider.BeatLeader ? ParseBeatLeaderNative(key, json) : Parse(key, json));
         }
         catch (ProviderException error) when (error.StatusCode == 404)
         { return new RatingMapMetadata(key, MapRanking.Unavailable, "Unavailable", null, false, default); }
@@ -43,13 +43,7 @@ public sealed class RestRatingMetadataProvider
             var beatLeader = ScoreJson.Read(json);
             var difficulty = BeatLeaderProvider.FindDifficulty(map, beatLeader);
             if (difficulty == null) return null;
-            var (stars, status) = BeatLeaderProvider.ReadDifficulty(difficulty);
-            if (status is not (>= 0 and <= 7)) return null;
-            var labels = new[] { "Unranked", "Nominated", "Qualified", "Ranked", "Unrankable", "Outdated", "Event", "OST" };
-            return new RatingMapMetadata(key, status is 2 or 3 ? MapRanking.Ranked : MapRanking.Unranked,
-                labels[status.Value], stars > 0 ? stars : null, status is 1 or 2, default,
-                beatLeader["id"]?.Type == JTokenType.String ? beatLeader.Value<string>("id") : null,
-                BeatLeader: ReadBeatLeaderRatings(difficulty, status.Value));
+            return ReadBeatLeaderEntry(key, beatLeader, difficulty, includeRatings: true);
         }
         if (key.Provider == RatingProvider.ScoreSaber)
         {
@@ -87,6 +81,47 @@ public sealed class RestRatingMetadataProvider
             match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"));
     }
 
+    internal static RatingMapMetadata? ParseBeatLeaderNative(RatingMapKey key, string json, RatingMapMetadata? access = null)
+    {
+        var root = ScoreJson.Read(json);
+        if (key.Provider != RatingProvider.BeatLeader || root["song"] is not JObject song
+            || !StringComparer.OrdinalIgnoreCase.Equals(song.Value<string>("hash"), key.Map.Hash)
+            || root["leaderboards"] is not JArray charts) return null;
+
+        JObject? match = null;
+        JObject? difficulty = null;
+        foreach (var chart in charts.OfType<JObject>())
+        {
+            if (chart["difficulty"] is not JObject candidate
+                || candidate.Value<string>("difficultyName") != key.Map.Difficulty
+                || candidate.Value<string>("modeName") != key.Map.Mode) continue;
+            if (match != null) return null;
+            match = chart;
+            difficulty = candidate;
+        }
+        if (match == null || difficulty == null) return null;
+
+        var entry = ReadBeatLeaderEntry(key, match, difficulty, includeRatings: access != null || BeatLeaderProvider.ReadDifficulty(difficulty).Status == 3);
+        if (access == null) return entry;
+        if (entry == null || access.Key != key || access.Difficulty is not > 0 || entry.Difficulty is not > 0
+            || entry.Status != access.Status || entry.LeaderboardId == null || entry.LeaderboardId != access.LeaderboardId
+            || entry.BeatLeaderDifficultyId is not > 0 || entry.BeatLeaderDifficultyId != access.BeatLeaderDifficultyId)
+            return null;
+        return entry;
+    }
+
+    private static RatingMapMetadata? ReadBeatLeaderEntry(RatingMapKey key, JObject chart, JObject difficulty, bool includeRatings)
+    {
+        var (stars, status) = BeatLeaderProvider.ReadDifficulty(difficulty);
+        if (status is not (>= 0 and <= 7)) return null;
+        var labels = new[] { "Unranked", "Nominated", "Qualified", "Ranked", "Unrankable", "Outdated", "Event", "OST" };
+        return new RatingMapMetadata(key, status is 2 or 3 ? MapRanking.Ranked : MapRanking.Unranked,
+            labels[status.Value], includeRatings && stars > 0 ? stars : null, status is 1 or 2, default,
+            chart["id"]?.Type == JTokenType.String ? chart.Value<string>("id") : null,
+            BeatLeader: includeRatings ? ReadBeatLeaderRatings(difficulty, status.Value) : null,
+            BeatLeaderDifficultyId: ReadCount(difficulty["id"]));
+    }
+
     private static BeatLeaderMapRatings ReadBeatLeaderRatings(JObject difficulty, int status)
     {
         var modifiers = difficulty["modifiersRating"] as JObject;
@@ -103,9 +138,15 @@ public sealed class RestRatingMetadataProvider
             }
             multipliers = new ReadOnlyDictionary<string, double>(numbers);
         }
+        var additionalProfiles = modifiers?.Properties()
+            .Where(field => field.Name.EndsWith("Stars", StringComparison.Ordinal) && field.Name.Length > 5
+                && field.Name is not ("ssStars" or "fsStars" or "sfStars"))
+            .ToDictionary(field => field.Name.Substring(0, field.Name.Length - 5),
+                field => ReadSkills(modifiers, field.Name.Substring(0, field.Name.Length - 5)), StringComparer.Ordinal);
         return new(status, ReadSkills(difficulty, ""), modifiers == null ? null : ReadSkills(modifiers, "ss"),
             modifiers == null ? null : ReadSkills(modifiers, "fs"), modifiers == null ? null : ReadSkills(modifiers, "sf"), multipliers,
-            unavailable == null ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable));
+            unavailable == null ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable),
+            additionalProfiles is { Count: > 0 } ? new ReadOnlyDictionary<string, BeatLeaderSkillRatings>(additionalProfiles) : null);
     }
 
     private static BeatLeaderSkillRatings ReadSkills(JObject source, string prefix)

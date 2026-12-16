@@ -13,15 +13,17 @@ public enum MapRanking { Unknown, Ranked, Unranked, Unavailable }
 
 public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, string Context)
 {
+    internal const string BeatLeaderNativeContext = "native-hash-v1";
+
     public static RatingMapKey For(RatingProvider provider, MapContext map) => new RatingMapKey(provider, map,
-        provider == RatingProvider.BeatLeader ? "general" : provider == RatingProvider.ScoreSaber ? "active-realm" : "ranked");
+        provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? "active-realm" : "ranked");
 }
 
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
     bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
     [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null,
     int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null, BeatLeaderMapRatings? BeatLeader = null,
-    [property: JsonIgnore] bool Authenticated = false);
+    [property: JsonIgnore] bool Authenticated = false, int? BeatLeaderDifficultyId = null);
 
 public enum BeatLeaderRatingFieldState { Missing, Null, Invalid }
 public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double? Acc, double? Pass,
@@ -29,7 +31,8 @@ public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double?
 public sealed record BeatLeaderMapRatings(int Status, BeatLeaderSkillRatings Normal,
     BeatLeaderSkillRatings? SlowerSong, BeatLeaderSkillRatings? FasterSong, BeatLeaderSkillRatings? SuperFastSong,
     IReadOnlyDictionary<string, double>? ModifierValues,
-    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableModifierValues = null);
+    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableModifierValues = null,
+    IReadOnlyDictionary<string, BeatLeaderSkillRatings>? AdditionalProfiles = null);
 
 internal static class RatingMetadataPolicy
 {
@@ -176,6 +179,7 @@ public sealed class RatingMetadataCache
             if (!File.Exists(path) || new FileInfo(path).Length > 2 * 1024 * 1024) return Array.Empty<RatingMapMetadata>();
             return (JsonConvert.DeserializeObject<RatingMapMetadata[]>(File.ReadAllText(path)) ?? Array.Empty<RatingMapMetadata>())
                 .Where(entry => entry?.Key?.Map != null && entry.Ranking is MapRanking.Ranked or MapRanking.Unranked or MapRanking.Unavailable)
+                .Where(entry => entry.Key.Provider != RatingProvider.BeatLeader || entry.Key.Context == RatingMapKey.BeatLeaderNativeContext)
                 .Take(RatingMetadataPolicy.Capacity).ToArray();
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is ArgumentException)

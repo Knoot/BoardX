@@ -33,11 +33,12 @@ public sealed class BeatLeaderAuthenticationTests
         var map = await auth.ReadRatingsAsync(Key, false, menu.Token);
         Assert.That(map?.Difficulty, Is.EqualTo(5.36));
         Assert.That(map?.Authenticated, Is.True);
+        Assert.That(map?.BeatLeader?.ModifierValues, Is.Null);
         menu.Cancel();
         auth.SetIdentity(Identity);
         await auth.EnsureAsync(Identity, () => throw new AssertionException("duplicate proof"), false, Token);
         Assert.That(await auth.ReadRatingsAsync(Key, false, Token), Is.SameAs(map));
-        Assert.That(server.Paths, Has.Count.EqualTo(3));
+        Assert.That(server.Paths, Has.Count.EqualTo(4));
 
         server.Now += TimeSpan.FromMinutes(2);
         Assert.That(await auth.ReadRatingsAsync(Key, false, Token), Is.Not.SameAs(map));
@@ -191,8 +192,21 @@ public sealed class BeatLeaderAuthenticationTests
         Assert.That(server.Paths.Count(path => path.EndsWith(Key.Map.Hash + "/Expert/Standard", StringComparison.Ordinal)), Is.EqualTo(2));
     });
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void NativeRatingsRequireAnEntitledMatchingChart(bool granted) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server { NativeId = "other" };
+        if (!granted) server.GrantRatings = "\"stars\":null";
+        using var auth = server.CreateAuthentication();
+        auth.SetIdentity(Identity);
+        await auth.EnsureAsync(Identity, RequestProof, false, Token);
+        Assert.That(await auth.ReadRatingsAsync(Key, false, Token), Is.Null);
+        Assert.That(server.Paths.Count(path => path.StartsWith("GET /leaderboards/hash/")), Is.EqualTo(granted ? 1 : 0));
+    });
+
     private static string Ratings(string fields, string? hash = null) =>
-        $$$"""{"id":"chart","song":{"hash":"{{{hash ?? Key.Map.Hash}}}"},"difficulty":{"difficultyName":"Expert","modeName":"Standard","status":0,{{{fields}}}}}""";
+        $$$"""{"id":"chart","song":{"hash":"{{{hash ?? Key.Map.Hash}}}"},"difficulty":{"id":42,"difficultyName":"Expert","modeName":"Standard","status":0,{{{fields}}}}}""";
 
     private sealed class Server
     {
@@ -206,6 +220,8 @@ public sealed class BeatLeaderAuthenticationTests
         internal int UserStatus = 200;
         internal int RatingStatus = 200;
         internal string UserBody = Identity;
+        internal string GrantRatings = "\"stars\":5.36,\"modifierValues\":{\"no\":-0.2}";
+        internal string NativeId = "chart";
         internal BeatLeaderAuthentication CreateAuthentication() =>
             new(_ => { }, cooldown => new(cooldown, cookies => new Handler(this, cookies)), () => Now);
     }
@@ -229,9 +245,22 @@ public sealed class BeatLeaderAuthenticationTests
             }
             if (uri.AbsolutePath == "/user/id")
                 return new HttpResponseMessage((HttpStatusCode)server.UserStatus) { Content = new StringContent(server.UserBody) };
+            if (uri.AbsolutePath.StartsWith("/leaderboards/hash/", StringComparison.Ordinal))
+            {
+                var nativeHash = uri.AbsolutePath.Split('/')[3];
+                var old = Newtonsoft.Json.Linq.JObject.Parse(Ratings("\"stars\":5.36", nativeHash));
+                var chart = new Newtonsoft.Json.Linq.JObject
+                {
+                    ["id"] = server.NativeId,
+                    ["difficulty"] = old["difficulty"]!.DeepClone()
+                };
+                old["leaderboards"] = new Newtonsoft.Json.Linq.JArray(chart);
+                old.Remove("difficulty");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(old.ToString()) };
+            }
             var hash = uri.AbsolutePath.Split('/').ElementAtOrDefault(2);
             return new HttpResponseMessage((HttpStatusCode)server.RatingStatus)
-                { Content = new StringContent(Ratings("\"stars\":5.36", hash)) };
+                { Content = new StringContent(Ratings(server.GrantRatings, hash)) };
         }
 
         protected override void Dispose(bool disposing)

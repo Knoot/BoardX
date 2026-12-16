@@ -56,6 +56,12 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
         return ReadAsync("leaderboard/" + map.Hash + "/" + Segment(map.Difficulty) + "/" + Segment(map.Mode), token);
     }
 
+    internal Task<(int Code, string Body)> ReadNativeRatingsAsync(RatingMapKey key, CancellationToken token)
+    {
+        if (key.Provider != RatingProvider.BeatLeader) throw new ArgumentException(nameof(key));
+        return ReadAsync(RestRatingMetadataProvider.BeatLeaderHashRoute + key.Map.Hash, token);
+    }
+
     private static string Segment(string value) => value is "." or ".." || value.Contains('/') || value.Contains('\\') || value.Contains('%')
         ? throw new ArgumentException("Invalid path segment.") : Uri.EscapeDataString(value);
 

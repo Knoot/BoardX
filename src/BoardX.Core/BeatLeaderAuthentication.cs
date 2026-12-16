@@ -194,7 +194,14 @@ internal sealed class BeatLeaderAuthentication : IDisposable
                 Invalidate("sessionExpired");
                 return null;
             }
-            if (result.Code != 200 || RestRatingMetadataProvider.Parse(key, result.Body) is not { } metadata) return null;
+            // The hash route exposes calculated non-ranked ratings publicly. Keep the
+            // per-chart request as the entitlement check, then publish only native data.
+            if (result.Code != 200 || RestRatingMetadataProvider.Parse(key, result.Body) is not
+                { Difficulty: > 0, BeatLeader: { Status: not 3 } } access) return null;
+            var native = await session.ReadNativeRatingsAsync(key, token);
+            if (token.IsCancellationRequested || !ReferenceEquals(session, _session) || !session.HasCookies
+                || native.Code != 200 || RestRatingMetadataProvider.ParseBeatLeaderNative(key, native.Body, access) is not { } metadata)
+                return null;
             metadata = metadata with { Authenticated = true, ConfirmedAt = _now() };
             if (_debug != null && metadata.BeatLeader is { } ratings)
                 _debug($"BoardX BL metadata status={ratings.Status} stars={ratings.Normal.Stars.HasValue} " +

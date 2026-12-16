@@ -1,0 +1,44 @@
+{
+  "song": {
+    "hash": "ef2672ba1018107af512f983e4bcd6e1363a1ca3",
+    "name": "deep fake"
+  },
+  "leaderboards": [
+    {
+      "id": "3015251",
+      "difficulty": {
+        "id": 402631,
+        "difficultyName": "Hard",
+        "modeName": "Standard",
+        "status": 0,
+        "stars": 5.329232,
+        "techRating": 2.977846,
+        "accRating": 6.0418816,
+        "passRating": 2.166091,
+        "modifierValues": null,
+        "modifiersRating": {
+          "ssPassRating": 1.7189204,
+          "ssAccRating": 5.618276,
+          "ssTechRating": 2.476619,
+          "ssStars": 4.9520717,
+          "fsPassRating": 2.552113,
+          "fsAccRating": 6.478351,
+          "fsTechRating": 3.3636515,
+          "fsStars": 5.6901035,
+          "sfPassRating": 3.1478224,
+          "sfAccRating": 7.3211904,
+          "sfTechRating": 3.869664,
+          "sfStars": 6.3377504,
+          "bfsPassRating": 2.552113,
+          "bfsAccRating": 6.359217,
+          "bfsTechRating": 3.3636515,
+          "bfsStars": 5.6147723,
+          "bsfPassRating": 3.1478224,
+          "bsfAccRating": 6.9481997,
+          "bsfTechRating": 3.869664,
+          "bsfStars": 6.104387
+        }
+      }
+    }
+  ]
+}
