@@ -45,8 +45,27 @@ public sealed class BoardView : BSMLResourceViewController
     internal ReplayTabController? Replay { get; set; }
     internal Func<BeatmapKey?>? ResolveReplayMapKey { get; set; }
 
-    internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger)
-    { _session = session; _logger = logger; session.Changed += Render; session.RequestFailed += LogFailure; session.EnrichmentChanged += RenderEnrichment; session.PersonalChanged += RenderPersonal; session.RatingsChanged += RenderRatings; }
+    private MapModifierObserver? _modifiers;
+
+    internal void Attach(LeaderboardSession session, IPA.Logging.Logger logger, MapModifierObserver modifiers)
+    {
+        _session = session;
+        _logger = logger;
+        _modifiers = modifiers;
+        modifiers.Changed += RenderModifiers;
+        session.Changed += Render;
+        session.RequestFailed += LogFailure;
+        session.EnrichmentChanged += RenderEnrichment;
+        session.PersonalChanged += RenderPersonal;
+        session.RatingsChanged += RenderRatings;
+    }
+
+    private void RenderModifiers(MapModifierSnapshot modifiers)
+    {
+        if (_visible) _table?.SetMapModifiers(modifiers);
+    }
+
+    internal void InvalidateBeatLeaderRating() => _table?.SetBeatLeaderRating(null, null);
 
     private void LogFailure(LeaderboardQuery query, Exception error) =>
         _logger?.Debug($"BoardX {query.ProviderName}/{query.Context} {query.Map.Hash}/{query.Map.Difficulty}/{query.Map.Mode} page={query.PageNumber}: {error.GetType().Name}: {error.Message}");
@@ -59,6 +78,8 @@ public sealed class BoardView : BSMLResourceViewController
             _table?.ClearRowAvatars();
 
         }
+        if (!Equals(_query?.Map, query?.Map))
+            _table?.SetBeatLeaderRating(_visible ? query?.Map : null, null);
         _query = query; _provider = provider;
         if (_visible && load) StartLoad(false);
     }
@@ -309,6 +330,7 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.SetAvatarsVisible(false);
 
         _table?.HideHint();
+        InvalidateBeatLeaderRating();
         if (wasVisible) VisibilityChanged?.Invoke(false);
     }
     internal void Reload()
@@ -350,12 +372,16 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.UpdateControls(provider, scope, page, navigation);
     private void RenderRatings()
     {
-        if (_visible && _session != null) _table?.RenderRatings(_query?.Map, _session.Ratings);
+        if (!_visible || _session == null || _table == null) return;
+        if (_modifiers != null) _table.SetMapModifiers(_modifiers.Current);
+        _table.RenderRatings(_query?.Map, _session.Ratings);
     }
     internal void Detach()
     {
         Hide();
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
+        if (_modifiers != null) _modifiers.Changed -= RenderModifiers;
+        _modifiers = null;
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
         OpenSettings = null; CloseSettings = null; Refresh = null; PageAction = null; ScopeAction = null;

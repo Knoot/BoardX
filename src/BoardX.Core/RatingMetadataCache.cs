@@ -28,7 +28,8 @@ public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double?
     IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableFields = null);
 public sealed record BeatLeaderMapRatings(int Status, BeatLeaderSkillRatings Normal,
     BeatLeaderSkillRatings? SlowerSong, BeatLeaderSkillRatings? FasterSong, BeatLeaderSkillRatings? SuperFastSong,
-    IReadOnlyDictionary<string, double>? ModifierValues);
+    IReadOnlyDictionary<string, double>? ModifierValues,
+    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableModifierValues = null);
 
 internal static class RatingMetadataPolicy
 {

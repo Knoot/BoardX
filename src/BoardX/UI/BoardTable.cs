@@ -99,6 +99,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             label.raycastTarget = true;
             _ratingHints[i] = CreateHint(label);
         }
+        _ratingLabels[(int)RatingProvider.BeatLeader].gameObject.AddComponent<MapSkillPointer>().Table = this;
         MeasureTypography();
         // The first activation can precede attachment to the game's controller.
         SetBounds(default);
@@ -225,17 +226,20 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var i = 0; i < _ratingLabels.Length; ++i)
         {
             var provider = (RatingProvider)i;
-            var name = provider == RatingProvider.BeatLeader ? "BL" : provider == RatingProvider.ScoreSaber ? "SS" : "AS";
             ratings.TryGetValue(provider, out var metadata);
             if (metadata?.Key.Map.Equals(map) != true) metadata = null;
+            if (provider == RatingProvider.BeatLeader)
+            {
+                SetBeatLeaderRating(map, metadata);
+                continue;
+            }
+            var name = provider == RatingProvider.ScoreSaber ? "SS" : "AS";
             var value = metadata?.Difficulty;
             _ratingLabels[i].text = map == null ? "" : name + " · " + (metadata?.Status ?? "Unknown")
                 + (value.HasValue ? " " + value.Value.ToString("F2", CultureInfo.InvariantCulture)
                     : "");
             if (i < _stars.Length) _stars[i].gameObject.SetActive(map != null && value.HasValue);
-            SetHint(_ratingHints[i], map == null ? "" : provider + " · "
-                + (provider == RatingProvider.AccSaberReloaded ? "Complexity" : "Stars")
-                + (metadata == null ? "" : "\nLast confirmed " + metadata.ConfirmedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)));
+            SetHint(_ratingHints[i], map == null ? "" : RatingHint(provider, metadata));
             if (provider == RatingProvider.ScoreSaber) _scoreSaberAwardsPoints = metadata?.Ranking == MapRanking.Ranked;
         }
         if (_page?.Query.Provider != RatingProvider.ScoreSaber || !_page.Map.Equals(map)) return;
@@ -538,6 +542,7 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     internal void HideHint()
     {
+        SetMapSkillHovered(false);
         foreach (var hint in _controlHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         foreach (var hint in _ratingHints)

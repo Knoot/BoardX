@@ -56,6 +56,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private bool _menuActive;
     private BSMLSettings? _settingsMenu;
     private BoardView? _view;
+    private readonly MapModifierObserver _mapModifierObserver;
     private BoardPanel? _panel;
     private bool _disposed;
     private MapContext? _map;
@@ -75,11 +76,12 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     [Inject]
     public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu, BeatLeaderAuthentication authentication,
-        [InjectOptional] GamePlatform? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
+        [InjectOptional] PlayerDataModel? playerData = null, [InjectOptional] GamePlatform? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
         _authentication = authentication;
+        _mapModifierObserver = new MapModifierObserver(playerData);
         _authPlatform = platformUser;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _friendsHideNa = settings.ScoreSaberFriendsHideNa;
@@ -124,6 +126,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     public void Initialize()
     {
+        _mapModifierObserver.Start();
         _settingsMenu = BSMLSettings.Instance;
         _settingsMenu.AddSettingsMenu("BoardX", "BoardX.UI.ModSettings.bsml", _modSettings);
         ApplySettings();
@@ -133,7 +136,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         _view = BeatSaberUI.CreateViewController<BoardView>();
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
-        _view.Attach(_session, _logger);
+        _view.Attach(_session, _logger, _mapModifierObserver);
         _view.ScoreAnalytics = _scoreAnalytics;
         _view.VisibilityChanged = OnVisibilityChanged;
         _view.LoadStarted = OnProfileTableLoad;
@@ -320,6 +323,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _replayReturn?.ExitMenu();
             _restoredReplayPage = null;
             _view?.CloseScoreOverview();
+            _view?.InvalidateBeatLeaderRating();
             if (_map != null) _session.InvalidatePersonalAfterPlay(_map);
             _detail = null;
             _map = null;
@@ -715,6 +719,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        _view?.InvalidateBeatLeaderRating();
         CloseAuthenticationMenu();
         if (AcceptSelection) OpenAuthenticationMenu();
         CancelProfiles();
@@ -784,6 +789,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _settingsMenu = null;
         Cleanup(_localPlayer.Dispose);
         Cleanup(DestroyViews);
+        Cleanup(_mapModifierObserver.Dispose);
         _map = null; _query = null;
         Cleanup(_session.ClearCache);
         _ = ReleaseTransportAsync();

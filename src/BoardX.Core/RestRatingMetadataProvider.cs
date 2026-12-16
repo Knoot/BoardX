@@ -91,15 +91,21 @@ public sealed class RestRatingMetadataProvider
     {
         var modifiers = difficulty["modifiersRating"] as JObject;
         IReadOnlyDictionary<string, double>? multipliers = null;
+        Dictionary<string, BeatLeaderRatingFieldState>? unavailable = null;
         if (difficulty["modifierValues"] is JObject values)
         {
             var numbers = new Dictionary<string, double>(StringComparer.Ordinal);
             foreach (var field in values.Properties())
+            {
                 if (ScoreJson.FiniteNumber(field.Value, allowNegative: true) is { } value) numbers.Add(field.Name, value);
+                else (unavailable ??= new(StringComparer.Ordinal)).Add(field.Name,
+                    field.Value.Type == JTokenType.Null ? BeatLeaderRatingFieldState.Null : BeatLeaderRatingFieldState.Invalid);
+            }
             multipliers = new ReadOnlyDictionary<string, double>(numbers);
         }
         return new(status, ReadSkills(difficulty, ""), modifiers == null ? null : ReadSkills(modifiers, "ss"),
-            modifiers == null ? null : ReadSkills(modifiers, "fs"), modifiers == null ? null : ReadSkills(modifiers, "sf"), multipliers);
+            modifiers == null ? null : ReadSkills(modifiers, "fs"), modifiers == null ? null : ReadSkills(modifiers, "sf"), multipliers,
+            unavailable == null ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable));
     }
 
     private static BeatLeaderSkillRatings ReadSkills(JObject source, string prefix)
