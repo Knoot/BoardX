@@ -17,11 +17,20 @@ public sealed class PlayerProfileTests
     private const string Id = "76561198000000001";
     private const string Bl = """{"id":"76561198000000001","name":"Test","country":"US","rank":101,"countryRank":11,"pp":1200.25}""";
     private const string Ss = """{"id":76561198000000001,"name":"Test","country":"GB","stats":{"rank":202,"countryRank":22,"totalPP":2300.50,"realmId":7,"realmName":"Standard"}}""";
-    private const string As = """{"userId":"76561198000000001","categoryId":"example","ranking":303,"countryRanking":33,"ap":3400.75,"updatedAt":"2026-11-01T12:00:00Z"}""";
+    private const string OverallId = "b0000000-0000-0000-0000-000000000005";
+    private const string As = """
+        {"id":"76561198000000001","country":"jp","name":"Test","xpRanking":1,"xpCountryRanking":2,
+         "statistics":[
+           {"userId":"76561198000000001","categoryId":"other","ranking":4,"countryRanking":5,"ap":10},
+           {"userId":"76561198000000001","categoryId":"b0000000-0000-0000-0000-000000000005",
+            "ranking":303,"countryRanking":33,"ap":3400.75,"updatedAt":"2026-11-01T12:00:00Z"},
+           {"userId":"76561198000000001","categoryId":"another","ranking":6,"countryRanking":7,"ap":20}
+         ]}
+        """;
 
     [TestCase(RatingProvider.BeatLeader, Bl, 101, 11, 1200.25, "General", null)]
     [TestCase(RatingProvider.ScoreSaber, Ss, 202, 22, 2300.50, "Standard", "7")]
-    [TestCase(RatingProvider.AccSaberReloaded, As, 303, 33, 3400.75, "Overall", "example")]
+    [TestCase(RatingProvider.AccSaberReloaded, As, 303, 33, 3400.75, "Overall", OverallId)]
     public void ReadsProviderMetrics(RatingProvider provider, string json, int rank, int countryRank, double total,
         string context, string? contextId)
     {
@@ -35,7 +44,51 @@ public sealed class PlayerProfileTests
             Assert.That(actual.Context, Is.EqualTo(context));
             Assert.That(actual.ContextId, Is.EqualTo(contextId));
             if (provider == RatingProvider.AccSaberReloaded)
+            {
                 Assert.That(actual.UpdatedAt, Is.EqualTo(DateTimeOffset.Parse("2026-11-01T12:00:00Z")));
+                Assert.That(actual.Country, Is.EqualTo("JP"));
+                Assert.That(actual.Details, Is.Null);
+            }
+        });
+    }
+
+    [TestCase(null)]
+    [TestCase("ZZ")]
+    public void AccSaberKeepsCountryRankWithoutValidCountry(string? country)
+    {
+        var root = JObject.Parse(As);
+        if (country == null) root.Remove("country");
+        else root["country"] = country;
+        var profile = PlayerProfileService.Parse(RatingProvider.AccSaberReloaded, Id, root.ToString(), DateTimeOffset.UtcNow);
+        Assert.That(profile.Country, Is.Null);
+        Assert.That(profile.CountryRank, Is.EqualTo(33));
+    }
+
+    [TestCase("missing overall")]
+    [TestCase("missing metrics")]
+    [TestCase("foreign statistics")]
+    public void AccSaberKeepsCountryWithoutUsableOverallMetrics(string scenario)
+    {
+        var root = JObject.Parse(As);
+        var overall = (JObject)root["statistics"]![1]!;
+        if (scenario == "missing overall") overall.Remove();
+        else if (scenario == "foreign statistics") overall["userId"] = "76561198000000002";
+        else
+        {
+            overall.Remove("ranking");
+            overall["countryRanking"] = JValue.CreateNull();
+            overall.Remove("ap");
+        }
+
+        var profile = PlayerProfileService.Parse(RatingProvider.AccSaberReloaded, Id, root.ToString(), DateTimeOffset.UtcNow);
+        Assert.Multiple(() =>
+        {
+            Assert.That(profile.State, Is.EqualTo(PlayerProfileState.Available));
+            Assert.That(profile.Country, Is.EqualTo("JP"));
+            Assert.That(profile.GlobalRank, Is.Null);
+            Assert.That(profile.CountryRank, Is.Null);
+            Assert.That(profile.Total, Is.Null);
+            Assert.That(profile.ContextId, Is.EqualTo(scenario == "missing metrics" ? OverallId : null));
         });
     }
 
@@ -80,28 +133,30 @@ public sealed class PlayerProfileTests
         });
     }
 
-    [Test]
-    public async Task ExpiredProfileStillResolvesCountryAndRefreshPreservesLastGoodData()
+    [TestCase(RatingProvider.BeatLeader, Bl, "?stats=false", "US")]
+    [TestCase(RatingProvider.AccSaberReloaded, As, "?statistics=true", "JP")]
+    public async Task ExpiredProfileStillResolvesCountryAndRefreshPreservesLastGoodData(
+        RatingProvider provider, string json, string query, string country)
     {
         var time = DateTimeOffset.UtcNow;
         var calls = 0;
         using var client = new HttpClient(new Handler((request, _) =>
         {
-            Assert.That(request.RequestUri!.Query, Is.EqualTo("?stats=false"));
-            return Task.FromResult(++calls == 1 ? Response(Bl) : Response("", HttpStatusCode.TooManyRequests));
+            Assert.That(request.RequestUri!.Query, Is.EqualTo(query));
+            return Task.FromResult(++calls == 1 ? Response(json) : Response("", HttpStatusCode.TooManyRequests));
         }));
         using var transport = new LeaderboardHttpTransport(client);
         var profiles = new PlayerProfileService(transport, clock: () => time);
         profiles.SetAccount(Id);
-        var original = await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Open, default);
-        await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Refresh, default);
+        var original = await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
+        await profiles.GetAsync(provider, Id, PlayerProfileRequest.Refresh, default);
         Assert.That(calls, Is.EqualTo(1));
         time = time.AddMinutes(6);
-        var stale = await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Country, default);
-        Assert.That(stale.Country, Is.EqualTo("US"));
+        var stale = await profiles.GetAsync(provider, Id, PlayerProfileRequest.Country, default);
+        Assert.That(stale.Country, Is.EqualTo(country));
         Assert.That(stale.State, Is.EqualTo(PlayerProfileState.Stale));
         Assert.That(calls, Is.EqualTo(1));
-        var refreshed = await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Open, default);
+        var refreshed = await profiles.GetAsync(provider, Id, PlayerProfileRequest.Open, default);
         Assert.That(refreshed, Is.EqualTo(original with { State = PlayerProfileState.Stale }));
         Assert.That(calls, Is.EqualTo(2));
     }
@@ -190,7 +245,12 @@ public sealed class PlayerProfileTests
         using var client = new HttpClient(new Handler((request, _) =>
         {
             calls++;
-            return Task.FromResult(Response(request.RequestUri!.Host == "scoresaber.com" ? Ss : Bl));
+            return Task.FromResult(Response(request.RequestUri!.Host switch
+            {
+                "scoresaber.com" => Ss,
+                "api.accsaber.com" => As,
+                _ => Bl
+            }));
         }));
         using var transport = new LeaderboardHttpTransport(client);
         var profiles = new PlayerProfileService(transport, clock: () => time);
@@ -200,10 +260,12 @@ public sealed class PlayerProfileTests
         var nationalSs = new LeaderboardQuery(RatingProvider.ScoreSaber, map, 1, LeaderboardScope.Country);
         Assert.That((await resolver.ResolveAsync(national, default)).Country, Is.EqualTo("US"));
         Assert.That((await resolver.ResolveAsync(nationalSs, default)).Country, Is.EqualTo("GB"));
+        var asProfile = await profiles.GetAsync(RatingProvider.AccSaberReloaded, Id, PlayerProfileRequest.Open, default);
+        Assert.That(asProfile.Country, Is.EqualTo("JP"));
         time = time.AddMinutes(9);
         Assert.That((await resolver.ResolveAsync(national, default)).Country, Is.EqualTo("US"));
         Assert.That((await resolver.ResolveAsync(nationalSs, default)).Country, Is.EqualTo("GB"));
-        Assert.That(calls, Is.EqualTo(2));
+        Assert.That(calls, Is.EqualTo(3));
     }
 
     [TestCase(false, 6)]

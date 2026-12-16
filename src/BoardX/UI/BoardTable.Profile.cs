@@ -11,7 +11,6 @@ internal sealed partial class BoardTable
 {
     private const float ProfileHeight = 9.35f;
     private const float ProfileRowHeight = 3.05f;
-    private const float ProfileMetricFont = 3.15f;
     private const float ProfileFlagWidth = 1.8f;
     private const float ProfileFlagHeight = 1.35f;
     private readonly TMP_Text[,] _profileText = new TMP_Text[3, 3];
@@ -51,10 +50,12 @@ internal sealed partial class BoardTable
             for (var row = 0; row < 3; row++)
             {
                 var label = _profileText[row, column] = CreateText(panel, "—");
-                label.alignment = TextAlignmentOptions.Midline;
+                label.alignment = TextAlignmentOptions.MidlineLeft;
                 label.color = BoardStyle.Points((RatingProvider)column);
                 label.raycastTarget = true;
-                FitText(label, ProfileMetricFont);
+                label.fontSize = BoardStyle.LabelFont;
+                ApplyTextLineHeight(label, MeasureText(label, "#0123456789.").y, ProfileRowHeight);
+                FitText(label, BoardStyle.LabelFont);
                 _profileHints[row, column] = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(label.gameObject);
             }
         }
@@ -73,22 +74,21 @@ internal sealed partial class BoardTable
         Place(_profileReplay.rectTransform, identity + metrics + BoardStyle.Gap, .55f,
             Mathf.Max(1, width - identity - metrics - 2 * BoardStyle.Gap), 8.25f);
         const float top = (ProfileHeight - 3 * ProfileRowHeight) / 2;
-        const float globeSize = 1.8f;
-        const float gutter = globeSize + BoardStyle.Gap;
-        const float flagSpace = ProfileFlagWidth + BoardStyle.Gap;
-        var columnWidth = (metrics - gutter) / 3;
-        Place(_profileGlobe.rectTransform, identity, top + (ProfileRowHeight - globeSize) / 2, globeSize, globeSize);
+        const float iconWidth = ProfileFlagWidth + BoardStyle.Gap;
+        var providerWidth = metrics / 3;
+        var textWidth = providerWidth - iconWidth - BoardStyle.Gap;
+        var iconInset = (iconWidth - ProfileFlagWidth) / 2;
+        Place(_profileGlobe.rectTransform, identity + iconInset,
+            top + (ProfileRowHeight - ProfileFlagWidth) / 2, ProfileFlagWidth, ProfileFlagWidth);
         for (var column = 0; column < 3; column++)
         {
-            var left = identity + gutter + column * columnWidth;
-            var countryY = top + ProfileRowHeight;
-            Place(_profileCountryFlags[column].rectTransform, left,
-                countryY + (ProfileRowHeight - ProfileFlagHeight) / 2, ProfileFlagWidth, ProfileFlagHeight);
-            Place(_profileText[0, column].rectTransform, left, top, columnWidth - BoardStyle.Gap, ProfileRowHeight);
-            Place(_profileText[1, column].rectTransform, left + flagSpace, countryY,
-                columnWidth - flagSpace - BoardStyle.Gap, ProfileRowHeight);
-            Place(_profileText[2, column].rectTransform, left, countryY + ProfileRowHeight,
-                columnWidth - BoardStyle.Gap, ProfileRowHeight);
+            var left = identity + column * providerWidth;
+            Place(_profileCountryFlags[column].rectTransform, left + iconInset,
+                top + ProfileRowHeight + (ProfileRowHeight - ProfileFlagHeight) / 2,
+                ProfileFlagWidth, ProfileFlagHeight);
+            for (var row = 0; row < 3; row++)
+                Place(_profileText[row, column].rectTransform, left + iconWidth,
+                    top + row * ProfileRowHeight, textWidth, ProfileRowHeight);
         }
     }
 

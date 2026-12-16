@@ -100,12 +100,17 @@ internal static class ScoreJson
         " SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ" +
         " UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW ";
 
+    internal static string? Country(JToken? value)
+    {
+        var country = ReadString(value)?.ToUpperInvariant();
+        return country?.Length == 2 && CountryCodes.Contains(" " + country + " ", StringComparison.Ordinal)
+            ? country : null;
+    }
+
     internal static ScoreProfile? Profile(JObject? player, RatingProvider provider)
     {
         if (player == null) return null;
-        var country = ReadString(player["country"])?.ToUpperInvariant();
-        if (country == null || country.Length != 2 || !CountryCodes.Contains(" " + country + " ", StringComparison.Ordinal))
-            country = null;
+        var country = Country(player["country"]);
         List<ScoreClan>? clans = null;
         if (provider == RatingProvider.BeatLeader && player["clans"] is JArray entries)
             foreach (var entry in entries)

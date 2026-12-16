@@ -21,6 +21,8 @@ public sealed record PlayerProfileSnapshot(RatingProvider Provider, string Playe
 public sealed class PlayerProfileService(LeaderboardHttpTransport transport, DiagnosticJournal? journal = null,
     Func<DateTimeOffset>? clock = null)
 {
+    // AccSaber's public /v1/categories/overall maps the Overall code to this ID.
+    private const string AccSaberOverallCategoryId = "b0000000-0000-0000-0000-000000000005";
     private static readonly TimeSpan PositiveTtl = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan NegativeTtl = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ManualInterval = TimeSpan.FromSeconds(10);
@@ -231,7 +233,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         {
             RatingProvider.BeatLeader => "https://api.beatleader.com/player/" + key + "?stats=false",
             RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/players/" + key + "/basic",
-            RatingProvider.AccSaberReloaded => "https://api.accsaber.com/v1/users/" + key + "/statistics?category=overall",
+            RatingProvider.AccSaberReloaded => "https://api.accsaber.com/v1/users/" + key + "?statistics=true",
             _ => null
         };
         if (url == null) return new(provider, id, PlayerProfileState.Unsupported, Now);
@@ -256,21 +258,37 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
     internal static PlayerProfileSnapshot Parse(RatingProvider provider, string id, string json, DateTimeOffset now)
     {
         var root = ScoreJson.Read(json);
-        var asr = provider == RatingProvider.AccSaberReloaded;
-        var ss = provider == RatingProvider.ScoreSaber;
-        if (ScoreJson.Id(root[asr ? "userId" : "id"]) != id)
+        if (ScoreJson.Id(root["id"]) != id)
             return new(provider, id, PlayerProfileState.IdentityMismatch, now);
-        var stats = ss ? root["stats"] as JObject : root;
-        var details = asr ? null : ScoreJson.Profile(root, provider);
+
+        if (provider == RatingProvider.AccSaberReloaded)
+        {
+            JObject? overall = null;
+            if (root["statistics"] is JArray categories)
+                foreach (var category in categories)
+                    if (category is JObject stats && Text(stats["categoryId"]) == AccSaberOverallCategoryId
+                        && Identifier(stats["userId"]) == id)
+                    {
+                        overall = stats;
+                        break;
+                    }
+
+            return new(provider, id, PlayerProfileState.Available, now, Country: ScoreJson.Country(root["country"]),
+                GlobalRank: Rank(overall?["ranking"]), CountryRank: Rank(overall?["countryRanking"]),
+                Total: Total(overall?["ap"]), Context: "Overall", ContextId: Text(overall?["categoryId"]),
+                UpdatedAt: ScoreDisplay.IsoTimestamp(Text(overall?["updatedAt"])));
+        }
+
+        var ss = provider == RatingProvider.ScoreSaber;
+        var metrics = ss ? root["stats"] as JObject : root;
+        var details = ScoreJson.Profile(root, provider);
         return new(provider, id, PlayerProfileState.Available, now, details?.Name, details?.Country,
-            Rank(stats?[asr ? "ranking" : "rank"]), Rank(stats?[asr ? "countryRanking" : "countryRank"]),
-            Total(stats?[asr ? "ap" : ss ? "totalPP" : "pp"]),
-            ss ? Text(stats?["realmName"]) : asr ? "Overall" : "General",
-            Identifier(stats?[asr ? "categoryId" : "realmId"]),
+            Rank(metrics?["rank"]), Rank(metrics?["countryRank"]), Total(metrics?[ss ? "totalPP" : "pp"]),
+            ss ? Text(metrics?["realmName"]) : "General", Identifier(metrics?["realmId"]),
             ScoreDisplay.IsoTimestamp(Text(root["updatedAt"])), details,
-            ss || asr ? null : ScoreJson.FiniteNumber(root["techPp"]),
-            ss || asr ? null : ScoreJson.FiniteNumber(root["accPp"]),
-            ss || asr ? null : ScoreJson.FiniteNumber(root["passPp"]));
+            ss ? null : ScoreJson.FiniteNumber(root["techPp"]),
+            ss ? null : ScoreJson.FiniteNumber(root["accPp"]),
+            ss ? null : ScoreJson.FiniteNumber(root["passPp"]));
     }
 
     private static string? Text(JToken? value) => value?.Type == JTokenType.String ? value.Value<string>() : null;

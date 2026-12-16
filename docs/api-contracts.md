@@ -249,3 +249,11 @@ BL и SS запрашивают сетевые блоки по 100. Общий �
 | AccSaber Reloaded | `scoreNoMods` | `timeSet`, ISO 8601 с часовым поясом | `maxCombo`, misses, bomb hits, wall hits, pauses, UUID модификаторов, `blScoreId`, `ssScoreId` |
 
 Неполные ответы сохраняют отсутствующие поля пустыми. UUID AccSaber Reloaded не сравниваются с обозначениями BL и SS. Ссылки AS хранятся как исходные ID. Сопоставимое время хранится отдельно от UI Time и времени получения данных. [Правила сопоставления](play-matching.md).
+
+## AccSaber Reloaded Player Profile в 0.23.4
+
+Публичный `GET /v1/users/{id}?statistics=true` вернул 200 без авторизации. Корневой `id` совпал с ID из публичной таблицы. `country` находится рядом с `statistics[]`. Для Overall используется UUID `b0000000-0000-0000-0000-000000000005`, подтверждённый каталогом. Из выбранной записи BoardX читает `ranking`, `countryRanking`, `ap` и `updatedAt`. Её `userId` должен совпадать с корневым `id`. На проверенном профиле все четыре значения совпали с прежним `GET /v1/users/{id}/statistics?category=overall`. [Публичный каталог Overall](https://api.accsaber.com/v1/categories/overall) · [Исходники сервера](https://github.com/accsaber/accsaber-reloaded-backend).
+
+На одном профиле тела ответов составили 394 и 17 749 байт соответственно. Второй профиль вернул 2 215 байт новым маршрутом, поле `clan` отсутствовало. Парсер допускает отсутствующие или null страну, массив статистики и метрики. Штатное обновление содержит один запрос AS. Каталог категорий использован при проверке контракта.
+
+Публичный ответ также содержит `name`, `avatarUrl`, `cdnAvatarUrl`, `xpRanking`, `xpCountryRanking` и `levelData` с `level`, `progressPercent`, `title`, `xpForCurrentLevel`, `xpForNextLevel`. Запись статистики содержит `scoreXp`. Схема описывает также `totalXp`, `totalScoreXp`, `totalMilestoneXp` и `totalMilestoneSetBonusXp`. В проверенном полном публичном ответе эти поля отсутствовали. BoardX 0.23.4 использует страну и AP-метрики, данные Level/XP оставляет для будущей задачи.
