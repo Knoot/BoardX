@@ -51,7 +51,7 @@ internal sealed partial class BoardTable
             BeatSaberUI.HoverHintController.HideHintInstant(hint);
         SetHint(hint, geometry.HasValue || _beatLeaderMap == null ? "" : RatingHint(RatingProvider.BeatLeader, metadata));
 
-        if (_mapSkillHover.Visible) UpdateMapSkillPanel(rating!, geometry!.Value);
+        if (_mapSkillHover.Visible) UpdateMapSkillPanel(rating!, stars, geometry!.Value);
         else if (_mapSkillPanel != null)
         {
             _mapSkillPanel.gameObject.SetActive(false);
@@ -70,7 +70,7 @@ internal sealed partial class BoardTable
         else if (_mapSkillPanel != null) _mapSkillPanel.gameObject.SetActive(false);
     }
 
-    private void UpdateMapSkillPanel(BeatLeaderSkillRatings rating, SkillTriangleGeometry geometry)
+    private void UpdateMapSkillPanel(BeatLeaderSkillRatings rating, double? stars, SkillTriangleGeometry geometry)
     {
         if (_mapSkillPanel == null)
         {
@@ -105,7 +105,7 @@ internal sealed partial class BoardTable
         _mapSkillLabels![0].text = "Tech: " + FormatRating(rating.Tech!.Value) + "★";
         _mapSkillLabels[1].text = "Acc: " + FormatRating(rating.Acc!.Value) + "★";
         _mapSkillLabels[2].text = "Pass: " + FormatRating(rating.Pass!.Value) + "★";
-        _mapSkillLabels[3].text = rating.Stars is { } stars ? FormatRating(stars) + "★" : "—";
+        _mapSkillLabels[3].text = stars is { } value ? FormatRating(value) + "★" : "—";
         _mapSkillPanel.gameObject.SetActive(true);
     }
 

@@ -8,7 +8,8 @@ internal enum MapRatingSpeed { Normal, Slower, Faster, SuperFast }
 internal enum MapRatingModifiers
 {
     None = 0, NoBombs = 1, NoObstacles = 2, NoArrows = 4, GhostNotes = 8,
-    DisappearingArrows = 16, SmallCubes = 32, ProMode = 64
+    DisappearingArrows = 16, SmallCubes = 32, ProMode = 64, StrictAngles = 128,
+    InstaFail = 256, BatteryEnergy = 512, ZenMode = 1024
 }
 
 internal readonly record struct MapModifierSnapshot(MapRatingSpeed Speed, MapRatingModifiers Active);
@@ -17,10 +18,12 @@ internal static class BeatLeaderEffectiveRatings
 {
     private static readonly (MapRatingModifiers Flag, string Code)[] Coefficients =
     {
+        (MapRatingModifiers.InstaFail, "if"), (MapRatingModifiers.BatteryEnergy, "be"),
         (MapRatingModifiers.NoBombs, "nb"), (MapRatingModifiers.NoObstacles, "no"),
         (MapRatingModifiers.NoArrows, "na"), (MapRatingModifiers.GhostNotes, "gn"),
         (MapRatingModifiers.DisappearingArrows, "da"), (MapRatingModifiers.SmallCubes, "sc"),
-        (MapRatingModifiers.ProMode, "pm")
+        (MapRatingModifiers.ProMode, "pm"), (MapRatingModifiers.StrictAngles, "sa"),
+        (MapRatingModifiers.ZenMode, "zm")
     };
 
     internal static BeatLeaderSkillRatings? Calculate(RatingMapMetadata? metadata, MapModifierSnapshot modifiers)
@@ -41,24 +44,15 @@ internal static class BeatLeaderEffectiveRatings
         double sum = 0;
         if (hasSpeedRatings && ratings.ModifierValues is { } values)
         {
-            void Add(string code)
-            {
-                if (values.TryGetValue(code, out var coefficient)) sum += coefficient;
-            }
-
+            // A server speed profile already covers the active speed. NF is excluded by BeatLeader.
             foreach (var (flag, code) in Coefficients)
-                if ((modifiers.Active & flag) != 0) Add(code);
-            switch (modifiers.Speed)
-            {
-                case MapRatingSpeed.Slower: Add("ss"); break;
-                case MapRatingSpeed.Faster: Add("fs"); break;
-                case MapRatingSpeed.SuperFast: Add("sf"); break;
-            }
+                if ((modifiers.Active & flag) != 0 && values.TryGetValue(code, out var coefficient))
+                    sum += coefficient;
         }
 
         var factor = Valid(1 + sum);
         double? Scale(double? value) => Valid(Valid(value) * factor);
-        return new(Scale(profile.Stars), Scale(profile.Tech), Scale(profile.Acc), Scale(profile.Pass), profile.UnavailableFields);
+        return new(Valid(profile.Stars), Scale(profile.Tech), Scale(profile.Acc), Scale(profile.Pass), profile.UnavailableFields);
     }
 
     internal static double? Valid(double? value) => value is >= 0 and < double.PositiveInfinity ? value : null;

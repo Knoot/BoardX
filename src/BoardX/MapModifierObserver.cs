@@ -59,6 +59,10 @@ internal sealed class MapModifierObserver(PlayerDataModel? model) : IDisposable
         if (modifiers.disappearingArrows) active |= MapRatingModifiers.DisappearingArrows;
         if (modifiers.smallCubes) active |= MapRatingModifiers.SmallCubes;
         if (modifiers.proMode) active |= MapRatingModifiers.ProMode;
+        if (modifiers.strictAngles) active |= MapRatingModifiers.StrictAngles;
+        if (modifiers.instaFail) active |= MapRatingModifiers.InstaFail;
+        if (modifiers.energyType == GameplayModifiers.EnergyType.Battery) active |= MapRatingModifiers.BatteryEnergy;
+        if (modifiers.zenMode) active |= MapRatingModifiers.ZenMode;
         var next = new MapModifierSnapshot(speed, active);
         if (Current == next) return;
         Current = next;
