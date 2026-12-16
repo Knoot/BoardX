@@ -1,6 +1,6 @@
 # Работы после функционального MVP
 
-- [ ] BL Steam consumer. Подтвердить допустимость третьего caller для установленных platform providers и получить от BL условия отдельной read-only сессии. [Research V](research/bl-steam-authentication-v.md).
+- [ ] BL Steam consumer. Перенести подтверждённый в Research VI путь в отдельный production этап после проверки lifecycle, изоляции приватного кеша и повторной приёмки Unranked на 1.44.1. [Research VI](research/bl-steam-authentication-vi.md).
 
 - [ ] BL Authentication и подписочные Unranked Stars. Закрыть gate независимого Steam proof, callback isolation и проверки identity. Skill Triangle опирается на проверенные публичные контракты после подтверждения General context и подписочных ответов. [Research IV](research/bl-steam-authentication-iv.md).
 
