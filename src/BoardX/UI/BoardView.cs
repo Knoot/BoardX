@@ -54,6 +54,11 @@ public sealed class BoardView : BSMLResourceViewController
     private Coroutine? _renderingSnapshot;
     internal ReplayTabController? Replay { get; set; }
     internal Func<BeatmapKey?>? ResolveReplayMapKey { get; set; }
+    internal Func<string?>? LocalReplayPlayer;
+    internal Func<string, IPreviewMediaData?>? LocalCover;
+    internal Func<string?>? ResolveCoverLevel;
+    internal void UpdateMyReplay() => _table?.UpdateMyReplay();
+    internal void InvalidateMyReplay() => _table?.InvalidateMyReplay();
 
     private MapModifierObserver? _modifiers;
 
@@ -82,15 +87,18 @@ public sealed class BoardView : BSMLResourceViewController
 
     internal void SetQuery(LeaderboardQuery? query, RatingProvider provider, bool load = true)
     {
-        if (!Equals(_query, query) || _provider != provider)
+        var changed = !Equals(_query, query) || _provider != provider;
+        var mapChanged = !Equals(_query?.Map, query?.Map);
+        _query = query; _provider = provider;
+        if (changed)
         {
             _table?.CloseOverview();
             _table?.ClearRowAvatars();
 
         }
-        if (!Equals(_query?.Map, query?.Map))
+        if (mapChanged)
             _table?.SetBeatLeaderRating(_visible ? query?.Map : null, null);
-        _query = query; _provider = provider;
+        UpdateMyReplay();
         if (_visible && load) StartLoad(false);
     }
 
@@ -139,6 +147,7 @@ public sealed class BoardView : BSMLResourceViewController
             {
                 _table.CloseOverview();
                 OpenSettings?.Invoke(_root);
+                _table.UpdateMyReplay();
             };
             _table.Refresh = Refresh;
             _table.PageAction = PageAction;
@@ -149,6 +158,10 @@ public sealed class BoardView : BSMLResourceViewController
             _table.OverviewParent = gameObject;
             _table.Replay = Replay;
             _table.ReplayKey = () => ResolveReplayMapKey?.Invoke();
+            _table.MyReplayQuery = () => _query;
+            _table.LocalReplayPlayer = LocalReplayPlayer;
+            _table.LocalCover = LocalCover;
+            _table.ResolveCoverLevel = () => ResolveCoverLevel?.Invoke();
             _table.CanOpenOverview = page => _visible && SettingsShown?.Invoke() != true
                 && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.ScoreAnalytics = ScoreAnalytics;
@@ -344,6 +357,7 @@ public sealed class BoardView : BSMLResourceViewController
             _renderingSnapshot = null;
         }
         ReleaseNativeHeaderMask();
+        _table?.SetMyReplayActive(false);
         CloseSettings?.Invoke();
         _table?.CloseOverview();
         _table?.SetAvatarsVisible(false);
@@ -355,13 +369,18 @@ public sealed class BoardView : BSMLResourceViewController
     internal void Reload()
     {
         if (!_visible) return;
+        InvalidateMyReplay();
         _table?.CloseOverview();
 
         StartLoad(true);
     }
 
     internal void CloseScoreOverview() => _table?.CloseOverview();
-    internal void ReleaseAvatarViews() => _table?.SetAvatarsVisible(false);
+    internal void ReleaseMediaViews()
+    {
+        _table?.SetMyReplayActive(false);
+        _table?.SetAvatarsVisible(false);
+    }
 
     private void StartLoad(bool refresh)
     {
@@ -375,6 +394,7 @@ public sealed class BoardView : BSMLResourceViewController
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
         if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
         _table?.SetAvatarsVisible(true);
+        _table?.SetMyReplayActive(true);
         QueueRenderingSnapshot();
     }
     private async System.Threading.Tasks.Task ObserveAsync(System.Threading.Tasks.Task task)

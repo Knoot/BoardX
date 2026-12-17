@@ -279,14 +279,16 @@ internal sealed partial class BoardTable : MonoBehaviour
         if (state.Page != null && ReferenceEquals(state.Page, _page) && provider == _provider)
         {
             _state = state;
+            UpdateMyReplay();
             UpdateStatus();
             SetHint(_statusHint, HintText(-2, 0));
             HideHint();
             return;
         }
-        CloseOverview();
         _provider = provider;
         _state = state; _page = state.Page; _secondary = null; _personal = null;
+        CloseOverview();
+        UpdateMyReplay();
         HideHint();
         var now = DateTimeOffset.UtcNow;
         for (var i = 0; i < BoardStyle.RowCount; ++i)
@@ -349,10 +351,12 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     internal void RenderPersonal(PersonalScoreSnapshot snapshot)
     {
-        if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(_personal, snapshot)) return;
-        if (_overviewRow == -1 && (snapshot.Status != PersonalStatus.Available || !ReferenceEquals(snapshot.Score, _personal?.Score)))
-            CloseOverview();
+        if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(_personal, snapshot) && !_myReplayInvalidated) return;
+        var close = _overviewRow == -1 && (snapshot.Status != PersonalStatus.Available || !ReferenceEquals(snapshot.Score, _personal?.Score));
         _personal = snapshot;
+        _myReplayInvalidated = false;
+        if (close) CloseOverview();
+        UpdateMyReplay();
         UpdateOwnRow();
         UpdateHints();
     }
@@ -480,11 +484,12 @@ internal sealed partial class BoardTable : MonoBehaviour
             var page = _page;
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
-            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images))
+            (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images, UpdateMyReplay))
                 .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
                     () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true, Prestige, PrestigeOptions,
                     () => VerifiedBeatLeaderProfile, () => ContextualPrestige(index));
             _overviewRow = index;
+            UpdateMyReplay();
         }
         catch (Exception error)
         {
@@ -562,6 +567,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         foreach (var hint in _cellHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         HidePlayerHints();
+        if (_myReplayHint != null) BeatSaberUI.HoverHintController.HideHintInstant(_myReplayHint);
         _profilePrestigeIcon?.HideHint();
         if (_experienceHint != null && _experience.gameObject.activeSelf)
             BeatSaberUI.HoverHintController.HideHintInstant(_experienceHint);

@@ -35,6 +35,7 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     private BoardIcons? _icons;
 
     internal bool IsShown => _modal != null && _modal.isShown;
+    internal Action? Closed;
 
     internal void Show(GameObject parent, RectTransform table, Action<string> logFailure)
     {
@@ -160,7 +161,9 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     [UIAction("close-columns")]
     internal void Hide()
     {
-        if (IsShown) _modal.Hide(false, null);
+        if (!IsShown) return;
+        _modal.Hide(false, null);
+        Closed?.Invoke();
     }
 
     internal void Dispose()

@@ -158,6 +158,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         };
         view.ResizeSettings = _columnSettings.UpdateBounds;
         view.CloseSettings = _columnSettings.Hide;
+        _columnSettings.Closed = () => _view?.UpdateMyReplay();
         view.SettingsShown = () => _columnSettings.IsShown;
         view.Refresh = () =>
         {
@@ -177,6 +178,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         };
         _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug, CaptureReplayPage);
         _view.ResolveReplayMapKey = () => _replayMap;
+        _view.LocalReplayPlayer = () => _localPlayer.CurrentProfileId;
+        _view.LocalCover = ResolveLocalCover;
+        _view.ResolveCoverLevel = () => _coverLevelId;
     }
 
     public override bool ShowForLevel(BeatmapKey? selectedLevel) => _registered;
@@ -277,6 +281,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _detail = null;
         _map = null;
         _replayMap = null;
+        _coverLevelId = null;
         _query = null;
         _runtimeScope = null;
         _runtimeProvider = null;
@@ -312,7 +317,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _images?.SetMenu(active);
         if (!active)
         {
-            _view?.ReleaseAvatarViews();
+            _view?.ReleaseMediaViews();
             ClearShadowAvatars();
         }
         _imageDiagnostics.RecordValidationMenu(active, _replayReturn != null);
@@ -334,6 +339,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _detail = null;
             _map = null;
             _replayMap = null;
+            _coverLevelId = null;
             _pageNumber = 1;
             StopLoading("menuExit");
             _replayTab?.Close();
@@ -374,6 +380,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (_detail != detail) return;
         _detail = null;
+        _coverLevelId = null;
+        _view?.InvalidateMyReplay();
         _beatLeaderObserver?.EndSelection();
         _scoreSaberObserver?.EndSelection();
         StopLoading();
@@ -564,6 +572,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_restoredReplayPage is { } restored && !restored.Map.Equals(map))
             _restoredReplayPage = null;
         _replayMap = map == null ? null : beatmapKey;
+        _coverLevelId = beatmapKey.levelId;
+        _view?.UpdateMyReplay();
         if (Equals(_map, map)) return;
         _pageNumber = 1;
         _restoreIndependentPage = false;
@@ -656,7 +666,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             ResetShadowNavigation();
             query = new LeaderboardQuery(replay.Selection.Provider, _map, 1, replay.Selection.Selection);
         }
-        if (refresh || !Equals(query, _session.State.Page?.Query)) _view.CloseScoreOverview();
+        if (refresh || !Equals(query, _session.State.Page?.Query))
+        {
+            _view.InvalidateMyReplay();
+            _view.CloseScoreOverview();
+        }
         if (query == null || query.Selection == LeaderboardScope.Global
             || !refresh && !query.IsScoreSaberFriends && query.PlayerId != null
                 && (query.Selection == LeaderboardScope.Following || query.Country != null))
@@ -725,6 +739,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        _view?.InvalidateMyReplay();
         _view?.CloseScoreOverview();
         _view?.InvalidateBeatLeaderRating();
         CloseAuthenticationMenu();

@@ -15,7 +15,8 @@ using Object = UnityEngine.Object;
 namespace BoardX.UI;
 
 internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
-    Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics, Images.ImageService? images) : IDisposable
+    Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics, Images.ImageService? images,
+    Action closed) : IDisposable
 {
     private static readonly string[] Tabs = { "Overview", "Technical", "Accuracy", "Grid", "Graph", "Replay" };
     private static readonly string[] Metrics = { "Date", "Headset", "Controllers", "Score", "Accuracy", "PP", "Pauses",
@@ -236,6 +237,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
 
     internal void Hide()
     {
+        var wasShown = IsShown;
         _prestige?.Clear();
         _localProfile = null;
         _contextualProfile = null;
@@ -258,6 +260,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             _modal.Hide(false, null);
         }
         _current = null;
+        if (wasShown) closed();
     }
 
     internal void SetPrestige(PrestigeSettings settings)

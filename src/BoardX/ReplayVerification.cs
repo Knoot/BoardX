@@ -246,9 +246,9 @@ internal sealed class ReplayVerification : IDisposable
         }
         token.ThrowIfCancellationRequested();
         progress("Checking replay");
-        if (contract.Status.GetValue(request) is not HttpStatusCode status
-            || !ReplayRules.IsCompletedDownload((int)status, contract.State.GetValue(request)?.ToString()))
-            throw new ReplayUnavailableException("BL replay download failed");
+        var status = contract.Status.GetValue(request) as HttpStatusCode?;
+        if (status == null || !ReplayRules.IsCompletedDownload((int)status, contract.State.GetValue(request)?.ToString()))
+            throw new ReplayUnavailableException("BL replay download failed", missing: status is HttpStatusCode.NotFound or HttpStatusCode.Gone);
         var replay = contract.Result.GetValue(request) ?? throw new ReplayUnavailableException("BL replay response was empty");
         if (!Matches(score, _replayInfoField.GetValue(replay), false))
             throw new ReplayUnavailableException("BL replay does not match the selected result");

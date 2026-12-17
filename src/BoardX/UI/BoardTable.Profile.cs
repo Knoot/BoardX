@@ -55,13 +55,7 @@ internal sealed partial class BoardTable
         _experienceLevel.raycastTarget = false;
         _experienceHint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(_experience.gameObject);
         _experience.gameObject.SetActive(false);
-        _profileReplay = _graphics.Panel(panel, _rounded, BoardStyle.Alternate);
-        _profileReplayIcon = _graphics.Panel(_profileReplay.rectTransform, null, BoardStyle.Secondary);
-        _profileReplayIcon.sprite = _icons.Get("next");
-        _profileReplayIcon.preserveAspect = true;
-        _profileReplayIcon.rectTransform.anchorMin = new Vector2(.35f, .25f);
-        _profileReplayIcon.rectTransform.anchorMax = new Vector2(.65f, .75f);
-        _profileReplayIcon.rectTransform.offsetMin = _profileReplayIcon.rectTransform.offsetMax = Vector2.zero;
+        CreateMyReplay(panel);
         _profileGlobe = _graphics.Panel(panel, _icons.Get("globe"), BoardStyle.Secondary);
         _profileGlobe.preserveAspect = true;
         for (var column = 0; column < 3; column++)

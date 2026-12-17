@@ -76,10 +76,10 @@ internal sealed class ScoreSaberReplay
         catch (Exception error) when (ReplayRules.IsMissingScoreSaberReplay(ApiStatus(error)))
         {
             token.ThrowIfCancellationRequested();
-            return "No replay available for this ScoreSaber score";
+            return ReplayRules.MissingScoreSaberReplay;
         }
         token.ThrowIfCancellationRequested();
-        if (bytes == null || bytes.Length == 0) return "No replay available for this ScoreSaber score";
+        if (bytes == null || bytes.Length == 0) return ReplayRules.MissingScoreSaberReplay;
         var codes = (score.Modifiers ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
         var gameplay = _gameplayModifiers.GetValue(_modifiers.Invoke(null, new object[] { codes, false }));
         if (gameplay == null) return "SS replay modifiers unavailable";

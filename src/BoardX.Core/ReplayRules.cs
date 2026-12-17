@@ -5,6 +5,7 @@ namespace BoardX.Core;
 
 internal static class ReplayRules
 {
+    internal const string MissingScoreSaberReplay = "No replay available for this ScoreSaber score";
     internal static bool TryScoreId(string? value, out int id) =>
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out id) && id > 0;
 
@@ -18,6 +19,9 @@ internal static class ReplayRules
     }
 
     internal static bool IsMissingScoreSaberReplay(int? status) => status is 404 or 410;
+
+    internal static string? BeatLeaderSourceUnavailable(Uri? replayUri, bool saved, string? downloadError) =>
+        saved ? null : downloadError ?? (replayUri == null ? "Replay unavailable" : null);
 
     internal static bool IsSaved(string? status) => status is "Unloaded" or "Loading" or "Loaded";
 

@@ -1,3 +1,4 @@
+using BoardX.Core;
 using TMPro;
 using UnityEngine;
 
@@ -39,9 +40,9 @@ internal sealed partial class ScoreOverviewModal
         BoardTable.Place((RectTransform)_watch.Button.transform, 26, 32, 22, 7);
         _watchLabel = Label((RectTransform)_watch.Button.transform, "replay watch", "Watch replay", 0, 0, 22, 7, 3);
         _watchLabel.alignment = TextAlignmentOptions.Center;
-        _watch.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(false); });
+        _watch.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, false); });
         _save = Button(_replayContent, "Save replay", ReplayIcon(4), 51, 32, 7, Color.white);
-        _save.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(true); });
+        _save.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, true); });
         _replayStatus = Label(_replayContent, "replay status", "", 4, 41, 70, 6, 2.8f);
         _replayStatus.alignment = TextAlignmentOptions.Center;
         _replayStatus.raycastTarget = true;
@@ -61,12 +62,12 @@ internal sealed partial class ScoreOverviewModal
             if (showReplay && _current != null && _isCurrent != null)
             {
                 replay.Changed += UpdateReplay;
-                replay.Open(_current, _replayKey, _isCurrent);
+                replay.Open(ReplayOwner.ScoreDetails, _current, _replayKey, _isCurrent);
             }
             else
             {
                 replay.Changed -= UpdateReplay;
-                replay.Close();
+                replay.Close(ReplayOwner.ScoreDetails);
             }
         }
         if (showReplay) UpdateReplay();
@@ -75,7 +76,7 @@ internal sealed partial class ScoreOverviewModal
 
     private void UpdateReplay()
     {
-        if (!_replayVisible || !IsShown) return;
+        if (!_replayVisible || !IsShown || replay != null && !replay.Owns(ReplayOwner.ScoreDetails)) return;
         if (replay?.Status == "Opened in Replay Manager") { Hide(); return; }
         var bl = _current?.Provider == BoardX.Core.RatingProvider.BeatLeader;
         var state = replay?.Options ?? default;

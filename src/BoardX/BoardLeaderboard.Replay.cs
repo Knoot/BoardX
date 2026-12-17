@@ -8,14 +8,25 @@ internal sealed partial class BoardLeaderboard
 {
     private ReplayPageReturn? _replayReturn;
     private LeaderboardQuery? _restoredReplayPage;
+    private ReplayOwner _replayReturnOwner;
+    private BeatmapLevelsModel? _coverLevels;
+    private string? _coverLevelId;
 
-    private Action<bool>? CaptureReplayPage(ScoreOverview score)
+    private IPreviewMediaData? ResolveLocalCover(string levelId)
+    {
+        _coverLevels ??= _levels ?? _menu.TryResolve(typeof(BeatmapLevelsModel)) as BeatmapLevelsModel;
+        var preview = _coverLevels?.GetBeatmapLevel(levelId)?.previewMediaData;
+        return preview is FileSystemPreviewMediaData or StaticPreviewMediaData ? preview : null;
+    }
+
+    private Action<bool>? CaptureReplayPage(ScoreOverview score, ReplayOwner owner)
     {
         var page = _session.State.Page?.Query;
         if (!AcceptSelection || _view?.Visible != true || page == null || !page.Equals(_query)
             || page.Provider != score.Provider || !page.Map.Equals(score.Map)) return null;
         var pending = _replayReturn = new ReplayPageReturn(page);
-        _logger.Debug($"Replay page saved: {page.Provider}/{page.Selection} {page.PageNumber}");
+        _replayReturnOwner = owner;
+        _logger.Debug($"{owner} replay page saved: {page.Provider}/{page.Selection} {page.PageNumber}");
         return launched =>
         {
             if (!ReferenceEquals(pending, _replayReturn)) return;
@@ -31,7 +42,7 @@ internal sealed partial class BoardLeaderboard
 
     private void RejectReplayPage(string reason)
     {
-        if (_replayReturn != null) _logger.Debug("Replay page rejected: " + reason);
+        if (_replayReturn != null) _logger.Debug($"{_replayReturnOwner} replay page rejected: {reason}");
         _replayReturn = null;
         _restoredReplayPage = null;
     }
@@ -47,12 +58,12 @@ internal sealed partial class BoardLeaderboard
         _pageNumber = _query.PageNumber;
         if (restore == null)
         {
-            _logger.Debug("Replay page rejected: selectionChanged");
+            _logger.Debug($"{_replayReturnOwner} replay page rejected: selectionChanged");
             return _query;
         }
         _independentPage = restore;
         _restoredReplayPage = restore;
-        _logger.Debug($"Replay page restored: {restore.Provider}/{restore.Selection} {restore.PageNumber}");
+        _logger.Debug($"{_replayReturnOwner} replay page restored: {restore.Provider}/{restore.Selection} {restore.PageNumber}");
         return restore;
     }
 
@@ -69,7 +80,7 @@ internal sealed partial class BoardLeaderboard
         // Let the session finish publishing the current response before changing its query.
         await Task.Yield();
         if (!AcceptSelection || _view?.Visible != true || !restored.Equals(_query)) return;
-        _logger.Debug($"Replay page clamped: {restored.PageNumber} -> {target}");
+        _logger.Debug($"{_replayReturnOwner} replay page clamped: {restored.PageNumber} -> {target}");
         _pageNumber = target;
         _query = _independentPage = restored.WithPage(target);
         _view.SetQuery(_query, restored.Provider);

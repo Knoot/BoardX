@@ -17,13 +17,20 @@ internal sealed class LocalPlayerSource(IPlatform? platform) : ILocalPlayerSourc
 
     internal void SetActive(bool active) => _active = active;
 
+    internal string? CurrentProfileId
+    {
+        get
+        {
+            var id = _active && platform?.vendor == Vendor.Valve ? platform.user?.userId ?? 0 : 0;
+            return id == 0 ? null : id.ToString(CultureInfo.InvariantCulture);
+        }
+    }
+
     public Task<PlayerIdentity?> GetAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var id = _active && platform?.vendor == Vendor.Valve ? platform.user?.userId ?? 0 : 0;
-        if (id == 0) return Task.FromResult<PlayerIdentity?>(null);
-        var steamId = id.ToString(CultureInfo.InvariantCulture);
-        return Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", steamId, "steam", steamId));
+        var steamId = CurrentProfileId;
+        return Task.FromResult(steamId == null ? null : new PlayerIdentity("Platform", steamId, "steam", steamId));
     }
 
     public void Dispose() => SetActive(false);
@@ -39,6 +46,7 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
     private bool _active;
     private int _revision;
     internal event Action? Changed;
+    internal string? CurrentProfileId => _active ? _cached?.ProfileId : null;
 
     internal LocalPlayerSource(IPlatformUserModel? model)
     {
