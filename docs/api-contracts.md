@@ -2,7 +2,30 @@
 
 ## BeatLeader Prestige и Experience 0.24.0
 
-Анонимные production GET проверены 17 декабря 2026 года. `/experience/levels` вернул массив из 11 объектов, 2517 байт JSON в одном замере. `id` идентифицирует запись каталога, `level` означает значение Prestige 0–10 и служит ключом. Остальные поля ответа — `smallIcon`, `bigIcon`, `color`, `prestigeAnimationLink`. Ссылки на анимацию присутствовали для 0–3. Оба набора значков, включая Prestige 0, вернули `image/png`, 1024 × 1024, RGBA, напрямую с `cdn.assets.beatleader.com`. У всех smallIcon угловой пиксель прозрачен. Измеренные тела smallIcon составили 6272–163314 байт. BoardX выбирает smallIcon по уровню и допускает исходные HTTPS PNG на CDN BeatLeader. Дальнейшая загрузка подчиняется правилам [Image System](image-system.md).
+Анонимные production GET проверены 17 декабря 2026 года. `/experience/levels` вернул массив из 11 объектов, 2517 байт JSON в одном замере. `id` идентифицирует запись каталога, `level` означает значение Prestige 0–10 и служит ключом. Остальные поля ответа — `smallIcon`, `bigIcon`, `color`, `prestigeAnimationLink`. Ссылки на анимацию присутствовали для 0–3. Оба набора значков, включая Prestige 0, вернули `image/png`, 1024 × 1024, RGBA, напрямую с `cdn.assets.beatleader.com`. С 0.24.1 BoardX выбирает `bigIcon` по уровню и допускает HTTPS PNG на CDN BeatLeader. Уровень без допустимого `bigIcon` исключается из списка значков. Дальнейшая загрузка подчиняется правилам [Image System](image-system.md).
+
+### Сравнение значков Prestige в 0.24.1
+
+В обеих установленных DLL BeatLeader 0.10.666 менеджер Prestige получает URL из `BigIcon`. Сопоставление production PNG одинакового размера показало, что `smallIcon` для уровней 1–10 упрощает сам рисунок. Например, у Prestige 2 `smallIcon` содержит однотонный треугольник, а `bigIcon` содержит грани и несколько оттенков. Оба набора успешно прошли один и тот же декодер с выходом 96 × 96 RGBA. Все `bigIcon` дали по одному кадру с прозрачным углом. Отличия сохранились у Prestige 1–10, результат Prestige 0 совпал пиксельно. [Каталог BeatLeader](https://api.beatleader.com/experience/levels) · [Менеджер значков BeatLeader](https://github.com/BeatLeader/beatleader-mod/blob/3beb784a3ab36b7c113d4cb80a8acc8448bdb69c/Source/2_Core/Managers/DataManager/PrestigeLevelsManager.cs).
+
+| Prestige | `smallIcon`, байт PNG | `bigIcon`, байт PNG | Различающиеся RGBA-пиксели из 9216 |
+| --- | ---: | ---: | ---: |
+| 0 | 23549 | 23549 | 0 |
+| 1 | 6272 | 11456 | 2772 |
+| 2 | 16747 | 63356 | 4057 |
+| 3 | 6288 | 18130 | 4616 |
+| 4 | 18189 | 65187 | 3092 |
+| 5 | 17426 | 55772 | 4078 |
+| 6 | 9296 | 32360 | 4928 |
+| 7 | 35743 | 99710 | 3998 |
+| 8 | 13625 | 64953 | 6279 |
+| 9 | 39134 | 100983 | 4782 |
+| 10 | 163314 | 218449 | 5545 |
+| **Итого** | **349583** | **753905** | |
+
+В измеренной выборке тело PNG на холодной загрузке увеличилось на 0–63967 байт в зависимости от Prestige. Количество запросов зависит от востребованных значков и попаданий в кеш. Повторный потребитель того же URL использует общий ресурс.
+
+### Профиль, прогрессия и кеширование
 
 `/player/{id}?stats=false` вернул точный `id`, `platform: "steam"` и целые `prestige`, `level`, `experience`. В просмотренных профилях были Prestige 0, 7 и 10, включая уровни 0 и 100. Три замера декодированного JSON дали 1406–1479 байт. Для тех же трёх игроков `/api/player/{id}/basic` ScoreSaber вернул тот же точный ID. В BL `/v3/scores/{hash}/{difficulty}/{mode}/general/global/page` вложенный `player` содержал Prestige, а `level` и `experience` были нулевыми даже для профилей с ненулевым XP. Проверенный BL personal GET `/score/{id}/{hash}/{difficulty}/{mode}?leaderboardContext=General` вернул полную прогрессию во вложенном `player`. XP профиля читается только из собственного профильного снимка. В Score Details Prestige соответствует данным профиля в полученном ответе, время ответа может отличаться от времени результата.
 

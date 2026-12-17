@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using BoardX.Core;
 using BoardX.ImageDecoder;
 using NUnit.Framework;
+using Newtonsoft.Json.Linq;
 using SkiaSharp;
 
 namespace BoardX.Tests;
@@ -60,25 +61,41 @@ public sealed class ImageDecoderTests
         Assert.That(pixels[(middleRow + 2 * cell + 2) * 4 + 3], Is.Zero, "Unused tile");
     }
 
-    [Test, Explicit("Anonymous GET for the live BeatLeader catalog and its static icons.")]
+    [Test, Explicit("Anonymous GET for both sets of static icons from the live BeatLeader catalog.")]
     public async Task LivePrestigeIconsDecodeInTheSharedPipeline()
     {
         using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
         using var transport = new LeaderboardHttpTransport(client);
-        var catalog = new PrestigeService(transport);
-        for (var value = 0; value <= PrestigeProgress.MaxPrestige; value++)
+        var json = await transport.GetAsync(RatingProvider.BeatLeader, "https://api.beatleader.com/experience/levels", default);
+        var entries = JArray.Parse(json).ToDictionary(entry => entry.Value<int>("level"));
+        Assert.That(entries.Keys, Is.EquivalentTo(Enumerable.Range(0, PrestigeProgress.MaxPrestige + 1)));
+        var selected = PrestigeService.ParseCatalog(json);
+        var target = new BoardConfig().ImageOptions.Size;
+        Assert.That(target, Is.EqualTo(96));
+        foreach (var (prestige, entry) in entries.OrderBy(pair => pair.Key))
         {
-            var url = await catalog.GetIconAsync(value, CancellationToken.None);
-            Assert.That(url, Is.Not.Null, $"Prestige {value}");
+            var (small, smallBytes) = await ReadIcon(entry.Value<string>("smallIcon"));
+            Assert.That(selected[prestige], Is.EqualTo(entry.Value<string>("bigIcon")));
+            var (big, bigBytes) = await ReadIcon(selected[prestige]);
+            var differentPixels = Enumerable.Range(0, target * target)
+                .Count(pixel => !small.AsSpan(pixel * 4, 4).SequenceEqual(big.AsSpan(pixel * 4, 4)));
+            TestContext.Out.WriteLine($"Prestige {prestige}: small={smallBytes} B, big={bigBytes} B, different pixels at {target}px={differentPixels}");
+            if (prestige == 2) Assert.That(differentPixels, Is.GreaterThan(0), "The detailed Prestige 2 artwork survives resizing.");
+        }
+
+        async Task<(byte[] Pixels, int DownloadBytes)> ReadIcon(string? url)
+        {
+            Assert.That(url, Is.Not.Null.Or.Empty);
             using var response = await client.GetAsync(url);
             Assert.That(response.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK));
             Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/png"));
             var input = await response.Content.ReadAsByteArrayAsync();
             var header = ImageInput.Inspect(input, input.Length, () => false);
             Assert.That((header.Width, header.Height, header.Frames), Is.EqualTo((1024, 1024, 1)));
-            var pixels = Decode(input, 96, animated: false);
+            var pixels = Decode(input, target, animated: false);
             Assert.That(pixels[3], Is.Zero);
-            Assert.That(Enumerable.Range(0, 96 * 96).Any(index => pixels[index * 4 + 3] > 0), Is.True);
+            Assert.That(Enumerable.Range(0, target * target).Any(index => pixels[index * 4 + 3] > 0), Is.True);
+            return (pixels, input.Length);
         }
     }
 

@@ -9,7 +9,7 @@ namespace BoardX.Tests;
 public sealed class PrestigeTests
 {
     private const string Steam = "76561198000000001";
-    private const string Icon = "https://cdn.assets.beatleader.com/xp_prestiege_p0min.png";
+    private const string Icon = "https://cdn.assets.beatleader.com/xp_prestiege_p0full.png";
     private const string Catalog = """[{"id":1,"level":0,"smallIcon":"https://cdn.assets.beatleader.com/xp_prestiege_p0min.png","bigIcon":"https://cdn.assets.beatleader.com/xp_prestiege_p0full.png","color":"#838383","prestigeAnimationLink":"https://cdn.assets.beatleader.com/prestige_animation_0_to_1.json"}]""";
     private static readonly PrestigeSettings Enabled = new(true, true, true);
 
@@ -187,7 +187,7 @@ public sealed class PrestigeTests
                 await release.Task;
                 return Response(Catalog);
             }
-            return Response(Catalog.Replace("p0min", "p0new"));
+            return Response(Catalog.Replace("p0full", "p0new"));
         });
         using var client = new HttpClient(handler);
         using var transport = new LeaderboardHttpTransport(client);
@@ -199,7 +199,7 @@ public sealed class PrestigeTests
         try { await stopped.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
         finally { release.TrySetResult(); }
         Assert.That(async () => await request, Throws.InstanceOf<OperationCanceledException>());
-        Assert.That(await service.GetIconAsync(0, default), Is.EqualTo(Icon.Replace("p0min", "p0new")));
+        Assert.That(await service.GetIconAsync(0, default), Is.EqualTo(Icon.Replace("p0full", "p0new")));
         Assert.That(handler.Requests, Is.EqualTo(2));
     }
 
@@ -207,13 +207,34 @@ public sealed class PrestigeTests
     public void CatalogRejectsAmbiguousLevelsAndInvalidUrls()
     {
         var json = Catalog.TrimEnd(']') + """
-            ,{"level":1,"smallIcon":"https://cdn.assets.beatleader.com/a.png"}
-            ,{"level":1,"smallIcon":"https://cdn.assets.beatleader.com/b.png"}
-            ,{"level":2,"smallIcon":"http://cdn.assets.beatleader.com/c.png"}
-            ,{"level":3,"smallIcon":"https://other.example/c.png"}
-            ,{"level":4,"bigIcon":"https://cdn.assets.beatleader.com/d.png"}]
+            ,{"level":1,"bigIcon":"https://cdn.assets.beatleader.com/a.png"}
+            ,{"level":1,"bigIcon":"https://cdn.assets.beatleader.com/b.png"}
+            ,{"level":2,"bigIcon":"http://cdn.assets.beatleader.com/c.png"}
+            ,{"level":3,"bigIcon":"https://other.example/c.png"}
+            ,{"level":4,"smallIcon":"https://cdn.assets.beatleader.com/d.png"}
+            ,{"level":5,"bigIcon":"https://cdn.assets.beatleader.com/e.gif"}
+            ,{"level":6,"bigIcon":"https://cdn.assets.beatleader.com:444/f.png"}
+            ,{"level":7,"bigIcon":"https://user@cdn.assets.beatleader.com/g.png"}
+            ,{"level":8,"bigIcon":"invalid","smallIcon":"https://cdn.assets.beatleader.com/h.png"}]
             """;
         Assert.That(PrestigeService.ParseCatalog(json), Is.EqualTo(new Dictionary<int, string> { [0] = Icon }));
+    }
+
+    [Test]
+    public async Task CatalogRefreshHidesLevelWhenOnlySmallIconRemains()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var json = Catalog;
+        using var handler = new Handler((_, _) => Task.FromResult(Response(json)));
+        using var client = new HttpClient(handler);
+        using var transport = new LeaderboardHttpTransport(client);
+        var service = new PrestigeService(transport, clock: () => now);
+        Assert.That(await service.GetIconAsync(0, default), Is.EqualTo(Icon));
+        now += TimeSpan.FromHours(25);
+        json = """[{"level":0,"smallIcon":"https://cdn.assets.beatleader.com/xp_prestiege_p0min.png"}]""";
+        Assert.That(await service.GetIconAsync(0, default), Is.Null);
+        Assert.That(await service.GetIconAsync(0, default), Is.Null);
+        Assert.That(handler.Requests, Is.EqualTo(2));
     }
 
     private static ScoreOverview Score(RatingProvider provider) =>

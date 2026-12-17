@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.1
+
+- Player Profile и Score Details показывают детализированные значки Prestige из `bigIcon`, которые использует сам BeatLeader. Стандартное разрешение текстуры остаётся 96 × 96.
+
 ## 0.24.0
 
 - Player Profile показывает оригинальный значок BeatLeader Prestige и шкалу опыта с ближайшим уровнем независимо от Primary.

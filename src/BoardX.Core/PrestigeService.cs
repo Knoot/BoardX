@@ -98,12 +98,12 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
                 icons.Remove(level);
                 continue;
             }
-            if (Uri.TryCreate(ScoreJson.ReadString(entry["smallIcon"]), UriKind.Absolute, out var uri)
+            if (Uri.TryCreate(ScoreJson.ReadString(entry["bigIcon"]), UriKind.Absolute, out var uri)
                 && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
                 && uri.Host == "cdn.assets.beatleader.com" && uri.AbsolutePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
                 icons.Add(level, uri.AbsoluteUri);
         }
-        if (icons.Count == 0) throw new JsonException("No valid prestige icons.");
+        if (seen.Count == 0) throw new JsonException("No valid prestige levels.");
         return icons;
     }
 
