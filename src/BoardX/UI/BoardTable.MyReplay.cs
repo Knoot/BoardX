@@ -13,15 +13,15 @@ internal sealed partial class BoardTable
 {
     private const ReplayOwner MyReplay = ReplayOwner.MyReplay;
     private Button _myReplayButton = null!;
-    private Image _myReplayFallback = null!, _myReplayCover = null!, _myReplayShade = null!;
+    private ImageView _myReplayCover = null!;
+    private Image _myReplayFallback = null!;
     private HoverHint _myReplayHint = null!;
     private ReplayCoverSelection _coverSelection;
     private IPreviewMediaData? _heldCover;
     private bool _myReplayActive, _myReplayInvalidated;
     private string _myReplayReason = "Waiting for your score";
     private bool _myReplayWaiting;
-    private bool _myReplayHovered;
-    private (BeatmapKey? Map, RatingProvider Provider, bool Ready) _myReplayHoverContext;
+    private bool _myReplayPointerInside, _myReplayReady;
     private (RatingProvider, string, string)? _loggedReplayState;
     internal Func<string?>? LocalReplayPlayer;
     internal Func<LeaderboardQuery?>? MyReplayQuery;
@@ -30,19 +30,18 @@ internal sealed partial class BoardTable
 
     private void CreateMyReplay(RectTransform panel)
     {
-        _profileReplay = _graphics.Panel(panel, _rounded, Color.white, input: true);
+        _profileReplay = _graphics.Panel(panel, null, Color.clear, input: true);
         _profileReplay.gameObject.name = "BoardX My Replay";
-        _profileReplay.gameObject.AddComponent<Mask>().showMaskGraphic = false;
+        _profileReplay.canvasRenderer.cullTransparentMesh = false;
         _myReplayFallback = _graphics.Panel(_profileReplay.rectTransform, _rounded, BoardStyle.Alternate);
         StretchReplayLayer(_myReplayFallback.rectTransform);
         _myReplayCover = _graphics.Panel(_profileReplay.rectTransform, null, Color.white);
         StretchReplayLayer(_myReplayCover.rectTransform);
         _myReplayCover.preserveAspect = true;
         _myReplayCover.enabled = false;
-        _myReplayShade = _graphics.Panel(_profileReplay.rectTransform, null, Color.black);
-        StretchReplayLayer(_myReplayShade.rectTransform);
         _profileReplayIcon = _graphics.Panel(_profileReplay.rectTransform, null, BoardStyle.Secondary);
         _profileReplayIcon.preserveAspect = true;
+        _profileReplayIcon.rectTransform.pivot = new Vector2(.5f, .5f);
         _profileReplayIcon.rectTransform.anchorMin = new Vector2(.35f, .25f);
         _profileReplayIcon.rectTransform.anchorMax = new Vector2(.65f, .75f);
         _profileReplayIcon.rectTransform.offsetMin = _profileReplayIcon.rectTransform.offsetMax = Vector2.zero;
@@ -83,8 +82,8 @@ internal sealed partial class BoardTable
             }
             if (!active)
             {
-                _myReplayHoverContext = default;
-                SetMyReplayHovered(false);
+                _myReplayReady = false;
+                SetMyReplayPointerInside(false);
                 SetCover(null);
                 if (_myReplayHint != null) BeatSaberUI.HoverHintController.HideHintInstant(_myReplayHint);
             }
@@ -158,12 +157,7 @@ internal sealed partial class BoardTable
         _profileReplayIcon.sprite = _icons.Get(icon);
         _profileReplayIcon.color = failed ? BoardStyle.Mistakes : cancel || ready ? Color.white : BoardStyle.Secondary;
         _myReplayButton.interactable = ready || cancel;
-        var hoverContext = (ReplayKey?.Invoke(), provider, ready);
-        if (!_myReplayHoverContext.Equals(hoverContext))
-        {
-            _myReplayHoverContext = hoverContext;
-            _myReplayHovered = false;
-        }
+        _myReplayReady = ready;
         PaintMyReplayHover();
         _myReplayHint.text = $"My Replay · {provider}\n{description}";
         var state = cancel ? "Downloading" : busy ? owner!.Status : waiting ? "Waiting"
@@ -176,21 +170,23 @@ internal sealed partial class BoardTable
         }
     }
 
-    internal void SetMyReplayHovered(bool hovered)
+    internal void SetMyReplayPointerInside(bool inside)
     {
-        hovered = hovered && _myReplayHoverContext.Ready;
-        if (_myReplayHovered == hovered) return;
-        _myReplayHovered = hovered;
+        inside = inside && _myReplayActive;
+        if (_myReplayPointerInside == inside) return;
+        _myReplayPointerInside = inside;
         PaintMyReplayHover();
     }
 
     private void PaintMyReplayHover()
     {
-        if (_profileReplayIcon == null || _myReplayShade == null || _myReplayButton == null) return;
-        _profileReplayIcon.rectTransform.localScale = Vector3.one * (_myReplayHovered ? 1.15f : 1f);
-        var shade = _myReplayButton.interactable ? .42f : .76f;
-        if (_myReplayHovered && _myReplayCover.enabled) shade += .10f;
-        _myReplayShade.color = new Color(0, 0, 0, shade);
+        if (_profileReplayIcon == null || _myReplayCover == null || _myReplayButton == null) return;
+        var hovered = _myReplayActive && _myReplayReady && _myReplayPointerInside;
+        _profileReplayIcon.rectTransform.localScale = Vector3.one * (hovered ? 1.4f : 1f);
+        var brightness = _myReplayReady ? (hovered ? .60f : 1f) : _myReplayButton.interactable ? .58f : .25f;
+        var tint = _myReplayCover.color;
+        tint.r = tint.g = tint.b = brightness;
+        _myReplayCover.color = tint;
     }
 
     private void SetMyReplayCoverSprite(Sprite? sprite)
@@ -206,7 +202,6 @@ internal sealed partial class BoardTable
         var selected = _coverSelection.Select(levelId);
         if (_myReplayCover == null || selected == _coverSelection) return;
         _coverSelection = selected;
-        _myReplayHovered = false;
         SetMyReplayCoverSprite(null);
         var previous = _heldCover;
         _heldCover = null;
@@ -250,7 +245,7 @@ internal sealed partial class BoardTable
 internal sealed class MyReplayPointer : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
     internal BoardTable? Table;
-    public void OnPointerEnter(PointerEventData eventData) => Table?.SetMyReplayHovered(true);
-    public void OnPointerExit(PointerEventData eventData) => Table?.SetMyReplayHovered(false);
-    private void OnDisable() => Table?.SetMyReplayHovered(false);
+    public void OnPointerEnter(PointerEventData eventData) => Table?.SetMyReplayPointerInside(true);
+    public void OnPointerExit(PointerEventData eventData) => Table?.SetMyReplayPointerInside(false);
+    private void OnDisable() => Table?.SetMyReplayPointerInside(false);
 }
