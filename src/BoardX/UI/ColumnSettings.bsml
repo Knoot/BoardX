@@ -7,7 +7,7 @@
     <button id="table-tab" text="Table" on-click="show-table" min-width="22" pref-width="22" />
   </horizontal>
   <scrollable-settings-container id="general-pane" spacing="1"
-      child-expand-width="true" child-expand-height="false" child-control-height="true"
+      child-control-width="true" child-expand-width="true" child-expand-height="false" child-control-height="true"
       child-align="UpperLeft" pad="3">
     <text text="Primary leaderboard" font-size="3" pref-height="5" />
     <horizontal spacing="1" pref-height="6" child-expand-width="false"
@@ -18,7 +18,7 @@
     </horizontal>
   </scrollable-settings-container>
   <scrollable-settings-container id="table-pane" spacing="1"
-      child-expand-width="true" child-expand-height="false" child-control-height="true"
+      child-control-width="true" child-expand-width="true" child-expand-height="false" child-control-height="true"
       child-align="UpperLeft" pad="3">
     <text text="Rating columns" font-size="3" pref-height="4.5" />
     <toggle-setting text="BeatLeader PP" value="bl-pp" min-height="6.5" pref-height="6.5" apply-on-change="true" />

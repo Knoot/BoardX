@@ -16,6 +16,13 @@ internal sealed class SettingsScrollPane : MonoBehaviour
     {
         _scroll = scroll;
         var viewport = scroll.viewportTransform;
+        var content = scroll.contentTransform;
+        // BSML fits both axes to preferred size, including the stock 90-unit toggle rows.
+        // Follow the viewport width and let BSML/HMUI measure the height for scrolling.
+        content.GetComponent<ContentSizeFitter>().horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+        content.sizeDelta = new Vector2(0, content.sizeDelta.y);
+        content.anchoredPosition = new Vector2(0, content.anchoredPosition.y);
+
         // The BSML viewport's VRGraphicRaycaster rejects hits outside its own Canvas rect.
         _viewportCanvas = viewport.GetComponent<Canvas>() ?? viewport.gameObject.AddComponent<Canvas>();
         _viewportCanvas.additionalShaderChannels |= AdditionalCanvasShaderChannels.TexCoord2;

@@ -32,7 +32,17 @@ public sealed class ColumnSettingsLayoutTests
         Assert.That(switches.All(toggle => (bool?)toggle.Attribute("apply-on-change") == true), Is.True);
     }
 
-    [TestCase(71.35f, true)]
+    [TestCase("general-pane")]
+    [TestCase("table-pane")]
+    public void PaneLayoutSizesRowsToTheAvailableWidth(string paneId)
+    {
+        var pane = Load().Elements("scrollable-settings-container")
+            .Single(element => (string?)element.Attribute("id") == paneId);
+        Assert.That((bool?)pane.Attribute("child-control-width"), Is.True);
+        Assert.That((bool?)pane.Attribute("child-expand-width"), Is.True);
+    }
+
+    [TestCase(65.35f, true)]
     [TestCase(100f, false)]
     public void TablePreferredHeightExercisesOverflowAndFit(float viewportHeight, bool overflows)
     {
