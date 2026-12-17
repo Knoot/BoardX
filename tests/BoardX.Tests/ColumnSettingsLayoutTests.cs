@@ -13,11 +13,12 @@ public sealed class ColumnSettingsLayoutTests
     }
 
     [Test]
-    public void SettingsHasTwoScrollPanesAndOneBindingPerExistingSetting()
+    public void SettingsHasThreeScrollPanesAndOneBindingPerSetting()
     {
         var modal = Load();
         var panes = modal.Elements("scrollable-settings-container").ToArray();
-        Assert.That(panes.Select(pane => (string?)pane.Attribute("id")), Is.EqualTo(new[] { "general-pane", "table-pane" }));
+        Assert.That(panes.Select(pane => (string?)pane.Attribute("id")),
+            Is.EqualTo(new[] { "general-pane", "table-pane", "player-pane" }));
         Assert.That((string?)modal.Attribute("click-off-closes"), Is.EqualTo("false"));
         Assert.That(modal.Elements("button").Select(button => (string?)button.Attribute("on-click")),
             Is.EqualTo(new[] { "close-columns" }));
@@ -27,13 +28,16 @@ public sealed class ColumnSettingsLayoutTests
             Is.EqualTo(new[] { "Rating columns", "Score columns", "Player details" }));
 
         var switches = modal.Descendants("toggle-setting").ToArray();
-        Assert.That(switches.Select(toggle => (string?)toggle.Attribute("value")),
+        Assert.That(panes[1].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
             Is.EqualTo(new[] { "bl-pp", "ss-pp", "as-ap", "score", "time", "mistakes", "pauses", "avatars", "country", "clans" }));
+        Assert.That(panes[2].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
+            Is.EqualTo(new[] { "prestige", "experience", "details-prestige" }));
         Assert.That(switches.All(toggle => (bool?)toggle.Attribute("apply-on-change") == true), Is.True);
     }
 
     [TestCase("general-pane")]
     [TestCase("table-pane")]
+    [TestCase("player-pane")]
     public void PaneLayoutSizesRowsToTheAvailableWidth(string paneId)
     {
         var pane = Load().Elements("scrollable-settings-container")
@@ -46,7 +50,8 @@ public sealed class ColumnSettingsLayoutTests
     [TestCase(100f, false)]
     public void TablePreferredHeightExercisesOverflowAndFit(float viewportHeight, bool overflows)
     {
-        var pane = Load().Elements("scrollable-settings-container").Last();
+        var pane = Load().Elements("scrollable-settings-container")
+            .Single(element => (string?)element.Attribute("id") == "table-pane");
         var rows = pane.Elements().ToArray();
         var height = rows.Sum(row => Read(row, "pref-height"))
             + 2 * Read(pane, "pad") + (rows.Length - 1) * Read(pane, "spacing");

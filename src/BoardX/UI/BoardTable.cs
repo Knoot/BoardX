@@ -482,7 +482,8 @@ internal sealed partial class BoardTable : MonoBehaviour
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
             (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images))
                 .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
-                    () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true);
+                    () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true, Prestige, PrestigeOptions,
+                    () => VerifiedBeatLeaderProfile, () => ContextualPrestige(index));
             _overviewRow = index;
         }
         catch (Exception error)
@@ -494,6 +495,13 @@ internal sealed partial class BoardTable : MonoBehaviour
     }
 
     internal void CloseOverview() => _overview?.Hide();
+
+    private SecondaryScore? ContextualPrestige(int index)
+    {
+        var cell = index == -1 ? _personal?.Secondary?.OtherRating
+            : _secondary is { } enrichment && index < enrichment.Rows.Count ? enrichment.Rows[index].OtherRating : null;
+        return cell?.IdentityMatch?.Status == IdentityMatch.ExactMatch ? cell.Score : null;
+    }
 
     private string PrimaryPointsHint(LeaderboardPage page, double? points, bool personal)
     {
@@ -554,6 +562,9 @@ internal sealed partial class BoardTable : MonoBehaviour
         foreach (var hint in _cellHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         HidePlayerHints();
+        _profilePrestigeIcon?.HideHint();
+        if (_experienceHint != null && _experience.gameObject.activeSelf)
+            BeatSaberUI.HoverHintController.HideHintInstant(_experienceHint);
         foreach (var hint in _profileHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
     }

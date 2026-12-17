@@ -8,6 +8,7 @@ namespace BoardX;
 internal sealed partial class BoardLeaderboard
 {
     private readonly PlayerProfileService _profiles;
+    private readonly PrestigeService _prestige;
     private CancellationTokenSource? _profileWork;
     private PlayerProfileRequest? _profilePending = PlayerProfileRequest.Open;
     private string? _profileOwner;
@@ -72,6 +73,7 @@ internal sealed partial class BoardLeaderboard
 
     private void ClearProfileView()
     {
+        _view?.VerifyProfileOwner(null);
         for (var i = 0; i < 3; i++) _view?.SetProfile((RatingProvider)i, null);
     }
 
@@ -105,6 +107,7 @@ internal sealed partial class BoardLeaderboard
                     return;
                 }
             }
+            _view?.VerifyProfileOwner(id);
             if (id == null) return;
             var pending = _profilePending;
             var reason = pending ?? PlayerProfileRequest.Open;

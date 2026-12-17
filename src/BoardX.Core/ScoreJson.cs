@@ -129,8 +129,9 @@ internal static class ScoreJson
         var rank = beatLeader ? Count(player["rank"]) : null;
         var countryRank = beatLeader ? Count(player["countryRank"]) : null;
         var pp = beatLeader ? NonNegativeNumber(player["pp"]) : null;
-        var prestige = beatLeader ? Count(player["prestige"]) : null;
-        var level = beatLeader ? Count(player["level"]) : null;
+        var prestige = beatLeader ? PrestigeProgress.ValidPrestige(Count(player["prestige"])) : null;
+        var level = beatLeader && Count(player["level"]) is int parsedLevel && parsedLevel <= PrestigeProgress.MaxLevel
+            ? parsedLevel : (int?)null;
         var experience = beatLeader ? Count(player["experience"]) : null;
         var socials = beatLeader ? ReadSocialLinks(player["socials"]) : null;
         if (country == null && clans == null && name == null && avatar == null && rank == null && countryRank == null
@@ -140,7 +141,8 @@ internal static class ScoreJson
             Name = name, AvatarUrl = avatar, AvatarRevision = provider == RatingProvider.ScoreSaber
                 && player["avatarVersion"] is { Type: JTokenType.Integer } version ? version.ToString(Formatting.None) : null,
             GlobalRank = rank, CountryRank = countryRank, TotalPp = pp,
-            Prestige = prestige, Level = level, Experience = experience, Socials = socials
+            Prestige = prestige, Level = level, Experience = experience, Socials = socials,
+            Platform = beatLeader ? ReadString(player["platform"]) : null
         };
     }
 
@@ -175,7 +177,7 @@ internal static class ScoreJson
 
     internal static string? ReadString(JToken? value) => value?.Type == JTokenType.String ? value.Value<string>() : null;
 
-    private static int? Count(JToken? value)
+    internal static int? Count(JToken? value)
     {
         if (value?.Type != JTokenType.Integer) return null;
         return int.TryParse(value.ToString(Formatting.None), NumberStyles.None, CultureInfo.InvariantCulture, out var count)

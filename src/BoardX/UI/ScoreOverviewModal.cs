@@ -31,7 +31,11 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     private TMP_Text _avatar = null!;
     private AvatarSlot? _avatarSlot;
     private TMP_Text _rank = null!;
-    private TMP_Text _prestige = null!;
+    private PrestigeIcon? _prestige;
+    private PrestigeService? _prestigeService;
+    private PrestigeSettings _prestigeOptions;
+    private Func<PlayerProfileSnapshot?>? _localProfile;
+    private Func<SecondaryScore?>? _contextualProfile;
     private TMP_Text _total = null!;
     private Image _flag = null!;
     private HoverHint _flagHint = null!;
@@ -47,7 +51,8 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     internal bool IsShown => _modal != null && _modal.isShown;
 
     internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked,
-        BeatmapKey? key, Func<bool> current)
+        BeatmapKey? key, Func<bool> current, PrestigeService? prestige, PrestigeSettings prestigeOptions,
+        Func<PlayerProfileSnapshot?> localProfile, Func<SecondaryScore?> contextualProfile)
     {
         if (IsShown) return;
         if (_modal == null)
@@ -56,12 +61,16 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             catch { Dispose(); throw; }
         }
         _current = score;
+        _prestigeService = prestige;
+        _localProfile = localProfile;
+        _contextualProfile = contextualProfile;
         _replayKey = key;
         _isCurrent = current;
         SelectTab(0);
         Assign(score, flag);
         UpdatePoints(scoreSaberRanked);
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
+        SetPrestige(prestigeOptions);
         _avatarSlot?.Set(images, AvatarSource.From(score.Profile), true);
         _outsideBlocker = BoardModalBounds.GetBlocker(_modal);
         var blockerCanvas = _outsideBlocker.GetComponent<Canvas>();
@@ -113,10 +122,9 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _flagHint = Hint(_flag.gameObject, "");
         _name = Label(root, "nickname", "", 17, 4, 39, 5, 4);
         _rank = Label(root, "global rank", "", 17, 10, 14, 4, 3);
-        _prestige = Label(root, "prestige placeholder", "◇", 32, 10, 6, 4, 3);
-        _prestige.color = BoardStyle.Secondary;
-        Hint(_prestige.gameObject, "Prestige icon unavailable");
-        _prestige.raycastTarget = true;
+        var prestige = graphics.Panel(root, null, Color.white);
+        BoardTable.Place(prestige.rectTransform, 32, 10, 6, 4);
+        _prestige = new PrestigeIcon(prestige);
         _total = Label(root, "total PP", "", 38, 10, 19, 4, 3);
         _total.color = BoardStyle.Accent;
 
@@ -179,7 +187,6 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         SetText(_total, profile?.TotalPp is { } total ? total.ToString("N2", CultureInfo.InvariantCulture) + " PP" : ScoreOverview.Missing);
         _rank.gameObject.SetActive(bl || profile?.GlobalRank.HasValue == true);
         _total.gameObject.SetActive(bl || profile?.TotalPp.HasValue == true);
-        _prestige.gameObject.SetActive(bl);
         _follow.Button.gameObject.SetActive(bl);
         _hide.Button.gameObject.SetActive(bl);
         _profile.SetAvailable(score.ProfileLink() != null);
@@ -229,6 +236,9 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
 
     internal void Hide()
     {
+        _prestige?.Clear();
+        _localProfile = null;
+        _contextualProfile = null;
         _avatarSlot?.Clear();
         ResetAnalytics();
         if (_replayVisible) SetReplayVisible(false);
@@ -248,6 +258,19 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             _modal.Hide(false, null);
         }
         _current = null;
+    }
+
+    internal void SetPrestige(PrestigeSettings settings)
+    {
+        _prestigeOptions = settings;
+        if (!settings.DetailsVisible || _current is not { } score || _prestigeService is not { } service || !IsShown)
+        {
+            _prestige?.Clear();
+            return;
+        }
+        _prestige?.Set(service, images,
+            token => service.GetDetailsAsync(score, _localProfile?.Invoke(), _contextualProfile?.Invoke(), settings, token),
+            () => IsShown && ReferenceEquals(_current, score) && _prestigeOptions.DetailsVisible && _isCurrent?.Invoke() == true, debug);
     }
 
     internal void UpdateBounds()

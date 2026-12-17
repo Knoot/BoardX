@@ -19,7 +19,11 @@ internal sealed partial class BoardTable
         if (_avatarsVisible == visible) return;
         _avatarsVisible = visible;
         if (visible) UpdatePlayerDetails();
-        else ClearRowAvatars();
+        else
+        {
+            _profileProgressOwner = null;
+            ClearRowAvatars();
+        }
         UpdateProfileIdentity();
     }
 
@@ -36,6 +40,11 @@ internal sealed partial class BoardTable
         var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
         if (_profileFlag.sprite != flag?.Sprite) _profileFlag.sprite = flag?.Sprite;
         _profileFlag.enabled = flag != null;
-        _localAvatar?.Set(Images, AvatarSource.From(chosen?.Details), _avatarsVisible);
+        var showAvatar = HasDetail(ScoreDetailsColumns.Avatar);
+        var avatar = AvatarSource.From(chosen?.Details);
+        _profileAvatar.gameObject.SetActive(showAvatar);
+        _localAvatar?.Set(Images, avatar, _avatarsVisible && showAvatar);
+        _profileHasAvatar = showAvatar && avatar != null;
+        UpdateProfilePrestige();
     }
 }

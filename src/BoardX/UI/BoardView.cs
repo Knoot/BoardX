@@ -25,6 +25,13 @@ public sealed class BoardView : BSMLResourceViewController
     private PointsColumns _pointsColumns;
     private bool _scoreVisible;
     private ScoreDetailsColumns _detailsColumns;
+    private PrestigeSettings _prestigeOptions;
+    internal PrestigeService? Prestige;
+    internal void SetPrestige(PrestigeSettings options)
+    {
+        _prestigeOptions = options;
+        _table?.SetPrestige(options);
+    }
     private bool _visible;
     internal bool Visible => _visible;
     internal Action<bool>? VisibilityChanged;
@@ -33,6 +40,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal Images.ImageService? Images;
     internal Action<Task>? LoadStarted;
     internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
+    internal void VerifyProfileOwner(string? id) => _table?.VerifyProfileOwner(id);
     internal Func<bool>? CanMaskNativeHeader;
     internal Action<RectTransform>? OpenSettings;
     internal Action<RectTransform>? ResizeSettings;
@@ -145,6 +153,8 @@ public sealed class BoardView : BSMLResourceViewController
                 && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
             _table.ScoreAnalytics = ScoreAnalytics;
             _table.Images = Images;
+            _table.Prestige = Prestige;
+            _table.SetPrestige(_prestigeOptions);
             _table.OverviewError = error => _logger?.Warn("BoardX Score Details: " + error);
             _table.OverviewDebug = message => _logger?.Debug(message);
             _parsed = true;

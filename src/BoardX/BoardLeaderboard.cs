@@ -86,7 +86,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _friendsHideNa = settings.ScoreSaberFriendsHideNa;
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
-            visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); }, SelectPrimary);
+            visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); },
+            SelectPrimary, prestige => _view?.SetPrestige(prestige));
         _menu = menu;
         _soloFlow = soloFlow;
         _levels = levels;
@@ -96,6 +97,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
         _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
         _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true) { BeatLeaderCooldown = authentication.Cooldown };
+        _prestige = new PrestigeService(_transport, _journal);
         var metadata = new RestRatingMetadataProvider(_transport);
         var cache = new RatingMetadataCache(metadata.LoadAsync,
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
@@ -138,6 +140,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger, _mapModifierObserver);
         _view.ScoreAnalytics = _scoreAnalytics;
+        _view.Prestige = _prestige;
+        _view.SetPrestige(_columnSettings.Prestige);
         _view.VisibilityChanged = OnVisibilityChanged;
         _view.LoadStarted = OnProfileTableLoad;
         _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null
@@ -721,6 +725,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        _view?.CloseScoreOverview();
         _view?.InvalidateBeatLeaderRating();
         CloseAuthenticationMenu();
         if (AcceptSelection) OpenAuthenticationMenu();
@@ -799,7 +804,15 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private async System.Threading.Tasks.Task ReleaseTransportAsync()
     {
-        try { await _profileProbeTask; await _profiles.DrainAsync(); await _scoreAnalytics.DrainAsync(); await _session.DrainAsync(); await _journal.FinishAsync(); }
+        try
+        {
+            await _profileProbeTask;
+            await _profiles.DrainAsync();
+            await _scoreAnalytics.DrainAsync();
+            await _prestige.DrainAsync();
+            await _session.DrainAsync();
+            await _journal.FinishAsync();
+        }
         catch (Exception ex) { _logger.Warn("BoardX shutdown: " + ex.GetType().Name); }
         finally { _transport.Dispose(); _client.Dispose(); }
     }

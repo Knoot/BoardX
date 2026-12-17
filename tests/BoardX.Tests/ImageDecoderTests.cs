@@ -60,6 +60,28 @@ public sealed class ImageDecoderTests
         Assert.That(pixels[(middleRow + 2 * cell + 2) * 4 + 3], Is.Zero, "Unused tile");
     }
 
+    [Test, Explicit("Anonymous GET for the live BeatLeader catalog and its static icons.")]
+    public async Task LivePrestigeIconsDecodeInTheSharedPipeline()
+    {
+        using var client = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false });
+        using var transport = new LeaderboardHttpTransport(client);
+        var catalog = new PrestigeService(transport);
+        for (var value = 0; value <= PrestigeProgress.MaxPrestige; value++)
+        {
+            var url = await catalog.GetIconAsync(value, CancellationToken.None);
+            Assert.That(url, Is.Not.Null, $"Prestige {value}");
+            using var response = await client.GetAsync(url);
+            Assert.That(response.StatusCode, Is.EqualTo(System.Net.HttpStatusCode.OK));
+            Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/png"));
+            var input = await response.Content.ReadAsByteArrayAsync();
+            var header = ImageInput.Inspect(input, input.Length, () => false);
+            Assert.That((header.Width, header.Height, header.Frames), Is.EqualTo((1024, 1024, 1)));
+            var pixels = Decode(input, 96, animated: false);
+            Assert.That(pixels[3], Is.Zero);
+            Assert.That(Enumerable.Range(0, 96 * 96).Any(index => pixels[index * 4 + 3] > 0), Is.True);
+        }
+    }
+
     private static byte[] Decode(byte[] input, int target, bool animated)
     {
         var header = ImageInput.Inspect(input, input.Length, () => false);

@@ -153,6 +153,7 @@ public sealed record ScoreProfile(string? Country, IReadOnlyList<ScoreClan> Clan
     public int? Prestige { get; init; }
     public int? Level { get; init; }
     public int? Experience { get; init; }
+    internal string? Platform { get; init; }
     public string? Realm { get; init; }
     public ScoreSocialLinks? Socials { get; init; }
 }

@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using BeatSaberMarkupLanguage;
 using BeatSaberMarkupLanguage.Attributes;
+using BeatSaberMarkupLanguage.Components.Settings;
 using BoardX.Core;
 using HMUI;
 using TMPro;
@@ -11,7 +12,7 @@ using UnityEngine.UI;
 namespace BoardX.UI;
 
 internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> pointsChanged, Action<bool> scoreChanged,
-    Action<ScoreDetailsColumns> detailsChanged, Action<string> primaryChanged)
+    Action<ScoreDetailsColumns> detailsChanged, Action<string> primaryChanged, Action<PrestigeSettings> prestigeChanged)
 {
     [UIComponent("columns-modal")] private ModalView _modal = null!;
     [UIComponent("settings-title")] private TMP_Text _title = null!;
@@ -19,8 +20,12 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     [UIComponent("settings-tabs")] private RectTransform _tabs = null!;
     [UIComponent("general-tab")] private Button _generalTab = null!;
     [UIComponent("table-tab")] private Button _tableTab = null!;
+    [UIComponent("player-tab")] private Button _playerTab = null!;
     [UIComponent("general-pane")] private ScrollView _general = null!;
     [UIComponent("table-pane")] private ScrollView _table = null!;
+    [UIComponent("player-pane")] private ScrollView _player = null!;
+    [UIComponent("experience-toggle")] private ToggleSetting _experience = null!;
+    [UIComponent("details-prestige-toggle")] private ToggleSetting _detailsPrestige = null!;
     [UIComponent("primary-auto")] private Button _auto = null!;
     [UIComponent("primary-bl")] private Button _bl = null!;
     [UIComponent("primary-ss")] private Button _ss = null!;
@@ -79,7 +84,8 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         closeIcon.rectTransform.anchorMin = new Vector2(.28f, .29f);
         closeIcon.rectTransform.anchorMax = new Vector2(.72f, .71f);
         closeIcon.rectTransform.offsetMin = closeIcon.rectTransform.offsetMax = Vector2.zero;
-        _panes = [(_generalTab, CreatePane(_general)), (_tableTab, CreatePane(_table))];
+        _panes = [(_generalTab, CreatePane(_general)), (_tableTab, CreatePane(_table)), (_playerTab, CreatePane(_player))];
+        UpdatePrestigeControls();
         SelectTab(_selectedTab);
     }
 
@@ -114,6 +120,7 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
 
     [UIAction("show-general")] private void ShowGeneral() => SelectTab(0);
     [UIAction("show-table")] private void ShowTable() => SelectTab(1);
+    [UIAction("show-player")] private void ShowPlayer() => SelectTab(2);
 
     private void SelectTab(int index)
     {
@@ -178,6 +185,48 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         | (config.ShowCountry ? ScoreDetailsColumns.Country : ScoreDetailsColumns.None)
         | (config.ShowClans ? ScoreDetailsColumns.Clans : ScoreDetailsColumns.None)
         | (config.ShowAvatar ? ScoreDetailsColumns.Avatar : ScoreDetailsColumns.None);
+
+    internal PrestigeSettings Prestige => config.Prestige;
+
+    private void UpdatePrestigeControls() =>
+        _experience.Interactable = _detailsPrestige.Interactable = Prestige.ShowPrestige;
+
+    [UIValue("prestige")]
+    public bool ShowPrestige
+    {
+        get => config.ShowPrestige;
+        set
+        {
+            if (config.ShowPrestige == value) return;
+            config.ShowPrestige = value;
+            UpdatePrestigeControls();
+            prestigeChanged(Prestige);
+        }
+    }
+
+    [UIValue("experience")]
+    public bool ShowExperience
+    {
+        get => config.ShowExperienceBar;
+        set
+        {
+            if (!config.ShowPrestige || config.ShowExperienceBar == value) return;
+            config.ShowExperienceBar = value;
+            prestigeChanged(Prestige);
+        }
+    }
+
+    [UIValue("details-prestige")]
+    public bool ShowDetailsPrestige
+    {
+        get => config.ShowScoreDetailsPrestige;
+        set
+        {
+            if (!config.ShowPrestige || config.ShowScoreDetailsPrestige == value) return;
+            config.ShowScoreDetailsPrestige = value;
+            prestigeChanged(Prestige);
+        }
+    }
 
     [UIValue("avatars")]
     public bool Avatars

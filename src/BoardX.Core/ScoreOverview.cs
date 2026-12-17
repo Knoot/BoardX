@@ -6,6 +6,8 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
     ScoreProfile? Profile, long Score, double Accuracy, double? Points, string? Timeset,
     string? Modifiers, ScorePlayDetails Details, string ScoreId, MapContext Map, Uri? ReplayUri, bool? HasScoreSaberReplay, string? ReplayLinkError)
 {
+    internal string? Platform { get; init; }
+
     internal static ScoreOverview? Select(LeaderboardPage? page, PersonalScoreSnapshot? personal, int index)
     {
         if (page == null) return null;
@@ -16,13 +18,13 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
             var row = page.Rows[index];
             return new(provider, row.Player.ProfileId, row.Profile?.Name ?? row.Name, row.Profile,
                 row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, row.PlayDetails, row.ScoreId, page.Map,
-                row.BeatLeaderReplayUri, row.HasScoreSaberReplay, row.ReplayLinkError);
+                row.BeatLeaderReplayUri, row.HasScoreSaberReplay, row.ReplayLinkError) { Platform = row.Player.Platform };
         }
         if (index == -1 && personal is { Status: PersonalStatus.Available, Score: { } own }
             && ReferenceEquals(personal.Page, page) && own.Query.Provider == provider && own.Query.Map.Equals(page.Map))
             return new(provider, own.Player.ProfileId, own.Profile?.Name, own.Profile,
                 own.Score, own.Accuracy, own.Points, own.Timeset, own.Modifiers, own.PlayDetails, own.ScoreId, page.Map,
-                own.BeatLeaderReplayUri, own.HasScoreSaberReplay, own.ReplayLinkError);
+                own.BeatLeaderReplayUri, own.HasScoreSaberReplay, own.ReplayLinkError) { Platform = own.Player.Platform };
         return null;
     }
 

@@ -5,6 +5,7 @@
               horizontal-fit="Unconstrained" vertical-fit="Unconstrained">
     <button id="general-tab" text="General" on-click="show-general" min-width="22" pref-width="22" />
     <button id="table-tab" text="Table" on-click="show-table" min-width="22" pref-width="22" />
+    <button id="player-tab" text="Player" on-click="show-player" min-width="22" pref-width="22" />
   </horizontal>
   <scrollable-settings-container id="general-pane" spacing="1"
       child-control-width="true" child-expand-width="true" child-expand-height="false" child-control-height="true"
@@ -33,5 +34,15 @@
     <toggle-setting text="Show avatars" value="avatars" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <toggle-setting text="Country" value="country" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <toggle-setting text="Clans" value="clans" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+  </scrollable-settings-container>
+  <scrollable-settings-container id="player-pane" spacing="1"
+      child-control-width="true" child-expand-width="true" child-expand-height="false" child-control-height="true"
+      child-align="UpperLeft" pad="3">
+    <text text="Prestige System" font-size="3" pref-height="4.5" />
+    <toggle-setting text="Show Prestige" value="prestige" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <text text="Player Profile" font-size="3" pref-height="4.5" />
+    <toggle-setting id="experience-toggle" text="Show Experience bar" value="experience" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <text text="Score Details" font-size="3" pref-height="4.5" />
+    <toggle-setting id="details-prestige-toggle" text="Show Prestige" value="details-prestige" min-height="6.5" pref-height="6.5" apply-on-change="true" />
   </scrollable-settings-container>
 </modal>

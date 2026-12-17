@@ -140,13 +140,13 @@ internal sealed class ImageService : IDisposable
         if (_dependencyFailed) return Failed(ImageFailure.Dependency);
         if (_cache.TryGetValue(key, out var resource))
         {
-            Record("hit");
+            Record("hit", key: key);
             return Task.FromResult(new ImageResult(Pin(resource), ImageFailure.None));
         }
         var now = Time.realtimeSinceStartupAsDouble;
         if (_missing.TryGetValue(key, out var expires) && now < expires)
         {
-            Record("negativeHit");
+            Record("negativeHit", key: key);
             return Failed(ImageFailure.NotFound);
         }
         var job = _jobs.Find(item => item.Key == key && !item.Stop.IsCancellationRequested);
@@ -154,9 +154,9 @@ internal sealed class ImageService : IDisposable
         {
             if (_jobs.Count >= 128) return Failed(ImageFailure.Busy);
             _jobs.Add(job = new Job(key, address));
-            Record("miss");
+            Record("miss", key: key);
         }
-        else Record("deduplicated");
+        else Record("deduplicated", key: key);
         var subscribed = new Subscriber(token);
         job.Subscribers.Add(subscribed);
         subscribed.Registration = token.Register(() => _main.Post(_ => CancelSubscriber(job, subscribed), null));
@@ -227,7 +227,7 @@ internal sealed class ImageService : IDisposable
 
     private void Cancel(Job job)
     {
-        Record("cancelled");
+        Record("cancelled", key: job.Key);
         job.Stop.Cancel();
         job.Request?.Abort();
         if (job.Worker == null) Complete(job, ImageFailure.None);
@@ -248,6 +248,8 @@ internal sealed class ImageService : IDisposable
         {
             var job = _jobs[i];
             if (job.Worker?.IsCompleted == true) Complete(job, job.Worker.GetAwaiter().GetResult());
+            else if (!job.Stop.IsCancellationRequested && job.Key.Identity == "Prestige"
+                && job.Subscribers.All(subscriber => subscriber.Token.IsCancellationRequested)) Cancel(job);
             else if (job.Request is { } request && (request.isDone || now - job.Started >= 15))
                 EndHttp(job, now);
         }
@@ -284,7 +286,7 @@ internal sealed class ImageService : IDisposable
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
             job.Request.SetRequestHeader("User-Agent", LeaderboardHttpTransport.UserAgent);
             job.Request.SendWebRequest();
-            Record("http");
+            Record("http", key: job.Key);
         }
         catch (Exception) { Complete(job, ImageFailure.Network); }
     }
@@ -386,14 +388,14 @@ internal sealed class ImageService : IDisposable
                 if (entered) Worker.Release();
             }
         });
-        Record("decode");
+        Record("decode", key: job.Key);
     }
 
     private sealed class CacheFull : Exception { }
 
     private int[] Admit(Job job, int[] delays, CancellationToken stop)
     {
-        var plan = ImagePlan.Create(_options, delays, true);
+        var plan = ImagePlan.Create(_options, delays, job.Key.Identity != "Prestige");
         while (true)
         {
             stop.ThrowIfCancellationRequested();
@@ -467,7 +469,7 @@ internal sealed class ImageService : IDisposable
                 resource = new ImageResource(plan, job.Sprites) { Last = ++_serial };
                 _cache.Add(job.Key, resource);
                 _resident += plan.Bytes;
-                Record("commit");
+                Record("commit", key: job.Key);
             }
             else if (job.Sprites.Count > 0)
                 Retire(job.Sprites.Sum(sprite => sprite.texture.width * sprite.texture.height * 4), Objects(job.Sprites));
@@ -479,7 +481,7 @@ internal sealed class ImageService : IDisposable
         }
         if (error == ImageFailure.Dependency) _dependencyFailed = true;
         if (!cancelled && resource == null && error == ImageFailure.None) error = ImageFailure.Decode;
-        if (error != ImageFailure.None) Record(error.ToString());
+        if (error != ImageFailure.None) Record(error.ToString(), key: job.Key);
         CompleteSubscribers(job, resource, error);
         job.Stop.Dispose();
     }
@@ -570,11 +572,12 @@ internal sealed class ImageService : IDisposable
         Complete(job, result);
     }
 
-    private void Record(string detail, double milliseconds = 0) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
+    private void Record(string detail, double milliseconds = 0, ImageKey? key = null) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
         "images", detail, ms: milliseconds, data: new
         {
             resident = _resident, reserved = _reserved, retired = _retiredBytes,
-            queued = _jobs.Count, activeHttp = _jobs.Count(job => job.Slot >= 0)
+            queued = _jobs.Count, activeHttp = _jobs.Count(job => job.Slot >= 0),
+            category = key?.Identity
         });
 }
 

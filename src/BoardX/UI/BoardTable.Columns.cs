@@ -98,6 +98,7 @@ internal sealed partial class BoardTable
             if (_personal?.Score is { } score)
                 Paint(_ownCells[(int)Column.Time], Time(new RowData(null, "", 0, 0, score.Timeset, default, _provider, now)));
         }
+        UpdateProfileIdentity();
         UpdateHints();
     }
 

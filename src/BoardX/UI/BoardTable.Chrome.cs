@@ -219,6 +219,7 @@ internal sealed partial class BoardTable
 
     private void OnDestroy()
     {
+        _profilePrestigeIcon?.Clear();
         _overview?.Dispose();
         _flags?.Dispose();
         _icons.Dispose();

@@ -1,4 +1,6 @@
+using System;
 using System.Globalization;
+using System.Threading.Tasks;
 using BeatSaberMarkupLanguage;
 using BoardX.Core;
 using TMPro;
@@ -17,7 +19,15 @@ internal sealed partial class BoardTable
     private readonly Image[] _profileCountryFlags = new Image[3];
     private readonly HMUI.HoverHint[,] _profileHints = new HMUI.HoverHint[3, 3];
     private readonly PlayerProfileSnapshot?[] _profileSnapshots = new PlayerProfileSnapshot?[3];
-    private Image _profileSurface = null!, _profileAvatar = null!, _profilePrestige = null!, _profileFlag = null!;
+    private Image _profileSurface = null!, _profileAvatar = null!, _profileFlag = null!;
+    private HMUI.ImageView _profilePrestige = null!;
+    private PrestigeIcon _profilePrestigeIcon = null!;
+    private Image _experience = null!, _experienceTrack = null!, _experienceFill = null!;
+    private TMP_Text _experienceLevel = null!;
+    private HMUI.HoverHint _experienceHint = null!;
+    private (string Id, int Level)? _profileIconKey;
+    private string? _profileProgressOwner;
+    private bool _profileHasAvatar;
     private Image _profileReplay = null!, _profileReplayIcon = null!, _profileGlobe = null!;
     private TMP_Text _profileName = null!;
 
@@ -28,11 +38,23 @@ internal sealed partial class BoardTable
         _profileAvatar = _graphics.Panel(panel, _rounded, BoardStyle.Alternate);
         _localAvatar = new AvatarSlot(_graphics, _profileAvatar.rectTransform, "profile");
         Place(_localAvatar.Bounds, 0, 0, 6.4f, 6.4f);
-        _profilePrestige = _graphics.Panel(panel, _rounded, BoardStyle.Secondary);
+        _profilePrestige = _graphics.Panel(panel, null, Color.white);
+        _profilePrestigeIcon = new PrestigeIcon(_profilePrestige);
         _profileFlag = _graphics.Panel(panel, null, Color.white);
         _profileFlag.preserveAspect = true;
         _profileFlag.enabled = false;
         _profileName = CreateText(panel, "—");
+        _experience = _graphics.Panel(panel, null, Color.clear, input: true);
+        _experience.canvasRenderer.cullTransparentMesh = false;
+        _experienceTrack = _graphics.Panel(_experience.rectTransform, null, BoardStyle.Background);
+        _experienceFill = _graphics.Panel(_experienceTrack.rectTransform, null, BoardStyle.BeatLeaderPoints);
+        _experienceFill.rectTransform.anchorMin = Vector2.zero;
+        _experienceFill.rectTransform.offsetMin = _experienceFill.rectTransform.offsetMax = Vector2.zero;
+        _experienceLevel = CreateText(_experience.rectTransform, "");
+        _experienceLevel.alignment = TextAlignmentOptions.MidlineRight;
+        _experienceLevel.raycastTarget = false;
+        _experienceHint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(_experience.gameObject);
+        _experience.gameObject.SetActive(false);
         _profileReplay = _graphics.Panel(panel, _rounded, BoardStyle.Alternate);
         _profileReplayIcon = _graphics.Panel(_profileReplay.rectTransform, null, BoardStyle.Secondary);
         _profileReplayIcon.sprite = _icons.Get("next");
@@ -67,10 +89,14 @@ internal sealed partial class BoardTable
         var identity = width * .415f;
         var metrics = width * .44f;
         Place(_profileAvatar.rectTransform, .6f, .55f, 6.4f, 6.4f);
-        Place(_profilePrestige.rectTransform, 5.65f, 5.6f, 1.7f, 1.7f);
-        Place(_profileFlag.rectTransform, 7.8f, 1.1f, 2.8f, 2.1f);
-        Place(_profileName.rectTransform, 11f, .55f, Mathf.Max(1, identity - 11.35f), 3.5f);
-        FitText(_profileName, 2.8f);
+        LayoutProfileIdentity(identity);
+        var experienceWidth = Mathf.Max(4, identity - .95f);
+        Place(_experience.rectTransform, .6f, 7.45f, experienceWidth, 1.55f);
+        Place(_experienceTrack.rectTransform, 0, .47f, experienceWidth - 3.55f, .65f);
+        Place(_experienceLevel.rectTransform, experienceWidth - 3.25f, 0, 3.25f, 1.55f);
+        _experienceLevel.fontSize = 1.65f;
+        ApplyTextLineHeight(_experienceLevel, MeasureText(_experienceLevel, "100").y, 1.55f);
+        FitText(_experienceLevel, 1.65f);
         Place(_profileReplay.rectTransform, identity + metrics + BoardStyle.Gap, .55f,
             Mathf.Max(1, width - identity - metrics - 2 * BoardStyle.Gap), 8.25f);
         const float top = (ProfileHeight - 3 * ProfileRowHeight) / 2;
@@ -89,6 +115,75 @@ internal sealed partial class BoardTable
             for (var row = 0; row < 3; row++)
                 Place(_profileText[row, column].rectTransform, left + iconWidth,
                     top + row * ProfileRowHeight, textWidth, ProfileRowHeight);
+        }
+    }
+
+    private void LayoutProfileIdentity(float width)
+    {
+        var showAvatar = HasDetail(ScoreDetailsColumns.Avatar);
+        var nameX = showAvatar ? 11f : PrestigeOptions.ShowPrestige ? 5.95f : 3.8f;
+        Place(_profilePrestige.rectTransform, _profileHasAvatar ? 5.65f : (showAvatar ? 11f : 3.8f),
+            _profileHasAvatar ? 5.6f : 1.3f, 1.7f, 1.7f);
+        if (showAvatar && !_profileHasAvatar && PrestigeOptions.ShowPrestige) nameX += 2.15f;
+        Place(_profileFlag.rectTransform, showAvatar ? 7.8f : .6f, 1.1f, 2.8f, 2.1f);
+        Place(_profileName.rectTransform, nameX, .55f, Mathf.Max(1, width - nameX - .35f), 3.5f);
+        FitText(_profileName, 2.8f);
+    }
+
+    internal PrestigeService? Prestige;
+    private PrestigeSettings PrestigeOptions { get; set; }
+
+    internal void SetPrestige(PrestigeSettings options)
+    {
+        var detailsChanged = PrestigeOptions.DetailsVisible != options.DetailsVisible;
+        PrestigeOptions = options;
+        UpdateProfilePrestige();
+        if (detailsChanged) _overview?.SetPrestige(options);
+    }
+
+    internal void VerifyProfileOwner(string? id)
+    {
+        if (_profileProgressOwner == id) return;
+        _profileProgressOwner = id;
+        UpdateProfilePrestige();
+    }
+
+    private PlayerProfileSnapshot? VerifiedBeatLeaderProfile =>
+        _profileSnapshots[(int)RatingProvider.BeatLeader] is { } snapshot && snapshot.PlayerId == _profileProgressOwner
+            ? snapshot : null;
+
+    private void UpdateProfilePrestige()
+    {
+        LayoutProfileIdentity(_profileSurface.rectTransform.rect.width * .415f);
+        var snapshot = _avatarsVisible && PrestigeOptions.ShowPrestige ? VerifiedBeatLeaderProfile : null;
+        var profile = snapshot?.State is PlayerProfileState.Available or PlayerProfileState.Stale ? snapshot.Details : null;
+        var suffix = snapshot?.State == PlayerProfileState.Stale
+            ? "\nStale · " + snapshot.RetrievedAt.ToString("u", CultureInfo.InvariantCulture) : "";
+        _profilePrestigeIcon.SetSuffix(suffix);
+        (string, int)? key = PrestigeProgress.ValidPrestige(profile?.Prestige) is int value ? (snapshot!.PlayerId, value) : null;
+        if (_profileIconKey != key)
+        {
+            _profileIconKey = key;
+            if (key is { } selected)
+                _profilePrestigeIcon.Set(Prestige, Images, _ => Task.FromResult<int?>(selected.Item2),
+                    () => _profileIconKey == selected && PrestigeOptions.ShowPrestige, OverviewDebug);
+            else _profilePrestigeIcon.Clear();
+        }
+
+        if (PrestigeOptions.ExperienceVisible && PrestigeProgress.From(profile) is { } progress)
+        {
+            _experienceFill.rectTransform.anchorMax = new Vector2(progress.Fill, 1);
+            _experienceLevel.text = progress.NextLevel.ToString(CultureInfo.InvariantCulture);
+            var description = progress.AtMaxLevel ? "Maximum level"
+                : FormattableString.Invariant($"{progress.Experience} / {progress.Required} XP\n{progress.Remaining} XP to Level {progress.NextLevel}");
+            _experienceHint.text = FormattableString.Invariant($"BeatLeader Experience\nPrestige {progress.Prestige} · Level {progress.Level}\n{description}{suffix}");
+            _experience.gameObject.SetActive(true);
+        }
+        else if (_experience.gameObject.activeSelf)
+        {
+            BeatSaberUI.HoverHintController.HideHintInstant(_experienceHint);
+            _experience.gameObject.SetActive(false);
+            _experienceHint.text = "";
         }
     }
 
