@@ -209,26 +209,20 @@ internal sealed partial class BoardTable
         const float personalHeight = BoardStyle.YouHeight;
         const float controlWidth = BoardStyle.ControlWidth;
         var surfaceWidth = width - 2 * pad;
-        var headerEnd = BoardStyle.TableHeaderTop + BoardStyle.ColumnHeaderHeight;
         var above = _personalRow.Placement == PersonalRowPlacement.Above;
-        var below = _personalRow.Placement == PersonalRowPlacement.Below;
-        var separation = _visibleRows > 0 ? gap : 0;
-        var rowsY = headerEnd + (above ? personalHeight + separation : 0);
-        var rowsEnd = rowsY + _visibleRows * rowHeight;
-        var personalY = above ? headerEnd : rowsEnd + separation;
-        var navigationY = (below ? personalY + personalHeight : rowsEnd) + gap;
-        var footerY = navigationY + BoardStyle.NavigationHeight + gap;
+        var rowsY = BoardStyle.RowsTop(above);
+        var personalY = BoardStyle.YouTop(above);
+        const float navigationY = BoardStyle.NavigationTop;
+        const float footerY = BoardStyle.FooterTop;
 
         for (var i = 0; i < _rowSurfaces.Length; i++)
         {
             Place(_rowParents[i], 0, rowsY + i * rowHeight, width, rowHeight);
             Place(_rowSurfaces[i].rectTransform, pad, 0, surfaceWidth, rowHeight);
-            _rowParents[i].gameObject.SetActive(i < _visibleRows);
         }
         Place(_rowParents[BoardStyle.RowCount], 0, personalY, width, personalHeight);
         Place(_ownSurface.rectTransform, pad, 0, surfaceWidth, personalHeight);
-        _rowParents[BoardStyle.RowCount].gameObject.SetActive(_personalRow.Separate);
-        Place(_backgroundSurface.rectTransform, 0, 0, width, footerY + BoardStyle.FooterHeight + pad);
+        Place(_backgroundSurface.rectTransform, 0, 0, width, BoardStyle.ContentHeight);
         Place(_footerSurface.rectTransform, pad, footerY, surfaceWidth, BoardStyle.FooterHeight);
         Place(_status.rectTransform, pad + gap, footerY, surfaceWidth - gap, BoardStyle.FooterHeight);
         FitText(_status, BoardStyle.LabelFont);

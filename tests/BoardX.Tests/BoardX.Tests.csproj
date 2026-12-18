@@ -15,6 +15,7 @@
     <Compile Include="../../src/BoardX/ReplayContracts.cs" Link="ReplayContracts.cs" />
     <Compile Include="../../src/BoardX/ReplaySettingsCopy.cs" Link="ReplaySettingsCopy.cs" />
     <Compile Include="../../src/BoardX/UI/CountryFlagCatalog.cs" Link="CountryFlagCatalog.cs" />
+    <Compile Include="../../src/BoardX/UI/BoardStyle.Layout.cs" Link="BoardStyle.Layout.cs" />
     <EmbeddedResource Include="../../src/BoardX/UI/Icons/Flags/*.png" LogicalName="BoardX.UI.Icons.Flags.%(Filename)%(Extension)" />
     <EmbeddedResource Include="../../src/BoardX/UI/ColumnSettings.bsml" LogicalName="ColumnSettings.bsml" />
     <ProjectReference Include="../../src/BoardX.Core/BoardX.Core.csproj" />

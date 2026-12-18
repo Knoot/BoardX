@@ -9,7 +9,7 @@ using UnityEngine.UI;
 
 namespace BoardX.UI;
 
-internal static class BoardStyle
+internal static partial class BoardStyle
 {
     internal static readonly Color32 Background = new(22, 27, 34, 255);
     internal static readonly Color32 Surface = new(34, 41, 51, 255);
@@ -31,27 +31,6 @@ internal static class BoardStyle
         RatingProvider.ScoreSaber => ScoreSaberPoints,
         _ => AccSaberPoints
     };
-
-    internal const float Padding = 1f;
-    internal const float Gap = .35f;
-    internal const float HeaderHeight = 4.5f;
-    internal const float ScopeButtonHeight = 4.5f;
-    internal const float InformationHeight = 3 * ScopeButtonHeight + 2 * Gap;
-    internal const float ColumnHeaderHeight = 3.6f;
-    internal const float YouHeight = 5.2f;
-    internal const float NavigationHeight = 4.5f;
-    internal const float FooterHeight = 3.6f;
-    internal const float ControlWidth = 5.5f;
-    internal const float ScopeWidth = 15f;
-    internal const float StockStatsHeight = 8f;
-    internal const float DefaultWidth = 86f;
-    internal const int RowCount = 10;
-    internal const float RowHeight = 5f;
-    internal const float TableHeaderTop = Padding + HeaderHeight + InformationHeight + 2 * Gap;
-    internal const float ContentHeight = TableHeaderTop + ColumnHeaderHeight + RowCount * RowHeight
-        + YouHeight + NavigationHeight + FooterHeight + 3 * Gap + Padding;
-    internal const float BodyFont = 3.4f;
-    internal const float LabelFont = 2.4f;
 
     internal sealed class Graphics
     {

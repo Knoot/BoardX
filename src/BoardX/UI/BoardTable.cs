@@ -19,7 +19,6 @@ internal sealed partial class BoardTable : MonoBehaviour
     private readonly TMP_Text[] _ownCells = new TMP_Text[(int)Column.Count];
     private PersonalScoreSnapshot? _personal;
     private PersonalRowState _personalRow = new(PersonalRowPlacement.Hidden);
-    private int _visibleRows;
     private readonly float[] _columnWidths = new float[(int)Column.Count];
     private const int PlayerColumn = (int)Column.Player;
     private RectTransform _root = null!;
@@ -73,7 +72,6 @@ internal sealed partial class BoardTable : MonoBehaviour
                 var cell = _cells[row, column] = CreateText(_rowParents[row], "");
                 if (Columns[column].HasHint)
                 {
-                    cell.raycastTarget = true;
                     _cellHints[row, column] = CreateHint(cell);
                 }
             }
@@ -84,7 +82,6 @@ internal sealed partial class BoardTable : MonoBehaviour
             cell.color = BoardStyle.Text;
             if (Columns[column].HasHint)
             {
-                cell.raycastTarget = true;
                 _ownHints[column] = CreateHint(cell);
             }
         }
@@ -100,6 +97,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         }
         _ratingLabels[(int)RatingProvider.BeatLeader].gameObject.AddComponent<MapSkillPointer>().Table = this;
         MeasureTypography();
+        _rowParents[BoardStyle.RowCount].gameObject.SetActive(false);
         // The first activation can precede attachment to the game's controller.
         SetBounds(default);
     }
@@ -346,15 +344,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             _rowSurfaces[previous.PageRow].color = RowBackground(previous.PageRow);
         if (_personalRow.PageRow >= 0)
             _rowSurfaces[_personalRow.PageRow].color = BoardStyle.You;
-        var rows = _page?.Rows.Count ?? 0;
-        if (_visibleRows != rows || previous.Separate != _personalRow.Separate
-            || previous.Separate && previous.Placement != _personalRow.Placement)
-        {
-            _visibleRows = rows;
-            if (_root.gameObject.activeSelf) LayoutRows(_root.rect.width);
-            HideHint();
-        }
+        var moved = (previous.Placement == PersonalRowPlacement.Above) != (_personalRow.Placement == PersonalRowPlacement.Above);
+        if (moved && _root.gameObject.activeSelf) LayoutRows(_root.rect.width);
         var interactive = _personalRow.Separate;
+        if (moved || previous.Separate != interactive) HideHint();
+        _rowParents[BoardStyle.RowCount].gameObject.SetActive(interactive);
         _ownSurface.raycastTarget = interactive;
         for (var column = 0; column < Columns.Length; ++column)
             if (_ownHints[column] != null) _ownCells[column].raycastTarget = interactive;

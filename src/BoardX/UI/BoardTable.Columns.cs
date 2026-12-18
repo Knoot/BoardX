@@ -189,6 +189,20 @@ internal sealed partial class BoardTable
 
     private void LayoutPlayer(int row, ScoreProfile? profile, string name)
     {
+        var decoration = _decorations[row];
+        if (profile == null && name.Length == 0)
+        {
+            if (decoration == null) return;
+            decoration.Avatar?.Clear();
+            LayoutFlag(_rowParents[row], decoration, null, 0, 0, 0);
+            foreach (var badge in decoration.Badges)
+            {
+                if (badge == null) continue;
+                SetHint(badge.Hint, "");
+                badge.Background.gameObject.SetActive(false);
+            }
+            return;
+        }
         var nameCell = row < BoardStyle.RowCount ? _cells[row, PlayerColumn] : _ownCells[PlayerColumn];
         var rect = nameCell.rectTransform;
         if (_playerWidth <= 2 * BoardStyle.Gap || rect.rect.height <= 0) return;
@@ -200,7 +214,6 @@ internal sealed partial class BoardTable
         var country = showCountry ? CountryFlagCatalog.Normalize(profile?.Country) : null;
         var flag = country != null && _root.gameObject.activeInHierarchy ? (_flags ??= new CountryFlags()).Get(country) : null;
         var clans = HasDetail(ScoreDetailsColumns.Clans) ? profile?.Clans : null;
-        var decoration = _decorations[row];
         var showAvatar = HasDetail(ScoreDetailsColumns.Avatar) && name.Length > 0;
         if (decoration == null && (flag != null || clans?.Count > 0 || showAvatar))
             decoration = _decorations[row] = new PlayerDecoration();
