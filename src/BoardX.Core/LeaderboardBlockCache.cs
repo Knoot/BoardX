@@ -33,7 +33,7 @@ public sealed class LeaderboardBlockCache
     {
         var block = GetFresh(ForVisual(query));
         if (block == null) return null;
-        Record("cache", "block:visualReuse", query.Provider);
+        RecordReuse(block, "block:visualReuse");
         return Slice(query, block.Page);
     }
 
@@ -46,7 +46,7 @@ public sealed class LeaderboardBlockCache
     {
         var offset = VisualOffset(query);
         return new LeaderboardPage(query, page.Rows.Skip((int)(offset % BlockSize)).Take(query.PageSize).ToArray(),
-            page.Total, page.RetrievedAt, page.Ranking, page.Metadata, page.BeatLeaderStars, page.BeatLeaderStatus);
+            page.Total, page.RetrievedAt, page.Ranking, page.Metadata, page.BeatLeaderStars, page.BeatLeaderStatus) { DiagnosticBlock = page.DiagnosticBlock };
     }
 
     internal async Task<Block> LoadAsync(LeaderboardQuery query, ILeaderboardProvider provider, CancellationToken token)
@@ -54,7 +54,7 @@ public sealed class LeaderboardBlockCache
         token.ThrowIfCancellationRequested();
         if (GetFresh(query) is { } cached)
         {
-            Record("cache", "block:hit", query.Provider);
+            RecordReuse(cached, "block:hit");
             return cached;
         }
         if (!_pending.TryGetValue(query, out var operation) || operation.Token.IsCancellationRequested)
@@ -77,10 +77,11 @@ public sealed class LeaderboardBlockCache
         }
     }
 
-    internal ScoreRow? FindPlayer(SecondaryQuery query, bool requireGlobalPosition = false)
+    internal ScoreRow? FindPlayer(SecondaryQuery query, bool requireGlobalPosition = false, string purpose = "enrichmentCandidate")
     {
         ScoreRow? row = null;
         var latest = DateTimeOffset.MinValue;
+        Block? selected = null;
         foreach (var key in _blocks.Keys.Where(key => key.Provider == query.Provider && key.Map.Equals(query.Map)
             && key.Context == query.Context && (!requireGlobalPosition || key.Selection == LeaderboardScope.Global)).ToArray())
         {
@@ -88,9 +89,11 @@ public sealed class LeaderboardBlockCache
             if (block != null && block.Page.RetrievedAt >= latest && block.Players.TryGetValue(query.PlayerId, out var candidate))
             {
                 row = candidate;
+                selected = block;
                 latest = block.Page.RetrievedAt;
             }
         }
+        if (selected != null && row != null) Use(selected, row, purpose);
         Record("cache", row == null ? "blockPlayer:miss" : "blockPlayer:hit", query.Provider);
         return row;
     }
@@ -98,13 +101,15 @@ public sealed class LeaderboardBlockCache
     internal (ScoreRow Row, DateTimeOffset RetrievedAt)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
     {
         (ScoreRow Row, DateTimeOffset RetrievedAt)? match = null;
+        Block? selected = null;
         foreach (var key in _blocks.Keys.Where(selection.SameSelection).ToArray())
         {
             var block = GetFresh(key);
             if (block == null || !block.Players.TryGetValue(playerId, out var candidate)) continue;
             if (match == null || block.Page.RetrievedAt > match.Value.RetrievedAt)
-                match = (candidate, block.Page.RetrievedAt);
+                { match = (candidate, block.Page.RetrievedAt); selected = block; }
         }
+        if (selected != null && match is { } found) Use(selected, found.Row, "youCandidate");
         return match;
     }
 
@@ -112,6 +117,7 @@ public sealed class LeaderboardBlockCache
     {
         foreach (var key in _blocks.Keys.Where(key => map == null || key.Map.Equals(map)).ToArray())
         {
+            End(_blocks[key], map == null ? "clear" : "refresh");
             _blocks.Remove(key);
             Record("cacheEvict", map == null ? "block:clear" : "block:refresh", key.Provider);
         }
@@ -122,7 +128,7 @@ public sealed class LeaderboardBlockCache
     {
         bool Matches(LeaderboardQuery query) => query.Provider == provider && query.Selection == LeaderboardScope.Country
             && query.PlayerId == owner && query.Country == country;
-        foreach (var key in _blocks.Keys.Where(Matches).ToArray()) _blocks.Remove(key);
+        foreach (var key in _blocks.Keys.Where(Matches).ToArray()) { End(_blocks[key], "contextChange"); _blocks.Remove(key); }
         foreach (var key in _pending.Keys.Where(Matches).ToArray()) _pending.Remove(key);
     }
 
@@ -130,6 +136,7 @@ public sealed class LeaderboardBlockCache
     {
         if (!_blocks.TryGetValue(key, out var block)) return null;
         if (_now() - block.Page.RetrievedAt < Lifetime) return block;
+        End(block, "ttl");
         _blocks.Remove(key);
         Record("cacheEvict", "block:ttl", key.Provider);
         return null;
@@ -137,19 +144,127 @@ public sealed class LeaderboardBlockCache
 
     private async Task<Block> FetchAsync(LeaderboardQuery query, ILeaderboardProvider provider, CancellationToken token)
     {
+        var started = _journal?.OperationMode != BoardRunMode.Off && _journal != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var page = await provider.LoadAsync(query, token);
         token.ThrowIfCancellationRequested();
         if (!query.Equals(page.Query) || page.Rows.Count > BlockSize) throw new InvalidOperationException("Provider returned a different block.");
         if (_blocks.Count >= Capacity && !_blocks.ContainsKey(query))
         {
             var oldest = _blocks.OrderBy(pair => pair.Value.Page.RetrievedAt).First().Key;
+            End(_blocks[oldest], "capacity");
             _blocks.Remove(oldest);
             Record("cacheEvict", "block:capacity", oldest.Provider);
         }
         var block = new Block(page);
+        if (_blocks.TryGetValue(query, out var replaced)) End(replaced, "replaced");
+        if (started != 0 && _journal != null)
+        {
+            page.DiagnosticBlock = _journal.NextId();
+            block.Started = System.Diagnostics.Stopwatch.GetTimestamp();
+            block.DiagnosticMode = _journal.OperationMode;
+            _journal.Record(_journal.OperationMode, "block", "created", query.Provider, DiagnosticJournal.Milliseconds(started),
+                value: page.Rows.Count, data: new { block = page.DiagnosticBlock, scope = query.Scope, networkPage = query.PageNumber,
+                    requested = query.PageSize, first = (long)(query.PageNumber - 1) * query.PageSize + 1,
+                    last = (long)query.PageNumber * query.PageSize, visualPages = (page.Rows.Count + 9) / 10,
+                    request = page.DiagnosticRequest, bodyBytes = page.DiagnosticBytes, httpMs = page.DiagnosticHttpMs,
+                    deserializeMs = page.DiagnosticParseMs });
+        }
         _blocks[query] = block;
         Record("cacheSize", "block", query.Provider);
         return block;
+    }
+
+    internal void RecordVisual(LeaderboardPage page, bool visible, bool handoff = false)
+    {
+        if (!visible || page.DiagnosticBlock == 0 || _journal == null) return;
+        var mode = _journal.Mode;
+        if (mode == BoardRunMode.Off) return;
+        var id = page.DiagnosticBlock;
+        if (_blocks.TryGetValue(ForVisual(page.Query), out var block) && block.Page.DiagnosticBlock == id)
+        {
+            block.Displayed ??= new HashSet<int>();
+            block.Displayed.Add(page.PageNumber);
+            ++block.Displays;
+            block.VisualRows ??= new HashSet<int>();
+            var first = (int)(VisualOffset(page.Query) % BlockSize);
+            for (var i = 0; i < page.Rows.Count; ++i) block.VisualRows.Add(first + i);
+        }
+        _journal.Record(mode, "block", handoff ? "handoffDisplay" : "display", page.Query.Provider, value: page.Rows.Count,
+            data: new { block = id, visualPage = page.PageNumber, visualSize = page.Query.PageSize });
+    }
+
+    private void Use(Block block, ScoreRow row, string purpose)
+    {
+        if (block.Page.DiagnosticBlock == 0 || _journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        for (var i = 0; i < block.Page.Rows.Count; ++i)
+            if (ReferenceEquals(row, block.Page.Rows[i]))
+            {
+                if (!purpose.EndsWith("Candidate", StringComparison.Ordinal)) (block.InternalRows ??= new HashSet<int>()).Add(i);
+                _journal.Record(_journal.OperationMode, "block", purpose, block.Page.Query.Provider,
+                    data: new { block = block.Page.DiagnosticBlock, index = i });
+                break;
+            }
+    }
+
+    internal void ConfirmRow(ScoreRow row, string purpose)
+    {
+        if (_journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        foreach (var block in _blocks.Values)
+            if (block.Players.TryGetValue(row.Player.ProfileId, out var candidate) && ReferenceEquals(candidate, row))
+            {
+                Use(block, row, purpose);
+                return;
+            }
+    }
+
+    internal void LinkScore(SecondaryScore score, ScoreRow row, Block? origin = null)
+    {
+        if (_journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        var block = origin ?? _blocks.Values.FirstOrDefault(item => item.Players.TryGetValue(row.Player.ProfileId, out var candidate)
+            && ReferenceEquals(candidate, row));
+        if (block == null || block.Page.DiagnosticBlock == 0) return;
+        for (var i = 0; i < block.Page.Rows.Count; ++i)
+            if (ReferenceEquals(block.Page.Rows[i], row))
+            {
+                score.DiagnosticBlock = block.Page.DiagnosticBlock;
+                score.DiagnosticIndex = i;
+                return;
+            }
+    }
+
+    internal void ConfirmScore(SecondaryScore score, string purpose)
+    {
+        if (score.DiagnosticBlock == 0 || _journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        var block = _blocks.Values.FirstOrDefault(item => item.Page.DiagnosticBlock == score.DiagnosticBlock);
+        if (block != null) (block.InternalRows ??= new HashSet<int>()).Add(score.DiagnosticIndex);
+        _journal.Record(_journal.OperationMode, "block", purpose, score.Query.Provider,
+            data: new { block = score.DiagnosticBlock, index = score.DiagnosticIndex });
+    }
+
+    internal void RecordIndex(Block block)
+    {
+        if (block.Page.DiagnosticBlock == 0 || _journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        _journal.Record(_journal.OperationMode, "block", "enrichmentIndex", block.Page.Query.Provider,
+            value: block.Page.Rows.Count(row => row.Pp.HasValue), data: new { block = block.Page.DiagnosticBlock });
+    }
+
+    private void End(Block block, string reason)
+    {
+        if (block.Page.DiagnosticBlock == 0 || _journal == null) return;
+        var mode = _journal.OperationMode;
+        if (mode == BoardRunMode.Off) mode = block.DiagnosticMode;
+        var internalOnly = block.InternalRows?.Count(i => block.VisualRows?.Contains(i) != true) ?? 0;
+        _journal.EndBlock(mode, block.Page.Query.Provider, block.Page.DiagnosticBlock, reason, DiagnosticJournal.Milliseconds(block.Started),
+            block.Displayed?.Count ?? 0, block.Displays, block.Reuses, (block.VisualRows?.Count ?? 0) + internalOnly, internalOnly);
+    }
+
+    private void RecordReuse(Block block, string detail)
+    {
+        if (_journal == null || _journal.OperationMode == BoardRunMode.Off) return;
+        ++block.Reuses;
+        _journal.Record(_journal.OperationMode, "cache", detail, block.Page.Query.Provider, value: _blocks.Count,
+            data: block.Page.DiagnosticBlock == 0 ? null : new { block = block.Page.DiagnosticBlock,
+                ageMs = DiagnosticJournal.Milliseconds(block.Started), uses = block.Reuses });
     }
 
     private void Record(string kind, string detail, RatingProvider provider) =>
@@ -158,6 +273,10 @@ public sealed class LeaderboardBlockCache
     internal sealed class Block
     {
         internal LeaderboardPage Page { get; }
+        internal long Started;
+        internal BoardRunMode DiagnosticMode;
+        internal HashSet<int>? Displayed, VisualRows, InternalRows;
+        internal int Displays, Reuses;
         internal Dictionary<string, ScoreRow> Players { get; } = new(StringComparer.Ordinal);
         internal Block(LeaderboardPage page)
         {

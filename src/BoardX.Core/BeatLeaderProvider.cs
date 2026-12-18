@@ -58,7 +58,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
         var kind = query.PageSize == 100 ? _blockPurpose : "primary";
         var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
-        var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize), cancellationToken).ConfigureAwait(false);
+        var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;
         cancellationToken.ThrowIfCancellationRequested();
         var map = query.Map;
@@ -104,7 +104,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
     }
 
     private static LeaderboardPage WithMetadata(LeaderboardPage page, double? stars, int? status) =>
-        new LeaderboardPage(page.Query, new List<ScoreRow>(page.Rows), page.Total, page.RetrievedAt, beatLeaderStars: stars, beatLeaderStatus: status);
+        new LeaderboardPage(page.Query, new List<ScoreRow>(page.Rows), page.Total, page.RetrievedAt, beatLeaderStars: stars, beatLeaderStatus: status) { DiagnosticRequest = page.DiagnosticRequest,
+            DiagnosticBytes = page.DiagnosticBytes, DiagnosticHttpMs = page.DiagnosticHttpMs, DiagnosticParseMs = page.DiagnosticParseMs };
 
     public static (double? Stars, int? Status) ParseMetadata(MapContext map, string json)
     {

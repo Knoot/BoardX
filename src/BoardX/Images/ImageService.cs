@@ -25,6 +25,8 @@ internal sealed class ImageResource(ImagePlan plan, List<Sprite> sprites)
     internal readonly ImagePlan Plan = plan;
     internal readonly List<Sprite> Sprites = sprites;
     internal long Last;
+    internal long Created = Stopwatch.GetTimestamp();
+    internal int Reuses;
     internal int Pins, Displays, Frame;
     internal bool Revoked { get; private set; }
     internal double Elapsed;
@@ -77,7 +79,7 @@ internal sealed class ImageService : IDisposable
     private readonly Dictionary<ImageKey, double> _missing = new();
     private readonly List<Job> _jobs = new();
     // The next menu generation must observe destruction of old Unity resources before admission.
-    private static readonly List<(int Bytes, Object[] Objects)> Retired = new();
+    private static readonly List<(int Bytes, Object[] Objects, long Started)> Retired = new();
     private static long _retiredBytes;
     private static Task _shutdown = Task.CompletedTask;
     private ImageBlockPool? _pool;
@@ -104,6 +106,8 @@ internal sealed class ImageService : IDisposable
         internal int Slot = -1, Redirects, UploadedBytes;
         internal bool PrimaryOnly, Ready;
         internal double Started;
+        internal long DiagnosticId, QueuedAt, HttpId, HttpStarted, BodyReady;
+        internal BoardRunMode DiagnosticMode;
         internal long DecodeStarted;
         internal long DecodeFinished;
         internal ImagePlan? Plan;
@@ -140,7 +144,8 @@ internal sealed class ImageService : IDisposable
         if (_dependencyFailed) return Failed(ImageFailure.Dependency);
         if (_cache.TryGetValue(key, out var resource))
         {
-            Record("hit", key: key);
+            ++resource.Reuses;
+            Record("hit", key: key, milliseconds: DiagnosticJournal.Milliseconds(resource.Created), extra: new { resource.Reuses });
             return Task.FromResult(new ImageResult(Pin(resource), ImageFailure.None));
         }
         var now = Time.realtimeSinceStartupAsDouble;
@@ -153,10 +158,11 @@ internal sealed class ImageService : IDisposable
         if (job == null)
         {
             if (_jobs.Count >= 128) return Failed(ImageFailure.Busy);
-            _jobs.Add(job = new Job(key, address));
-            Record("miss", key: key);
+            _jobs.Add(job = new Job(key, address) { DiagnosticId = _journal.NextId(), QueuedAt = Stopwatch.GetTimestamp(),
+                DiagnosticMode = _journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode });
+            Record("miss", key: key, job: job);
         }
-        else Record("deduplicated", key: key);
+        else Record("deduplicated", key: key, job: job);
         var subscribed = new Subscriber(token);
         job.Subscribers.Add(subscribed);
         subscribed.Registration = token.Register(() => _main.Post(_ => CancelSubscriber(job, subscribed), null));
@@ -222,13 +228,15 @@ internal sealed class ImageService : IDisposable
         _lastTick = Time.realtimeSinceStartupAsDouble;
         Record(open ? "menu" : "paused");
         if (!open)
-            foreach (var job in _jobs.ToArray()) Cancel(job);
+            foreach (var job in _jobs.ToArray()) Cancel(job, "menuSuspended");
     }
 
-    private void Cancel(Job job)
+    private void Cancel(Job job, string reason = "subscriberCancelled")
     {
-        Record("cancelled", key: job.Key);
+        if (!job.Stop.IsCancellationRequested) Record("cancelRequested", key: job.Key, job: job, extra: new { reason });
         job.Stop.Cancel();
+        if (job.Request != null) Record("httpAborted", DiagnosticJournal.Milliseconds(job.HttpStarted), job.Key, job,
+            new { request = job.HttpId, bodyBytes = job.Body?.Length });
         job.Request?.Abort();
         if (job.Worker == null) Complete(job, ImageFailure.None);
         else CompleteSubscribers(job, null, ImageFailure.None);
@@ -285,8 +293,10 @@ internal sealed class ImageService : IDisposable
             job.Request = new UnityWebRequest(job.Address.AbsoluteUri, "GET", job.Body, null)
                 { redirectLimit = 0, timeout = 15, disposeDownloadHandlerOnDispose = false };
             job.Request.SetRequestHeader("User-Agent", LeaderboardHttpTransport.UserAgent);
+            job.HttpId = _journal.NextId();
+            job.HttpStarted = Stopwatch.GetTimestamp();
             job.Request.SendWebRequest();
-            Record("http", key: job.Key);
+            Record("http", key: job.Key, job: job, extra: new { request = job.HttpId, queueMs = DiagnosticJournal.Milliseconds(job.QueuedAt) });
         }
         catch (Exception) { Complete(job, ImageFailure.Network); }
     }
@@ -295,6 +305,9 @@ internal sealed class ImageService : IDisposable
     {
         var request = job.Request!;
         var status = request.responseCode;
+        Record("httpFinished", DiagnosticJournal.Milliseconds(job.HttpStarted), job.Key, job,
+            new { request = job.HttpId, status, bodyBytes = job.Body?.Length, redirect = status is 301 or 302 or 303 or 307 or 308 });
+        if (status is 301 or 302 or 303 or 307 or 308) Record("retry", key: job.Key, job: job, extra: new { reason = "redirect" });
         if (now - job.Started >= 15) { request.Abort(); Complete(job, ImageFailure.Network); return; }
         if (status is 301 or 302 or 303 or 307 or 308)
         {
@@ -316,7 +329,7 @@ internal sealed class ImageService : IDisposable
             job.PrimaryOnly = true;
             job.Address = job.Source;
             job.Redirects = 0;
-            Record("primaryRetry");
+            Record("primaryRetry", key: job.Key, job: job, extra: new { reason = "primaryBufferRequired" });
             return;
         }
         if (request.result != UnityWebRequest.Result.Success || status < 200 || status >= 300)
@@ -325,6 +338,7 @@ internal sealed class ImageService : IDisposable
         job.Request = null;
         job.Slot = -1;
         job.Ready = true;
+        job.BodyReady = Stopwatch.GetTimestamp();
     }
 
     private void ReleaseHttp(Job job)
@@ -348,6 +362,7 @@ internal sealed class ImageService : IDisposable
         var lifetime = CancellationTokenSource.CreateLinkedTokenSource(job.Stop.Token, _menuGate!.Token);
         var stop = lifetime.Token;
         job.DecodeStarted = Stopwatch.GetTimestamp();
+        Record("workerQueued", key: job.Key, job: job, extra: new { inputBytes = length, readyWaitMs = DiagnosticJournal.Milliseconds(job.BodyReady) });
         job.Worker = Task.Run(async () =>
         {
             using var operation = lifetime;
@@ -356,16 +371,23 @@ internal sealed class ImageService : IDisposable
             {
                 await Worker.WaitAsync(stop).ConfigureAwait(false);
                 entered = true;
+                _journal.Record(job.DiagnosticMode, "images", "workerStarted", ms: DiagnosticJournal.Milliseconds(job.DecodeStarted), operation: job.DiagnosticId);
                 var header = ImageInput.Inspect(input, length, () => stop.IsCancellationRequested);
+                _journal.Record(job.DiagnosticMode, "images", "sourceInspected", ms: DiagnosticJournal.Milliseconds(job.DecodeStarted),
+                    operation: job.DiagnosticId, data: new { width = header.Width, height = header.Height, frames = header.Frames,
+                        durationMs = header.Duration, inputBytes = length, bufferBytes = input.Length, category = job.Key.Identity });
                 stop.ThrowIfCancellationRequested();
                 PrivateDecoder.Decode decode;
                 try { decode = PrivateDecoder.Get(); }
                 catch (Exception) { return ImageFailure.Dependency; }
-                OnMain(stop, () => Record("codecEntry"));
+                OnMain(stop, () => Record("codecEntry", job: job));
                 decode(input, length, header.Width, header.Height, header.Frames, header.Duration, _options.Size,
                     delays => Admit(job, delays, stop),
                     (page, side, bytes) => OnMain(stop, () => Upload(job, page, side, bytes)),
-                    stop.ThrowIfCancellationRequested);
+                    stop.ThrowIfCancellationRequested,
+                    (decodeMs, scaleMs, prepareMs, bitmapBytes, atlasBytes, width, height) =>
+                        _journal.Record(job.DiagnosticMode, "images", "codecMetrics", operation: job.DiagnosticId,
+                            data: new { decodeMs, scaleMs, prepareMs, bitmapBytes, atlasBytes, width, height }));
                 return ImageFailure.None;
             }
             catch (OperationCanceledException) { return ImageFailure.None; }
@@ -381,14 +403,23 @@ internal sealed class ImageService : IDisposable
                 };
             }
             catch (CacheFull) { return ImageFailure.CacheLimit; }
-            catch (Exception) { return ImageFailure.Decode; }
+            catch (Exception error)
+            {
+                _journal.Record(job.DiagnosticMode, "images", "codecFailure", operation: job.DiagnosticId,
+                    data: new { category = error.GetType().Name,
+                        reason = error is InvalidDataException && error.Message is "Codec" or "Metadata" or "Frame timing" or "Raster allocation" or "Bitmap allocation" or "Decode"
+                            ? error.Message : null });
+                return ImageFailure.Decode;
+            }
             finally
             {
                 job.DecodeFinished = Stopwatch.GetTimestamp();
+                _journal.Record(job.DiagnosticMode, "images", "workerFinished", ms: (job.DecodeFinished - job.DecodeStarted) * 1000d / Stopwatch.Frequency,
+                    operation: job.DiagnosticId, data: new { cancelled = stop.IsCancellationRequested });
                 if (entered) Worker.Release();
             }
         });
-        Record("decode", key: job.Key);
+        Record("decode", key: job.Key, job: job);
     }
 
     private sealed class CacheFull : Exception { }
@@ -396,6 +427,7 @@ internal sealed class ImageService : IDisposable
     private int[] Admit(Job job, int[] delays, CancellationToken stop)
     {
         var plan = ImagePlan.Create(_options, delays, job.Key.Identity != "Prestige");
+        var fallback = job.Key.Identity == "Prestige" ? "category" : !_options.Animated ? "animationDisabled" : "sampling";
         while (true)
         {
             stop.ThrowIfCancellationRequested();
@@ -411,13 +443,17 @@ internal sealed class ImageService : IDisposable
                     job.Plan = plan;
                     _reserved = plan.Bytes;
                     state = 1;
-                    Record(plan.Route == ImageRoute.First ? "fallback" : "reserve");
+                    Record(plan.Route == ImageRoute.First ? "fallback" : "reserve", key: job.Key, job: job,
+                        extra: new { route = plan.Route.ToString(), width = _options.Size, height = _options.Size,
+                            frames = plan.Frames.Length, sourceFrames = delays.Length, bytes = plan.Bytes,
+                            reason = plan.Route == ImageRoute.First ? fallback : null });
                 }
                 else if (_retiredBytes == 0) state = -1;
             });
             if (state == 1) return plan.Frames;
             if (state == 0) { if (stop.WaitHandle.WaitOne(16)) stop.ThrowIfCancellationRequested(); continue; }
             if (plan.Route != ImageRoute.Animated) throw new CacheFull();
+            fallback = "memoryBudget";
             plan = ImagePlan.Create(_options, delays, false);
         }
     }
@@ -446,7 +482,7 @@ internal sealed class ImageService : IDisposable
         job.Sprites.Add(sprite);
         job.IncompleteTexture = null;
         job.UploadedBytes += bytes;
-        Record("upload", DiagnosticJournal.Milliseconds(started));
+        Record("upload", DiagnosticJournal.Milliseconds(started), job.Key, job, new { side, bytes });
     }
 
     private void Complete(Job job, ImageFailure error)
@@ -458,7 +494,7 @@ internal sealed class ImageService : IDisposable
         ImageResource? resource = null;
         if (_decoding == job)
         {
-            Record("decodeExit", (job.DecodeFinished - job.DecodeStarted) * 1000d / Stopwatch.Frequency);
+            Record("decodeExit", (job.DecodeFinished - job.DecodeStarted) * 1000d / Stopwatch.Frequency, job.Key, job);
             _decoding = null;
             _reserved = 0;
             if (job.IncompleteTexture is { } partial)
@@ -469,7 +505,7 @@ internal sealed class ImageService : IDisposable
                 resource = new ImageResource(plan, job.Sprites) { Last = ++_serial };
                 _cache.Add(job.Key, resource);
                 _resident += plan.Bytes;
-                Record("commit", key: job.Key);
+                Record("commit", key: job.Key, job: job);
             }
             else if (job.Sprites.Count > 0)
                 Retire(job.Sprites.Sum(sprite => sprite.texture.width * sprite.texture.height * 4), Objects(job.Sprites));
@@ -481,7 +517,9 @@ internal sealed class ImageService : IDisposable
         }
         if (error == ImageFailure.Dependency) _dependencyFailed = true;
         if (!cancelled && resource == null && error == ImageFailure.None) error = ImageFailure.Decode;
-        if (error != ImageFailure.None) Record(error.ToString(), key: job.Key);
+        if (error != ImageFailure.None) Record(error.ToString(), key: job.Key, job: job);
+        Record(cancelled ? "cancelled" : resource != null ? "completed" : "failed",
+            DiagnosticJournal.Milliseconds(job.QueuedAt), job.Key, job, new { failure = error.ToString() });
         CompleteSubscribers(job, resource, error);
         job.Stop.Dispose();
     }
@@ -509,6 +547,7 @@ internal sealed class ImageService : IDisposable
         if (item.Value == null) return false;
         _cache.Remove(item.Key);
         _resident -= item.Value.Plan.Bytes;
+        Record("evicted", DiagnosticJournal.Milliseconds(item.Value.Created), item.Key, extra: new { item.Value.Reuses, reason = "capacity", bytes = item.Value.Plan.Bytes });
         Retire(item.Value.Plan.Bytes, Objects(item.Value.Sprites));
         return true;
     }
@@ -518,7 +557,8 @@ internal sealed class ImageService : IDisposable
     private void Retire(int bytes, Object[] objects)
     {
         _retiredBytes += bytes;
-        Retired.Add((bytes, objects));
+        Retired.Add((bytes, objects, Stopwatch.GetTimestamp()));
+        Record("retired", extra: new { bytes });
         foreach (var item in objects) Object.Destroy(item);
     }
 
@@ -527,9 +567,10 @@ internal sealed class ImageService : IDisposable
         for (var i = Retired.Count - 1; i >= 0; i--)
             if (Retired[i].Objects.All(item => item == null))
             {
-                _retiredBytes -= Retired[i].Bytes;
+                var retired = Retired[i];
+                _retiredBytes -= retired.Bytes;
                 Retired.RemoveAt(i);
-                Record("cleanup");
+                Record("cleanup", DiagnosticJournal.Milliseconds(retired.Started), extra: new { bytes = retired.Bytes });
             }
     }
 
@@ -572,13 +613,17 @@ internal sealed class ImageService : IDisposable
         Complete(job, result);
     }
 
-    private void Record(string detail, double milliseconds = 0, ImageKey? key = null) => _journal.Record(_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode,
-        "images", detail, ms: milliseconds, data: new
-        {
-            resident = _resident, reserved = _reserved, retired = _retiredBytes,
-            queued = _jobs.Count, activeHttp = _jobs.Count(job => job.Slot >= 0),
-            category = key?.Identity
-        });
+    private void Record(string detail, double milliseconds = 0, ImageKey? key = null, Job? job = null, object? extra = null)
+    {
+        _journal.ObserveImageMemory(Accounted);
+        _journal.Record(job?.DiagnosticMode ?? (_journal.Mode == BoardRunMode.Off ? BoardRunMode.Normal : _journal.Mode),
+            "images", detail, ms: milliseconds, operation: job?.DiagnosticId ?? 0, data: new
+            {
+                resident = _resident, reserved = _reserved, retired = _retiredBytes,
+                queued = _jobs.Count, activeHttp = _jobs.Count(item => item.Slot >= 0),
+                category = key?.Identity ?? job?.Key.Identity, extra
+            });
+    }
 }
 
 internal sealed class ImagePump : MonoBehaviour

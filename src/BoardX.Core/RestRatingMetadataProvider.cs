@@ -29,7 +29,7 @@ public sealed class RestRatingMetadataProvider
         try
         {
             var json = await _transport.GetAsync(key.Provider, url, token, metadata: true).ConfigureAwait(false);
-            return _transport.Parse(key.Provider, "metadata", () => key.Provider == RatingProvider.BeatLeader ? ParseBeatLeaderNative(key, json) : Parse(key, json));
+            return _transport.Parse(key.Provider, "metadata", () => key.Provider == RatingProvider.BeatLeader ? ParseBeatLeaderNative(key, json) : Parse(key, json), response: json);
         }
         catch (ProviderException error) when (error.StatusCode == 404)
         { return new RatingMapMetadata(key, MapRanking.Unavailable, "Unavailable", null, false, default); }

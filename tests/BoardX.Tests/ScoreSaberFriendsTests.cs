@@ -94,6 +94,30 @@ public sealed class ScoreSaberFriendsTests
     }
 
     [Test]
+    public async Task FriendsVisualPageSpanningTwoNetworkPagesRecordsExactIndices()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var journal = new DiagnosticJournal(dir, "0.26.2", "1.40.8") { Mode = BoardRunMode.Normal };
+            var loader = new ScoreSaberFriendsLoader((_, page, _, _) => Task.FromResult(Response(page, 37)), journal: journal);
+            var query = Query(2);
+            var loaded = await loader.LoadAsync(query, Metadata(), Filter(), false, default);
+            var page = new LeaderboardPage(query, loaded.Selection.Rows.ToArray(), loaded.Selection.Total, loaded.RetrievedAt);
+            loader.RecordVisual(page, handoff: false);
+            loader.RecordVisual(page, handoff: true);
+            loader.Clear();
+            await journal.FinishAsync();
+            var events = Directory.GetFiles(dir).SelectMany(File.ReadLines).Select(JObject.Parse)
+                .Where(row => row.Value<string>("kind") == "block").ToArray();
+            Assert.That(events.Count(row => row.Value<string>("detail") == "created"), Is.EqualTo(2));
+            Assert.That(events.Where(row => row.Value<string>("detail") == "display").Select(row => row.Value<int>("value")), Is.EquivalentTo(new[] { 2, 8 }));
+            Assert.That(events.Where(row => row.Value<string>("detail") == "ended").Select(row => row["data"]!.Value<int>("uniqueRecords")), Is.EquivalentTo(new[] { 2, 8 }));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    }
+
+    [Test]
     public async Task LargeSelectionUsesOnlyNeededPagesAndReusesUntilExpired()
     {
         var now = DateTimeOffset.UtcNow;

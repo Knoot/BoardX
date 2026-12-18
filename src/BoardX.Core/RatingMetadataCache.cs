@@ -55,6 +55,7 @@ public sealed class RatingMetadataCache
     private readonly string? _path;
     private Task<RatingMapMetadata[]>? _disk;
     private readonly DiagnosticJournal? _journal;
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RatingMapMetadata, DiagnosticJournal.CacheUsage> _usage = new();
     private Task _save = Task.CompletedTask;
     private bool _restored;
 
@@ -79,12 +80,12 @@ public sealed class RatingMetadataCache
                 || cached.ScoreSaberRealmId.HasValue && _now() - cached.ConfirmedAt < RatingMetadataPolicy.Count))
             {
                 _journal?.Record(mode, "cache", _restoredKeys.Contains(key) ? "metadata:persistentHit" : "metadata:hit",
-                    key.Provider, value: _entries.Count);
+                    key.Provider, value: _entries.Count, data: mode != BoardRunMode.Off ? Usage(cached)?.Hit() : null);
                 return cached;
             }
         }
         _journal?.Record(mode, "cache", refresh ? "metadata:refresh" : cached == null ? "metadata:miss" : "metadata:stale",
-            key.Provider, value: _entries.Count);
+            key.Provider, value: _entries.Count, data: mode != BoardRunMode.Off && cached != null ? Usage(cached)?.Hit() : null);
         if (!_pending.TryGetValue(key, out var task))
         {
             task = LoadAsync(key, token);
@@ -118,6 +119,7 @@ public sealed class RatingMetadataCache
         foreach (var entry in saved)
         {
             _entries[entry.Key] = entry;
+            _ = Usage(entry);
             _restoredKeys.Add(entry.Key);
         }
         _restored = true;
@@ -156,11 +158,19 @@ public sealed class RatingMetadataCache
             if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))
             {
                 var oldest = _entries.Values.OrderBy(entry => entry.ConfirmedAt).First().Key;
+                var removed = _entries[oldest];
                 _entries.Remove(oldest);
                 _restoredKeys.Remove(oldest);
-                _journal?.Record(_journal.OperationMode, "cacheEvict", "metadata:capacity", oldest.Provider);
+                _usage.TryGetValue(removed, out var observed);
+                _journal?.CacheRemoved("metadata", "capacity", oldest.Provider, observed, _entries.Count);
+            }
+            if (_entries.TryGetValue(key, out var previous))
+            {
+                _usage.TryGetValue(previous, out var observed);
+                _journal?.CacheRemoved("metadata", "refresh", key.Provider, observed, _entries.Count);
             }
             _entries[key] = result;
+            _ = Usage(result);
             _restoredKeys.Remove(key);
             _journal?.Record(_journal.OperationMode, "cacheSize", "metadata", key.Provider, value: _entries.Count);
             if (_path != null) _save = SaveAfterAsync(_save, _path, _entries.Values.ToArray());
@@ -170,6 +180,14 @@ public sealed class RatingMetadataCache
             error is JsonException || error is FormatException || error is InvalidCastException ||
             error is OverflowException || error is OperationCanceledException)
         { return null; }
+    }
+
+    private DiagnosticJournal.CacheUsage? Usage(RatingMapMetadata entry)
+    {
+        if (_usage.TryGetValue(entry, out var usage)) return usage;
+        usage = _journal?.NewCacheUsage();
+        if (usage != null) _usage.Add(entry, usage);
+        return usage;
     }
 
     private static RatingMapMetadata[] Read(string path)

@@ -33,6 +33,8 @@ internal sealed partial class BoardLeaderboard
         internal LeaderboardQuery? Target;
         internal long Started = started;
         internal long Requests = requests;
+        internal long Id;
+        internal bool Finished;
         internal double? PrimaryMs;
     }
 
@@ -319,6 +321,8 @@ internal sealed partial class BoardLeaderboard
 
     private void ClearHandoff()
     {
+        if (_handoff is { Finished: false } pending)
+            _journal.Record(BoardRunMode.Normal, "handoff", "cancelRequested", pending.Source.Provider, operation: pending.Id);
         _handoffCancellation?.Cancel();
         _handoffCancellation?.Dispose();
         _handoffCancellation = null;
@@ -349,6 +353,7 @@ internal sealed partial class BoardLeaderboard
         }
         if (!_handoffTransition.CanTransfer(DateTimeOffset.UtcNow))
         {
+            _journal.Record(BoardRunMode.Normal, "handoff", "rejected", navigation.Query.Provider, data: new { reason = "handoffActivationTimeout" });
             StopShadowNavigation("handoffActivationTimeout");
             return false;
         }
@@ -365,14 +370,14 @@ internal sealed partial class BoardLeaderboard
         _handoffTransition.Reset();
         _restoreIndependentPage = false;
         _handoffPending = true;
-        var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent, retainedMs);
+        var handoff = _handoff = new Handoff(navigation.Query, Stopwatch.GetTimestamp(), _transport.NormalRequestsSent, retainedMs) { Id = _journal.NextId() };
         var hint = navigation.Inherit(_settings.PrimaryLeaderboard, map);
-        _journal.Record(BoardRunMode.Normal, "handoff", "attempted", hint.Provider, data: new
+        _journal.Record(BoardRunMode.Normal, "handoff", "attempted", hint.Provider, operation: handoff.Id, data: new
         {
             sourceProvider = navigation.Query.ProviderName, targetProvider = hint.ProviderName,
             sourceScope = navigation.Query.Scope, targetScope = hint.Scope,
             sourcePage = navigation.OriginalPage ?? navigation.Query.PageNumber, targetPage = hint.PageNumber,
-            paginationCompatible = navigation.PaginationCompatible
+            paginationCompatible = navigation.PaginationCompatible, observed = true, retainedMs
         });
         var owner = _shadowCancellation ??= new CancellationTokenSource();
         _shadowResolution ??= _scopeResolver.ResolveObservedAsync(navigation, owner.Token);
@@ -438,6 +443,7 @@ internal sealed partial class BoardLeaderboard
             var inFlight = _session.HasActiveLoad(target);
             var reusedYou = (ready || inFlight) && _session.Personal?.Status == PersonalStatus.Available;
             var reusedSecondary = (ready || inFlight) && _session.Enrichment != null;
+            var reusedImages = _shadowAvatars.Count > 0 && compatible;
             var age = ready ? Math.Max(0, (DateTimeOffset.UtcNow - _session.State.Page!.RetrievedAt).TotalMilliseconds) : (double?)null;
             _runtimeProvider = target.Provider;
             _runtimeScope = target.Selection;
@@ -455,10 +461,11 @@ internal sealed partial class BoardLeaderboard
                 _view.SetProfile(RatingProvider.BeatLeader, _profiles.Peek(RatingProvider.BeatLeader, profileOwner));
                 _view.SetProfile(RatingProvider.ScoreSaber, _profiles.Peek(RatingProvider.ScoreSaber, profileOwner));
             }
-            if (_shadowAvatars.Count > 0 && compatible)
+            if (reusedImages)
                 _journal.Record(BoardRunMode.Normal, "avatars", "handoff");
             RecordHandoffPrimary(_session.State);
             UpdatePanel();
+            if (ready && _session.State.Page is { } reusedPage) _session.RecordHandoffDisplay(reusedPage);
             await _session.ShowAsync(target);
             if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
             if (_session.State.Page is { } page && target.Equals(page.Query) && Math.Max(1, page.TotalPages) < target.PageNumber)
@@ -476,14 +483,16 @@ internal sealed partial class BoardLeaderboard
             _journal.Record(BoardRunMode.Normal, "dataHandoff", !published ? "loadFailed"
                 : ready || inFlight ? "reused" : "loaded", target.Provider);
             _journal.Record(BoardRunMode.Normal, "handoff", !published ? "rejected" : compatible ? "completed" : "partiallyReused",
-                target.Provider, data: new
+                target.Provider, operation: handoff.Id, data: new
                 {
                     sourceProvider = source.ProviderName, targetProvider = target.ProviderName,
                     sourceScope = source.Scope, targetScope = target.Scope, sourcePage = source.PageNumber, targetPage = target.PageNumber,
-                    compatible, ready, inFlight, reusedYou, reusedSecondary, cacheAgeMs = age,
+                    compatible, ready, inFlight, reusedYou, reusedSecondary, cacheAgeMs = age, reusedImages,
+                    reuse = ready || inFlight ? compatible ? "full" : "partial" : reusedImages ? "partial" : "independent", totalMs = DiagnosticJournal.Milliseconds(handoff.Started),
                     reason = published ? compatible ? "compatible" : "providerChanged" : _session.State.Status.ToString(),
                     newHttp = _transport.NormalRequestsSent - handoff.Requests, primaryMs = handoff.PrimaryMs
                 });
+            handoff.Finished = true;
             _journal.Flush();
             ResetShadowNavigation();
         }
@@ -491,6 +500,12 @@ internal sealed partial class BoardLeaderboard
         catch (Exception error)
         {
             if (StillHandoff(handoff, token)) RejectHandoff(handoff, error.GetType().Name);
+        }
+        finally
+        {
+            if (!handoff.Finished && token.IsCancellationRequested)
+                _journal.Record(BoardRunMode.Normal, "handoff", "cancelled", handoff.Source.Provider,
+                    DiagnosticJournal.Milliseconds(handoff.Started), operation: handoff.Id);
         }
     }
 
@@ -500,7 +515,8 @@ internal sealed partial class BoardLeaderboard
 
     private void RejectHandoff(Handoff handoff, string reason)
     {
-        _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider, data: new { reason });
+        handoff.Finished = true;
+        _journal.Record(BoardRunMode.Normal, "handoff", "rejected", handoff.Source.Provider, operation: handoff.Id, data: new { reason });
         RestoreIndependentContext(reason);
     }
 

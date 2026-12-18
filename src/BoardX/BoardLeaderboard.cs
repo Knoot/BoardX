@@ -94,6 +94,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scenes = scenes;
         _journal = new DiagnosticJournal(Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "Diagnostics"),
             typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), UnityEngine.Application.version.Split('_')[0], _logger.Warn);
+        _authentication.Journal = _journal;
         _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
         _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
         _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true) { BeatLeaderCooldown = authentication.Cooldown };
@@ -120,7 +121,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks), pointsColumns: _columnSettings.Selection, metadata: cache,
             journal: _journal, blocks: blocks, missing: missing)
         {
-            FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal),
+            FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal, transport: _transport),
             AuthenticatedRatings = ReadAuthenticatedRatingsAsync,
             AuthenticationNeeded = () => StartAuthentication(recover: true)
         };
@@ -176,7 +177,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 case 3: GoToLastPage(); break;
             }
         };
-        _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug, CaptureReplayPage);
+        _view.Replay = _replayTab ??= new ReplayTabController(_settings, _menu, _levels, _soloFlow, _logger.Debug, CaptureReplayPage, _journal);
         _view.ResolveReplayMapKey = () => _replayMap;
         _view.LocalReplayPlayer = () => _localPlayer.CurrentProfileId;
         _view.LocalCover = ResolveLocalCover;
@@ -202,6 +203,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _view!.Images = _images;
             _registered = true;
             _menuActive = SceneManager.GetActiveScene().name == "MainMenu" && _scenes?.isInTransition != true;
+            _journal.ObserveOutsideMenu(!_menuActive);
+            _journal.ContextChanged(BoardRunMode.Normal, _menuActive ? "menuEntered" : "outsideMenu");
             _images.SetMenu(_menuActive);
             if (_menuActive) _journal.PauseWrites(false);
             SceneManager.activeSceneChanged += OnSceneChanged;
@@ -258,6 +261,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         Cleanup(CancelProfiles);
         Cleanup(ClearProfileResearch);
         Cleanup(UnwatchProfileGameplay);
+        Cleanup(UnwatchDiagnosticGameplay);
         Cleanup(() => _profiles.SetAccount(null));
         _profileOwner = null;
         Cleanup(() => RejectReplayPage("disabled"));
@@ -275,6 +279,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 #endif
         Cleanup(() => _localPlayer.SetActive(false));
         Cleanup(() => StopLoading("disabled"));
+        _journal.ObserveOutsideMenu(false);
         Cleanup(() => _view?.ReleaseNativeHeaderMask());
         Cleanup(() => _manager.Unregister(this));
         Cleanup(DestroyViews);
@@ -299,21 +304,61 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _panel = null;
     }
 
-    private void OnSceneChanged(Scene previous, Scene next) =>
+    private void OnSceneChanged(Scene previous, Scene next)
+    {
+        if (next.name == "GameCore")
+            _journal.ContextChanged(BoardRunMode.Normal, "mapSceneEntered");
+        if (previous.name == "GameCore")
+        {
+            if (_diagnosticGameplay != null)
+            {
+                _journal.Record(BoardRunMode.Normal, "context", "mapInterrupted", data: new { reason = "sceneExitWithoutFinish" });
+                UnwatchDiagnosticGameplay();
+            }
+            _journal.ContextChanged(BoardRunMode.Normal, "mapSceneExited");
+        }
         SetMenuActive(next.name == "MainMenu" && _scenes?.isInTransition != true);
+    }
 
     private void OnTransitionStarted(GameScenesManager.SceneTransitionType type, float duration) => SetMenuActive(false);
 
     private void OnTransitionFinished(GameScenesManager.SceneTransitionType type, ScenesTransitionSetupDataSO setup, DiContainer container)
     {
         WatchProfileGameplay(setup as StandardLevelScenesTransitionSetupDataSO);
+        WatchDiagnosticGameplay(setup as StandardLevelScenesTransitionSetupDataSO);
         SetMenuActive(SceneManager.GetActiveScene().name == "MainMenu");
+    }
+
+    private StandardLevelScenesTransitionSetupDataSO? _diagnosticGameplay;
+    private void WatchDiagnosticGameplay(StandardLevelScenesTransitionSetupDataSO? setup)
+    {
+        UnwatchDiagnosticGameplay();
+        if (!_registered || setup == null || SceneManager.GetActiveScene().name != "GameCore") return;
+        _diagnosticGameplay = setup;
+        _journal.ContextChanged(BoardRunMode.Normal, "mapStarted");
+        setup.didFinishEvent += DiagnosticGameplayFinished;
+    }
+
+    private void DiagnosticGameplayFinished(StandardLevelScenesTransitionSetupDataSO setup, LevelCompletionResults result)
+    {
+        if (_diagnosticGameplay != setup) return;
+        _journal.Record(BoardRunMode.Normal, "context", "mapFinished", data: new { result = result.levelEndStateType.ToString() });
+        UnwatchDiagnosticGameplay();
+    }
+
+    private void UnwatchDiagnosticGameplay()
+    {
+        if (_diagnosticGameplay != null) _diagnosticGameplay.didFinishEvent -= DiagnosticGameplayFinished;
+        _diagnosticGameplay = null;
     }
 
     private void SetMenuActive(bool active)
     {
         if (!_registered || _disposed || _menuActive == active) return;
         _menuActive = active;
+        _journal.ObserveOutsideMenu(!active);
+        _journal.ContextChanged(BoardRunMode.Normal, active ? "menuEntered" : "menuExited");
+        _journal.Record(BoardRunMode.Normal, "context", active ? "servicesResumed" : "servicesSuspended");
         _images?.SetMenu(active);
         if (!active)
         {
@@ -806,6 +851,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_disposed) return;
         _disposed = true;
         Cleanup(DisableBoard);
+        if (ReferenceEquals(_authentication.Journal, _journal)) _authentication.Journal = null;
         Cleanup(() => _replayTab?.Dispose());
         Cleanup(() => _settingsMenu?.RemoveSettingsMenu(_modSettings));
         _settingsMenu = null;
@@ -826,7 +872,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             await _scoreAnalytics.DrainAsync();
             await _prestige.DrainAsync();
             await _session.DrainAsync();
-            await _journal.FinishAsync();
+            await _journal.EndSessionAsync();
         }
         catch (Exception ex) { _logger.Warn("BoardX shutdown: " + ex.GetType().Name); }
         finally { _transport.Dispose(); _client.Dispose(); }

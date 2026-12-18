@@ -35,6 +35,32 @@ public sealed class ImageDecoderTests
         AssertCell(pixels, target, 0, 0, target, width * target / longest, height * target / longest);
     }
 
+    [Test]
+    public void DecoderTelemetryReportsMeasuredBuffersAndDoesNotAffectPixels()
+    {
+        using var bitmap = new SKBitmap(40, 20);
+        bitmap.Erase(SKColors.Red);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var input = encoded.ToArray();
+        var header = ImageInput.Inspect(input, input.Length, () => false);
+        byte[]? pixels = null;
+        var reports = 0;
+        (double Decode, double Scale, double Prepare, long Bitmap, long Atlas, int Width, int Height) metrics = default;
+        Decoder.Decode(input, input.Length, header.Width, header.Height, header.Frames, header.Duration, 64,
+            _ => new[] { 0 }, (ptr, side, bytes) => { pixels = new byte[bytes]; Marshal.Copy(ptr, pixels, 0, bytes); },
+            () => { }, (decodeMs, scaleMs, prepareMs, bitmapBytes, atlasBytes, width, height) =>
+            {
+                ++reports;
+                metrics = (decodeMs, scaleMs, prepareMs, bitmapBytes, atlasBytes, width, height);
+            });
+        Assert.That(reports, Is.EqualTo(1));
+        Assert.That((metrics.Width, metrics.Height), Is.EqualTo((64, 32)));
+        Assert.That(metrics.Bitmap, Is.GreaterThanOrEqualTo(40 * 20 * 4));
+        Assert.That(metrics.Atlas, Is.EqualTo(64 * 64 * 4));
+        Assert.That(new[] { metrics.Decode, metrics.Scale, metrics.Prepare }, Is.All.GreaterThanOrEqualTo(0));
+        Assert.That(pixels, Is.EqualTo(Decode(input, 64, false)));
+    }
+
     [TestCase(64)]
     [TestCase(96)]
     [TestCase(128)]

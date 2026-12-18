@@ -14,7 +14,12 @@ internal static class ScoreSaberFriends
     internal const int FullSnapshotLimit = 2 * LegacyPageSize;
     internal const int FilterLimit = 6000;
 
-    internal sealed record LegacyPage(int Number, int Total, IReadOnlyList<ScoreRow> Rows);
+    internal sealed record LegacyPage(int Number, int Total, IReadOnlyList<ScoreRow> Rows)
+    {
+        internal long DiagnosticRequest;
+        internal long? DiagnosticBytes;
+        internal double? DiagnosticHttpMs, DiagnosticParseMs;
+    }
     internal sealed record Selection(int PageNumber, int Total, int Offset, IReadOnlyList<ScoreRow> Rows,
         bool Complete, IReadOnlyList<ScoreRow> KnownRows, int KnownOffset, IReadOnlyList<ScoreRow>? UnfilteredRows)
     {

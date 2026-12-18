@@ -36,6 +36,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
     private sealed class Entry
     {
         internal PlayerProfileSnapshot? Snapshot;
+        internal DiagnosticJournal.CacheUsage? Usage;
         internal DateTimeOffset LastRequest;
         internal string? Country;
         internal long PendingPlay;
@@ -61,7 +62,11 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
             _account = id;
             var old = _entries;
             _entries = new Entry[] { new(), new(), new() };
-            foreach (var entry in old) entry.Active?.Source.Cancel();
+            foreach (var entry in old)
+            {
+                if (entry.Snapshot is { } snapshot) journal?.CacheRemoved("profile", "contextChange", snapshot.Provider, entry.Usage, 0);
+                entry.Active?.Source.Cancel();
+            }
         }
     }
 
@@ -123,7 +128,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
                     || request == PlayerProfileRequest.AfterPlay && Now - entry.LastRequest < PostPlayInterval))
             {
                 journal?.Record(mode, "profile", request is PlayerProfileRequest.Refresh or PlayerProfileRequest.AfterPlay
-                    ? "refreshSuppressed" : "cacheHit", provider);
+                    ? "refreshSuppressed" : negative ? "negativeHit" : saved?.State == PlayerProfileState.Stale ? "staleHit" : "cacheHit", provider, data: mode != BoardRunMode.Off ? entry.Usage?.Hit() : null);
                 return saved ?? new(provider, id, PlayerProfileState.Error, Now);
             }
             start = entry.Active == null;
@@ -190,6 +195,8 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
                 if (snapshot.State == PlayerProfileState.Error &&
                     old?.State is PlayerProfileState.Available or PlayerProfileState.Stale)
                     snapshot = old with { State = PlayerProfileState.Stale };
+                if (old != null && snapshot.State != PlayerProfileState.Stale) journal?.CacheRemoved("profile", "refresh", provider, entry.Usage, 1);
+                if (snapshot.State != PlayerProfileState.Stale) entry.Usage = journal?.NewCacheUsage();
                 entry.Snapshot = snapshot;
                 entry.Active = null;
                 journal?.Record(mode, "profile", snapshot.State == PlayerProfileState.Available ? "refreshed" : snapshot.State.ToString(), provider);
@@ -241,7 +248,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         {
             var json = await transport.GetAsync(provider, url, token, kind: kind, correlation: correlation,
                 canSend: canSend, onSent: onSent, queueBudget: queueBudget).ConfigureAwait(false);
-            var result = transport.Parse(provider, kind, () => Parse(provider, id, json, default));
+            var result = transport.Parse(provider, kind, () => Parse(provider, id, json, default), response: json);
             return result with { RetrievedAt = Now };
         }
         catch (ProviderException error) when (error.StatusCode == 404)

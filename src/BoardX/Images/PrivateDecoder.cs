@@ -14,7 +14,8 @@ internal static class PrivateDecoder
     private const string Identity = "BoardX.Images.Private.SkiaSharp";
     private const string NativeName = "BoardX_Images_Skia_4_159_0.dll";
     internal delegate void Decode(byte[] input, int length, int width, int height, int frames, int duration,
-        int target, Func<int[], int[]> select, Action<IntPtr, int, int> upload, Action check);
+        int target, Func<int[], int[]> select, Action<IntPtr, int, int> upload, Action check,
+        Action<double, double, double, long, long, int, int>? diagnostics);
     private static readonly Lazy<Decode> Binding = new(() => Load(IPA.Utilities.UnityGame.UserDataPath));
     internal static Decode Get() => Binding.Value;
 

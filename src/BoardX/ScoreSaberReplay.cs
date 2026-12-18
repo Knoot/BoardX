@@ -58,7 +58,7 @@ internal sealed class ScoreSaberReplay
     }
 
     internal async Task<string> PlayAsync(ScoreOverview score, BeatmapKey key, Action downloading, Action handoff,
-        Action confirmedLaunch, CancellationToken token)
+        Action confirmedLaunch, CancellationToken token, Action<string, double, long>? observe = null)
     {
         var unavailable = ReplayRules.ScoreSaberUnavailable(score, BoardLeaderboard.ToMap(key)?.Equals(score.Map) == true);
         if (unavailable != null) return unavailable;
@@ -67,6 +67,8 @@ internal sealed class ScoreSaberReplay
         if (level == null || score.Map.Mode != "Standard") return "SS replay map unavailable";
         token.ThrowIfCancellationRequested();
         byte[] bytes;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        observe?.Invoke("remoteDownloadStarted", 0, 0);
         try
         {
             var transfer = (Task<byte[]>)_download.Invoke(_api, new object[] { id, token })!;
@@ -79,10 +81,12 @@ internal sealed class ScoreSaberReplay
             return ReplayRules.MissingScoreSaberReplay;
         }
         token.ThrowIfCancellationRequested();
+        observe?.Invoke("remoteDownloadFinished", DiagnosticJournal.Milliseconds(started), bytes?.Length ?? 0);
         if (bytes == null || bytes.Length == 0) return ReplayRules.MissingScoreSaberReplay;
         var codes = (score.Modifiers ?? "").Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
         var gameplay = _gameplayModifiers.GetValue(_modifiers.Invoke(null, new object[] { codes, false }));
-        if (gameplay == null) return "SS replay modifiers unavailable";
+        if (gameplay == null) { observe?.Invoke("modifiersIncompatible", 0, 0); return "SS replay modifiers unavailable"; }
+        observe?.Invoke("mapAndModifiersCompatible", 0, 0);
         handoff();
         var args = _load.GetParameters().Length == 6
             ? new object[] { bytes, level, key, gameplay, score.PlayerId, score.Name ?? "?" }

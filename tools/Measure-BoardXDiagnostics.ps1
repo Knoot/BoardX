@@ -29,7 +29,7 @@ foreach ($file in ($files | Sort-Object FullName -Unique)) {
             if ($i -eq $lines.Count - 1) { $truncated++; continue }
             throw "Invalid JSONL in $($file.Name) at line $($i + 1)"
         }
-        if ($row.schema -notin 1,2,3,4) { throw "Unsupported diagnostic schema $($row.schema)" }
+        if ($row.schema -notin 1,2,3,4,5) { throw "Unsupported diagnostic schema $($row.schema)" }
         $events.Add($row)
     }
 }
@@ -41,7 +41,7 @@ foreach ($row in $events) {
     }
 }
 
-$groups = $events | Group-Object {
+$groups = $events | Where-Object kind -ne "sessionSummary" | Group-Object {
     $entry = $contexts["$($_.session)/$($_.cycle)"]
     $data = $entry.data
     $scenario = if ($data.visualPage -gt 10) { 'deepGlobal' } elseif ($data.visualPage -gt 0) { 'firstBlock' } else { 'unknown' }
@@ -59,7 +59,7 @@ $result = foreach ($group in $groups) {
         if (!$byCycle.ContainsKey($key)) { $byCycle[$key] = 0 }
         if (!$bytesByCycle.ContainsKey($key)) { $bytesByCycle[$key] = 0L }
         $byCycle[$key]++
-        $bytesByCycle[$key] += [long]$request.value
+        if ($request.data.bodyBytesKnown -ne $false) { $bytesByCycle[$key] += [long]$request.value }
     }
     $cache = @($rows | Where-Object kind -eq 'cache' | Group-Object detail | ForEach-Object {
         [ordered]@{ kind = $_.Name; perCycle = if ($starts.Count) { $_.Count / $starts.Count } }
@@ -84,7 +84,9 @@ $result = foreach ($group in $groups) {
         })
         requestsPerCycle = Get-Distribution @($starts | ForEach-Object { $byCycle[[string]$_.cycle] ?? 0 })
         sentCancellationRate = if ($http.Count) { $sentCancelled.Count / $http.Count }
-        bodyBytes = Get-Distribution @($http | ForEach-Object { $_.value })
+        bodyBytes = Get-Distribution @($http | Where-Object { $_.data.bodyBytesKnown -ne $false } | ForEach-Object { $_.value })
+        bodyBytesUnknown = @($http | Where-Object { $_.data.bodyBytesKnown -eq $false }).Count
+        httpOutcomes = @($http | Group-Object { $_.data.outcome } | ForEach-Object { [ordered]@{ outcome = $_.Name; count = $_.Count } })
         bytesPerCycle = Get-Distribution @($starts | ForEach-Object { $bytesByCycle[[string]$_.cycle] ?? 0 })
         queueMs = Get-Distribution @($http | ForEach-Object { if ($null -ne $_.data.queueMs) { $_.data.queueMs } })
         primaryMs = Get-Distribution @($rows | Where-Object { $_.kind -eq 'ready' -and $_.detail -eq 'primary' } | ForEach-Object { $_.ms })
@@ -131,4 +133,30 @@ $handoffs = $events | Where-Object kind -eq 'handoff' | Group-Object game, board
         primaryMs = Get-Distribution @($rows | Where-Object { $null -ne $_.data.primaryMs } | ForEach-Object { $_.data.primaryMs })
     }
 }
-[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result); comparisons = @($comparison); behavior = @($behavior); handoffs = @($handoffs) } | ConvertTo-Json -Depth 10
+$sessionSummaries = $events | Where-Object kind -eq "sessionSummary" | Group-Object session | ForEach-Object {
+    $_.Group | Sort-Object sequence -Descending | Select-Object -First 1
+}
+$ends = @{}
+foreach ($row in ($events | Where-Object { $_.kind -eq "block" -and $_.detail -eq "ended" })) {
+    $ends["$($row.session)/$($row.data.block)"] = $row
+}
+$blockUtilization = $events | Where-Object { $_.kind -eq "block" -and $_.detail -eq "created" } | Group-Object {
+    "$($_.game)|$($_.boardx)|$($_.provider)|$($_.data.scope)|$($_.data.requested)"
+} | ForEach-Object {
+    $loaded = @($_.Group)
+    $completed = @($loaded | Where-Object { $ends.ContainsKey("$($_.session)/$($_.data.block)") })
+    [ordered]@{
+        profile = $_.Name
+        created = $loaded.Count
+        ended = $completed.Count
+        pageUtilization = Get-Distribution @($completed | ForEach-Object {
+            if ($_.data.visualPages -gt 0) { $ends["$($_.session)/$($_.data.block)"].data.uniquePages / $_.data.visualPages }
+        })
+        recordUtilization = Get-Distribution @($completed | ForEach-Object {
+            if ($_.value -gt 0) { $ends["$($_.session)/$($_.data.block)"].data.uniqueRecords / $_.value }
+        })
+        internalOnly = ($completed | ForEach-Object { $ends["$($_.session)/$($_.data.block)"].data.internalOnly } | Measure-Object -Sum).Sum
+    }
+}
+[ordered]@{ ignoredTruncatedLastLines = $truncated; profiles = @($result); comparisons = @($comparison); behavior = @($behavior);
+    handoffs = @($handoffs); blocks = @($blockUtilization); sessionSummaries = @($sessionSummaries) } | ConvertTo-Json -Depth 10

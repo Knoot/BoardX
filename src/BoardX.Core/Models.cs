@@ -166,6 +166,8 @@ public readonly record struct PlayMatchFields(long? BaseScore, DateTimeOffset? P
 
 public sealed class ScoreRow
 {
+    internal ScoreSaberFriendsLoader.BlockUsage? DiagnosticFriendsBlock { get; set; }
+    internal int DiagnosticFriendsIndex { get; set; }
     public PlayerIdentity Player { get; }
     public string ScoreId { get; }
     public string Name { get; }
@@ -193,6 +195,12 @@ public sealed class ScoreRow
 
 public sealed class LeaderboardPage
 {
+    internal DiagnosticJournal.CacheUsage? DiagnosticCacheUsage { get; set; }
+    internal long DiagnosticBlock { get; set; }
+    internal long DiagnosticRequest { get; set; }
+    internal long? DiagnosticBytes { get; set; }
+    internal double? DiagnosticHttpMs { get; set; }
+    internal double? DiagnosticParseMs { get; set; }
     internal ScoreSaberFriends.Selection? Friends { get; set; }
     internal DateTimeOffset? FriendsContextConfirmedAt { get; set; }
     public int DisplayRank(int index) => Friends is { } friends ? friends.Offset + index + 1 : Rows[index].Rank;

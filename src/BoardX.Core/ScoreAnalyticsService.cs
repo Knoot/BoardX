@@ -20,7 +20,7 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
     private readonly Dictionary<(RatingProvider, string), Flight> _active = new();
     private readonly HashSet<Task> _operations = new();
     private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
-    private sealed record Entry((RatingProvider, string) Key, AnalyticsResult Result, DateTimeOffset At);
+    private sealed record Entry((RatingProvider, string) Key, AnalyticsResult Result, DateTimeOffset At, DiagnosticJournal.CacheUsage? Usage);
     private sealed class Flight
     {
         internal readonly CancellationTokenSource Cancellation = new();
@@ -43,10 +43,11 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
                 if (node.Value.Result.State != AnalyticsState.NotFound || Now - node.Value.At < TimeSpan.FromSeconds(30))
                 {
                     _lru.AddFirst(node);
-                    Record(provider, node.Value.Result.State == AnalyticsState.NotFound ? "negativeHit" : "hit");
+                    Record(provider, node.Value.Result.State == AnalyticsState.NotFound ? "negativeHit" : "hit", journal?.OperationMode != BoardRunMode.Off ? node.Value.Usage?.Hit() : null);
                     return node.Value.Result;
                 }
                 _cache.Remove(key);
+                journal?.CacheRemoved("scoreAnalytics", "ttl", provider, node.Value.Usage, _cache.Count);
             }
             if (!_active.TryGetValue(key, out flight!))
             {
@@ -106,7 +107,7 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
             {
                 var json = await transport.GetAsync(key.Provider, url, token, kind: "scoreAnalytics").ConfigureAwait(false);
                 var snapshot = await Task.Run(() => transport.Parse(key.Provider, "scoreAnalytics",
-                    () => ScoreAnalytics.Parse(key.Provider, json)), token).ConfigureAwait(false);
+                    () => ScoreAnalytics.Parse(key.Provider, json), response: json), token).ConfigureAwait(false);
                 result = new(AnalyticsState.Available, snapshot);
             }
             catch (ProviderException error) when (error.StatusCode == 404) { result = new(AnalyticsState.NotFound); }
@@ -119,11 +120,13 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
                 if (!_active.TryGetValue(key, out var current) || current != flight) throw new OperationCanceledException();
                 if (result.State is AnalyticsState.Available or AnalyticsState.NotFound)
                 {
-                    _cache.Add(key, _lru.AddFirst(new Entry(key, result, Now)));
+                    _cache.Add(key, _lru.AddFirst(new Entry(key, result, Now, journal?.NewCacheUsage())));
                     if (_lru.Count > 32)
                     {
-                        _cache.Remove(_lru.Last!.Value.Key);
+                        var removed = _lru.Last!.Value;
+                        _cache.Remove(removed.Key);
                         _lru.RemoveLast();
+                        journal?.CacheRemoved("scoreAnalytics", "capacity", removed.Key.Item1, removed.Usage, _cache.Count);
                     }
                 }
                 _active.Remove(key);
@@ -157,6 +160,7 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
     {
         lock (_sync)
         {
+            if (journal != null) foreach (var entry in _lru) journal.CacheRemoved("scoreAnalytics", "clear", entry.Key.Item1, entry.Usage, 0);
             _cache.Clear();
             _lru.Clear();
             var active = new List<Flight>(_active.Values);
@@ -170,6 +174,6 @@ internal sealed class ScoreAnalyticsService(LeaderboardHttpTransport transport, 
         lock (_sync) return Task.WhenAll(_operations);
     }
 
-    private void Record(RatingProvider provider, string outcome) =>
-        journal?.Record(journal.OperationMode, "scoreAnalytics", outcome, provider);
+    private void Record(RatingProvider provider, string outcome, object? data = null) =>
+        journal?.Record(journal.OperationMode, "scoreAnalytics", outcome, provider, data: data);
 }

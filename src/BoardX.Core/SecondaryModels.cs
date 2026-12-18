@@ -24,6 +24,9 @@ public sealed class SecondaryQuery : IEquatable<SecondaryQuery>
 
 public sealed class SecondaryScore
 {
+    internal DiagnosticJournal.CacheUsage? DiagnosticCacheUsage { get; set; }
+    internal long DiagnosticBlock { get; set; }
+    internal int DiagnosticIndex { get; set; }
     public SecondaryQuery Query { get; }
     public PlayerIdentity Player { get; }
     public string ScoreId { get; }

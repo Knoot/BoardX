@@ -74,7 +74,19 @@ public sealed class PersonalScoreLoader
     public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null,
         DiagnosticJournal? journal = null, LeaderboardBlockCache? blocks = null)
     { _local = local; _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _journal = journal; _blocks = blocks; }
-    public void ClearCache() { _cache.Clear(); _ranks.Clear(); }
+    public void ClearCache()
+    {
+        if (_journal == null) _cache.Clear();
+        else foreach (var key in _cache.Keys.ToArray()) RemovePersonal(key, "clear");
+        _ranks.Clear();
+    }
+
+    private void RemovePersonal(SecondaryQuery key, string reason)
+    {
+        if (!_cache.TryGetValue(key, out var removed)) return;
+        _cache.Remove(key);
+        _journal?.CacheRemoved("personal", reason, key.Provider, removed.DiagnosticCacheUsage, _cache.Count);
+    }
 
     internal void ClearRanks(MapContext map)
     {
@@ -83,7 +95,7 @@ public sealed class PersonalScoreLoader
     internal void ClearScoreSaberCache(MapContext map)
     {
         foreach (var key in _cache.Keys.Where(key => key.Provider == RatingProvider.ScoreSaber && key.Map.Equals(map)).ToArray())
-            _cache.Remove(key);
+            RemovePersonal(key, "refresh");
     }
 
     public async Task<PersonalScoreSnapshot> LoadAsync(LeaderboardPage page, bool refresh, CancellationToken token)
@@ -100,9 +112,9 @@ public sealed class PersonalScoreLoader
             if (refresh) ClearRanks(page.Map);
             var known = FindScore(page, local);
             if (known != null) return known;
-            if (refresh) _cache.Remove(query);
+            if (refresh) RemovePersonal(query, "refresh");
             var fromCache = _cache.TryGetValue(query, out var score) && _now() - score.RetrievedAt < TimeSpan.FromMinutes(2);
-            _journal?.Record(mode, "cache", fromCache ? "personal:hit" : "personal:miss", query.Provider, value: _cache.Count);
+            _journal?.Record(mode, "cache", fromCache ? "personal:hit" : "personal:miss", query.Provider, value: _cache.Count, data: fromCache && mode != BoardRunMode.Off ? score?.DiagnosticCacheUsage?.Hit() : null);
             if (!fromCache) score = await _provider.LoadAsync(query, token);
             token.ThrowIfCancellationRequested();
             if (score == null) return new PersonalScoreSnapshot(page, PersonalStatus.NotFound,
@@ -116,8 +128,10 @@ public sealed class PersonalScoreLoader
                 {
                     SecondaryQuery? oldest = null;
                     foreach (var entry in _cache) if (oldest == null || entry.Value.RetrievedAt < _cache[oldest].RetrievedAt) oldest = entry.Key;
-                    if (oldest != null) _cache.Remove(oldest);
+                    if (oldest != null) RemovePersonal(oldest, "capacity");
                 }
+                RemovePersonal(query, "ttl");
+                score.DiagnosticCacheUsage = _journal?.NewCacheUsage();
                 _cache[query] = score;
             }
             // BL raw personal score lacks withPp. Reuse the primary page's known lack of applicable PP conservatively.
@@ -160,15 +174,20 @@ public sealed class PersonalScoreLoader
                 var rank = _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime
                     ? new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock, page.RetrievedAt)
                     : null;
+                ScoreSaberFriendsLoader.RecordYou(_journal, row);
                 return CreateFromRow(page, local, row, visible, page.RetrievedAt,
                     rank);
             }
             if (friends.CachedOwner is { } cached && _now() - cached.At < LeaderboardBlockCache.Lifetime)
+            {
+                ScoreSaberFriendsLoader.RecordYou(_journal, cached.Row);
                 return CreateFromRow(page, local, cached.Row, false, cached.At,
                     new ScopeRank(cached.Position, ScopeRankSource.CachedBlock, cached.At));
+            }
             if (friends.Complete)
             {
                 var excluded = friends.UnfilteredRows?.FirstOrDefault(row => row.Player.ProfileId == local.ProfileId);
+                if (excluded != null) ScoreSaberFriendsLoader.RecordYou(_journal, excluded);
                 return excluded == null
                     ? new PersonalScoreSnapshot(page, PersonalStatus.NotFound, "No result in the complete Friends selection.", local)
                     : CreateFromRow(page, local, excluded, false, page.RetrievedAt, null);
@@ -179,6 +198,7 @@ public sealed class PersonalScoreLoader
             if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
             {
                 _journal?.Record(_journal.OperationMode, "cache", "personal:primaryPage", query.Provider, value: _cache.Count);
+                _blocks?.ConfirmRow(row, "youMatch");
                 return FromRow(page, local, row, ScopeRankSource.VisualPage, page.RetrievedAt);
             }
 
@@ -186,13 +206,15 @@ public sealed class PersonalScoreLoader
             && _identity.Match(local, compatible.Row.Player).Status == IdentityMatch.ExactMatch)
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
+            _blocks?.ConfirmRow(compatible.Row, "youMatch");
             return FromRow(page, local, compatible.Row, ScopeRankSource.CachedBlock, compatible.RetrievedAt);
         }
 
-        if (_blocks?.FindPlayer(query, page.Query.Selection == LeaderboardScope.Global) is { } indexed
+        if (_blocks?.FindPlayer(query, page.Query.Selection == LeaderboardScope.Global, "youCandidate") is { } indexed
             && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
+            _blocks?.ConfirmRow(indexed, "youMatch");
             return CreateFromRow(page, local, indexed, false, null, RememberRank(page, local, null, null));
         }
         return null;

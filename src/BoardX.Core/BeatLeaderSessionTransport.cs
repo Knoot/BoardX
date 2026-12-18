@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -14,6 +16,7 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
     private readonly CookieContainer _cookies = new();
     private readonly HttpClient _client;
     private readonly ProviderCooldown _cooldown;
+    internal Func<DiagnosticJournal?>? Journal { get; set; }
 
     internal BeatLeaderSessionTransport(ProviderCooldown cooldown, Func<CookieContainer, HttpMessageHandler>? createHandler = null)
     {
@@ -36,7 +39,7 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
                 ["provider"] = "steamTicket", ["ticket"] = proof, ["returnUrl"] = "/"
             })
         };
-        using var response = await SendAsync(request, token, beforeSend: () => SignInRequests++);
+        using var response = await SendAsync(request, token, "authSignIn", beforeSend: () => SignInRequests++);
         var code = (int)response.StatusCode;
         if (response.IsSuccessStatusCode) return true;
         if (code is 302 or 303 && response.Headers.Location is { } location
@@ -47,39 +50,66 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
 
     internal int SignInRequests { get; private set; }
 
-    internal Task<(int Code, string Body)> ReadIdentityAsync(CancellationToken token) => ReadAsync("user/id", token);
+    internal Task<(int Code, string Body)> ReadIdentityAsync(CancellationToken token) => ReadAsync("user/id", token, "authIdentity");
 
     internal Task<(int Code, string Body)> ReadRatingsAsync(RatingMapKey key, CancellationToken token)
     {
         if (key.Provider != RatingProvider.BeatLeader) throw new ArgumentException(nameof(key));
         var map = key.Map;
-        return ReadAsync("leaderboard/" + map.Hash + "/" + Segment(map.Difficulty) + "/" + Segment(map.Mode), token);
+        return ReadAsync("leaderboard/" + map.Hash + "/" + Segment(map.Difficulty) + "/" + Segment(map.Mode), token, "authRatings");
     }
 
     internal Task<(int Code, string Body)> ReadNativeRatingsAsync(RatingMapKey key, CancellationToken token)
     {
         if (key.Provider != RatingProvider.BeatLeader) throw new ArgumentException(nameof(key));
-        return ReadAsync(RestRatingMetadataProvider.BeatLeaderHashRoute + key.Map.Hash, token);
+        return ReadAsync(RestRatingMetadataProvider.BeatLeaderHashRoute + key.Map.Hash, token, "authNativeRatings");
     }
 
     private static string Segment(string value) => value is "." or ".." || value.Contains('/') || value.Contains('\\') || value.Contains('%')
         ? throw new ArgumentException("Invalid path segment.") : Uri.EscapeDataString(value);
 
-    private async Task<(int Code, string Body)> ReadAsync(string path, CancellationToken token)
+    private async Task<(int Code, string Body)> ReadAsync(string path, CancellationToken token, string kind)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(Origin, path));
-        using var response = await SendAsync(request, token);
+        using var response = await SendAsync(request, token, kind);
         return ((int)response.StatusCode, response.IsSuccessStatusCode ? await response.Content.ReadAsStringAsync() : "");
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token, Action? beforeSend = null)
+    private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token, string kind, Action? beforeSend = null)
     {
         token.ThrowIfCancellationRequested();
         _cooldown.ThrowIfCooling(RatingProvider.BeatLeader);
         beforeSend?.Invoke();
-        var response = await _client.SendAsync(request, token).ConfigureAwait(false);
-        _cooldown.Observe(RatingProvider.BeatLeader, response);
-        return response;
+        var journal = Journal?.Invoke();
+        var mode = journal?.OperationMode ?? BoardRunMode.Off;
+        if (mode == BoardRunMode.Off)
+        {
+            var result = await _client.SendAsync(request, token).ConfigureAwait(false);
+            _cooldown.Observe(RatingProvider.BeatLeader, result);
+            return result;
+        }
+        var id = journal!.NextId();
+        var started = Stopwatch.GetTimestamp();
+        var status = 0;
+        long? contentLength = null;
+        var outcome = "processingError";
+        journal.Record(mode, "httpLifecycle", "started", RatingProvider.BeatLeader, data: new { request = id, kind });
+        try
+        {
+            var response = await _client.SendAsync(request, token).ConfigureAwait(false);
+            status = (int)response.StatusCode;
+            contentLength = response.Content?.Headers.ContentLength;
+            outcome = response.IsSuccessStatusCode || kind == "authSignIn" && status is 302 or 303 ? "success" : "httpError";
+            _cooldown.Observe(RatingProvider.BeatLeader, response);
+            return response;
+        }
+        catch (OperationCanceledException) { outcome = token.IsCancellationRequested ? "cancelled" : "timeout"; throw; }
+        catch (Exception error) when (error is HttpRequestException or IOException) { outcome = "networkError"; throw; }
+        finally
+        {
+            journal.Record(mode, "http", kind, RatingProvider.BeatLeader, DiagnosticJournal.Milliseconds(started),
+                data: new { request = id, status, outcome, contentLength, bodyBytesKnown = false }, outcome: outcome);
+        }
     }
 
     internal static bool MatchesIdentity(string body, string identity) =>

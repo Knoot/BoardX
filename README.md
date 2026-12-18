@@ -1,5 +1,7 @@
 # BoardX
 
+**0.26.2 — Diagnostics Expansion.** Схема JSONL 5 расширяет корреляцию HTTP, асинхронных операций, использования сетевых блоков, кешей, Image System, Replay и Context Handoff. Включён накопительный Session Summary. [Схема и приёмка](docs/diagnostics-expansion-0262.md).
+
 **0.26.1 — Stable Table Layout.** Основная таблица всегда содержит десять строк, место You зарезервировано. Личный результат отображается над или под таблицей по подтверждённой позиции в Scope, либо выделяется его основная строка. Pagination, Refresh и Footer сохраняют положение. [Компоновка и ручная приёмка](docs/ui-layout.md#stable-table-layout-0261).
 
 Независимый REST-first мод для Beat Saber **1.40.8** и **1.44.1**. Основная спецификация — [BoardX_SPEC.md](BoardX_SPEC.md). Версия 0.6.0: BL/SS Global, выбор Auto/BL/SS, Prev/Next по 10 результатов, фактические вторичные показатели и личная строка для Steam с secondary PP/AP также вне текущей страницы. Отображение 0.4.1 и personal secondary 0.5.0 подтверждены пользователем в игре.

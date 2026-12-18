@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using SkiaSharp;
@@ -11,8 +12,11 @@ public static class Decoder
     public static string Version() => SkiaSharpVersion.Native.ToString();
 
     public static unsafe void Decode(byte[] input, int length, int width, int height, int frameCount, int duration,
-        int target, Func<int[], int[]> select, Action<IntPtr, int, int> upload, Action check)
+        int target, Func<int[], int[]> select, Action<IntPtr, int, int> upload, Action check,
+        Action<double, double, double, long, long, int, int> diagnostics = null)
     {
+        long decodeTicks = 0, scaleTicks = 0, prepareTicks = 0, bitmapBytes = 0, atlasBytes = 0;
+        int outputWidth = 0, outputHeight = 0;
         var pin = GCHandle.Alloc(input, GCHandleType.Pinned);
         try
         {
@@ -31,6 +35,7 @@ public static class Decoder
             var cell = target + (animated ? 4 : 0);
             var side = cell * (animated ? 5 : 1);
             var capacity = checked(side * side * 4);
+            atlasBytes = capacity;
             var pixels = Marshal.AllocHGlobal(capacity);
             try
             {
@@ -46,6 +51,8 @@ public static class Decoder
                 var scale = target / (double)Math.Max(width, height);
                 var w = Math.Max(1, (int)Math.Round(width * scale));
                 var h = Math.Max(1, (int)Math.Round(height * scale));
+                bitmapBytes = (long)stable.RowBytes * height + (long)(scratch?.RowBytes ?? 0) * height;
+                outputWidth = w; outputHeight = h;
                 var saved = 0;
                 var last = -1;
                 for (var index = 0; index <= selected[selected.Length - 1]; index++)
@@ -59,8 +66,10 @@ public static class Decoder
                             Buffer.MemoryCopy((void*)IntPtr.Add(stable.GetPixels(), y * stable.RowBytes),
                                 (void*)IntPtr.Add(image.GetPixels(), y * image.RowBytes), image.RowBytes, width * 4);
                     check();
-                    if (codec.GetPixels(info, image.GetPixels(), image.RowBytes, new SKCodecOptions(index, prior)) != SKCodecResult.Success)
-                        throw new InvalidDataException("Decode");
+                    var decoding = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
+                    var decoded = codec.GetPixels(info, image.GetPixels(), image.RowBytes, new SKCodecOptions(index, prior));
+                    if (diagnostics != null) decodeTicks += Stopwatch.GetTimestamp() - decoding;
+                    if (decoded != SKCodecResult.Success) throw new InvalidDataException("Decode");
                     check();
                     image.NotifyPixelsChanged();
                     if (!restore) last = index;
@@ -70,23 +79,36 @@ public static class Decoder
                     var inset = animated ? 2 : 0;
                     var x = tile % 5 * cell + inset + (target - w) / 2;
                     var row = tile / 5 * cell + inset + (target - h) / 2;
+                    var scaling = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
                     surface.Canvas.Save();
                     surface.Canvas.Translate(x, row + h);
                     surface.Canvas.Scale(1, -1);
                     using (var source = SKImage.FromPixels(info, image.GetPixels(), image.RowBytes))
                         surface.Canvas.DrawImage(source, new SKRect(0, 0, w, h), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.None), paint);
                     surface.Canvas.Restore();
+                    if (diagnostics != null) scaleTicks += Stopwatch.GetTimestamp() - scaling;
                     if (++saved % 25 != 0 && saved != selected.Length) continue;
+                    var preparation = diagnostics != null ? Stopwatch.GetTimestamp() : 0;
                     surface.Canvas.Flush();
                     StraightAlpha((byte*)pixels, side * side);
                     if (animated) Extrude((uint*)pixels, side, target, tile + 1);
+                    if (diagnostics != null) prepareTicks += Stopwatch.GetTimestamp() - preparation;
                     check();
                     upload(pixels, side, capacity);
                 }
             }
             finally { Marshal.FreeHGlobal(pixels); }
         }
-        finally { pin.Free(); }
+        finally
+        {
+            pin.Free();
+            if (diagnostics != null)
+            {
+                var factor = 1000d / Stopwatch.Frequency;
+                try { diagnostics(decodeTicks * factor, scaleTicks * factor, prepareTicks * factor, bitmapBytes, atlasBytes, outputWidth, outputHeight); }
+                catch { /* Telemetry cannot cause image failure. */ }
+            }
+        }
     }
 
     private static unsafe void StraightAlpha(byte* pixel, int count)

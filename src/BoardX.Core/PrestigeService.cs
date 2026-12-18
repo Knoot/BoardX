@@ -15,8 +15,8 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
     Func<DateTimeOffset>? clock = null)
 {
     private const string Api = "https://api.beatleader.com";
-    private readonly Cache<Dictionary<int, string>> _catalog = new(1, TimeSpan.FromHours(24), clock, keepStale: true);
-    private readonly Cache<ProfilePrestige> _profiles = new(128, TimeSpan.FromMinutes(5), clock);
+    private readonly Cache<Dictionary<int, string>> _catalog = new(1, TimeSpan.FromHours(24), clock, journal, "prestigeCatalog", keepStale: true);
+    private readonly Cache<ProfilePrestige> _profiles = new(128, TimeSpan.FromMinutes(5), clock, journal, "prestigeProfile");
     private sealed record ProfilePrestige(int Value, string? Platform);
 
     internal Task DrainAsync() => Task.WhenAll(_catalog.DrainAsync(), _profiles.DrainAsync());
@@ -28,8 +28,8 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
         {
             var json = await transport.GetAsync(RatingProvider.BeatLeader, Api + "/experience/levels",
                 stop, kind: "prestigeCatalog").ConfigureAwait(false);
-            return transport.Parse(RatingProvider.BeatLeader, "prestigeCatalog", () => ParseCatalog(json));
-        }, token, outcome => Record("prestigeCatalog", outcome)).ConfigureAwait(false);
+            return transport.Parse(RatingProvider.BeatLeader, "prestigeCatalog", () => ParseCatalog(json), response: json);
+        }, token, (outcome, data) => Record("prestigeCatalog", outcome, data)).ConfigureAwait(false);
         return levels != null && levels.TryGetValue(value, out var url) ? url : null;
     }
 
@@ -48,11 +48,11 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
             var json = await transport.GetAsync(RatingProvider.BeatLeader,
                 Api + "/player/" + Uri.EscapeDataString(id) + "?stats=false", stop, kind: "prestigeProfile").ConfigureAwait(false);
             var parsed = transport.Parse(RatingProvider.BeatLeader, "prestigeProfile",
-                () => PlayerProfileService.Parse(RatingProvider.BeatLeader, id, json, DateTimeOffset.UtcNow));
+                () => PlayerProfileService.Parse(RatingProvider.BeatLeader, id, json, DateTimeOffset.UtcNow), response: json);
             if (parsed.State == PlayerProfileState.IdentityMismatch) Record("prestigeProfile", "identityMismatch");
             if (PrestigeProgress.ValidPrestige(parsed.Details?.Prestige) is not int value) return null;
             return new ProfilePrestige(value, parsed.Details?.Platform);
-        }, token, outcome => Record("prestigeProfile", outcome)).ConfigureAwait(false);
+        }, token, (outcome, data) => Record("prestigeProfile", outcome, data)).ConfigureAwait(false);
         if (profile != null && steamRequired && profile.Platform != "steam")
         {
             Record("prestigeProfile", "identityMismatch");
@@ -107,10 +107,10 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
         return icons;
     }
 
-    private void Record(string kind, string outcome) =>
-        journal?.Record(journal.OperationMode, kind, outcome, RatingProvider.BeatLeader);
+    private void Record(string kind, string outcome, object? data = null) =>
+        journal?.Record(journal.OperationMode, kind, outcome, RatingProvider.BeatLeader, data: data);
 
-    private sealed class Cache<T>(int capacity, TimeSpan ttl, Func<DateTimeOffset>? clock, bool keepStale = false) where T : class
+    private sealed class Cache<T>(int capacity, TimeSpan ttl, Func<DateTimeOffset>? clock, DiagnosticJournal? journal, string category, bool keepStale = false) where T : class
     {
         private static readonly TimeSpan Retry = TimeSpan.FromMinutes(2);
         private readonly object _sync = new();
@@ -118,7 +118,7 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
         private readonly Dictionary<string, Flight> _active = new(StringComparer.Ordinal);
         private readonly HashSet<Task> _operations = new();
         private DateTimeOffset Now => clock?.Invoke() ?? DateTimeOffset.UtcNow;
-        private sealed record Entry(T? Value, DateTimeOffset Expires, DateTimeOffset Updated);
+        private sealed record Entry(T? Value, DateTimeOffset Expires, DateTimeOffset Updated, DiagnosticJournal.CacheUsage? Usage);
         private sealed class Flight
         {
             internal readonly CancellationTokenSource Stop = new();
@@ -126,7 +126,7 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
             internal int Users;
         }
 
-        internal async Task<T?> GetAsync(string key, Func<CancellationToken, Task<T?>> fetch, CancellationToken token, Action<string> observe)
+        internal async Task<T?> GetAsync(string key, Func<CancellationToken, Task<T?>> fetch, CancellationToken token, Action<string, object?> observe)
         {
             token.ThrowIfCancellationRequested();
             Flight flight;
@@ -135,12 +135,12 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
                 _entries.TryGetValue(key, out var previous);
                 if (previous != null && previous.Expires > Now)
                 {
-                    observe(previous.Value == null ? "negativeHit" : "hit");
+                    observe(previous.Value == null ? "negativeHit" : "hit", journal?.OperationMode != BoardRunMode.Off ? previous.Usage?.Hit() : null);
                     return previous.Value;
                 }
                 if (!_active.TryGetValue(key, out flight!))
                 {
-                    observe("miss");
+                    observe("miss", null);
                     _active.Add(key, flight = new Flight { Users = 1 });
                     var operation = FetchAsync(key, flight, previous?.Value, fetch, observe);
                     _operations.Add(operation);
@@ -149,7 +149,7 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
                 else
                 {
                     flight.Users++;
-                    observe("deduplicated");
+                    observe("deduplicated", null);
                 }
             }
 
@@ -177,7 +177,7 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
             }
         }
 
-        private async Task FetchAsync(string key, Flight flight, T? previous, Func<CancellationToken, Task<T?>> fetch, Action<string> observe)
+        private async Task FetchAsync(string key, Flight flight, T? previous, Func<CancellationToken, Task<T?>> fetch, Action<string, object?> observe)
         {
             try
             {
@@ -186,26 +186,32 @@ internal sealed class PrestigeService(LeaderboardHttpTransport transport, Diagno
                 try
                 {
                     result = await Task.Run(() => fetch(flight.Stop.Token), flight.Stop.Token).ConfigureAwait(false);
-                    observe(result == null ? "missing" : "available");
+                    observe(result == null ? "missing" : "available", null);
                     if (result == null) lifetime = Retry;
                 }
                 catch (Exception error) when (error is ProviderException or HttpRequestException or IOException or JsonException)
                 {
                     result = keepStale ? previous : null;
                     lifetime = Retry;
-                    observe(result == null ? "error" : "stale");
+                    observe(result == null ? "error" : "stale", null);
                 }
                 lock (_sync)
                 {
                     if (!_active.TryGetValue(key, out var current) || current != flight) throw new OperationCanceledException();
                     var now = Now;
-                    _entries[key] = new Entry(result, now + lifetime, now);
-                    if (_entries.Count > capacity) _entries.Remove(_entries.OrderBy(pair => pair.Value.Updated).First().Key);
+                    if (_entries.TryGetValue(key, out var expired)) journal?.CacheRemoved(category, "ttl", RatingProvider.BeatLeader, expired.Usage, _entries.Count);
+                    _entries[key] = new Entry(result, now + lifetime, now, journal?.NewCacheUsage());
+                    if (_entries.Count > capacity)
+                    {
+                        var oldest = _entries.OrderBy(pair => pair.Value.Updated).First();
+                        _entries.Remove(oldest.Key);
+                        journal?.CacheRemoved(category, "capacity", RatingProvider.BeatLeader, oldest.Value.Usage, _entries.Count);
+                    }
                     _active.Remove(key);
                     flight.Result.TrySetResult(result);
                 }
             }
-            catch (OperationCanceledException) { observe("cancelled"); flight.Result.TrySetCanceled(); }
+            catch (OperationCanceledException) { observe("cancelled", null); flight.Result.TrySetCanceled(); }
             catch (Exception error) { flight.Result.TrySetException(error); }
             finally
             {

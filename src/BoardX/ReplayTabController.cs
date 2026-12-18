@@ -10,7 +10,7 @@ namespace BoardX;
 
 // The menu owns one controller. Each UI can close and act only on its own context.
 internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, BeatmapLevelsModel? levels,
-    FlowCoordinator? flow, Action<string> log, Func<ScoreOverview, ReplayOwner, Action<bool>?> capturePage) : IDisposable
+    FlowCoordinator? flow, Action<string> log, Func<ScoreOverview, ReplayOwner, Action<bool>?> capturePage, DiagnosticJournal journal) : IDisposable
 {
     private static int _operationGate;
     private static event Action? OperationReleased;
@@ -59,6 +59,9 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         internal readonly int Revision = revision;
         internal readonly CancellationTokenSource Cancellation = new();
         internal bool HandedOff;
+        internal long Id, Started;
+        internal RatingProvider Provider;
+        internal ReplayOwner Owner;
         internal bool DownloadStarted;
         internal bool CancellationRequested;
         internal string? Progress;
@@ -121,12 +124,29 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
                 + $"BeatmapKey={(_key == null ? "missing" : ScoreSaberMapMatches == true ? "matching" : "mismatch")}; "
                 + $"services={(_ss == null ? _ssError : "resolved")}; watch={WatchError ?? "available"}");
         }
+        if (!BeatLeader) RecordAvailability();
         Changed?.Invoke();
     }
+
+    private void RecordAvailability()
+    {
+        if (_score == null) return;
+        journal.Record(BoardRunMode.Normal, "replay", "availability", _score.Provider,
+            data: new { owner = _context.Owner.ToString(), available = WatchError == null && !Indexing,
+                reason = Indexing ? "indexing" : WatchError == null ? null : MissingWatchError != null ? "missing"
+                    : BeatLeader ? Saved ? "localServiceUnavailable" : _score.ReplayUri == null ? "remoteSourceUnavailable" : "serviceUnavailable"
+                    : ScoreSaberMapMatches != true ? "mapMismatch" : _score.HasScoreSaberReplay == false ? "missing" : "serviceOrScoreUnavailable",
+                source = BeatLeader && Saved ? "Local" : "Remote" });
+    }
+
+    private void Record(Operation operation, string detail, object? data = null, double ms = 0, long value = 0) =>
+        journal.Record(BoardRunMode.Normal, "replay", detail, operation.Provider, ms, value, operation: operation.Id,
+            data: new { owner = operation.Owner.ToString(), save = operation.Save, extra = data });
 
     private void LogBeatLeaderAvailability()
     {
         if (_score == null) return;
+        RecordAvailability();
         log($"{_context.Owner} BL replay availability: sourceLink={(_score.ReplayUri != null || _score.ReplayLinkError is not (null or "missing"))}; "
             + $"URL={(_score.ReplayUri != null ? "accepted" : _score.ReplayLinkError ?? "missing")}; "
             + $"local={(Indexing ? "indexing" : Saved ? "available" : "not found")}; watch={WatchError ?? "available"}; save={SaveError ?? "available"}");
@@ -217,7 +237,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         _headerEvent?.Dispose();
         _indexEvents = _headerEvent = null;
         if (_operation is { HandedOff: false } operation && !operation.Cancellation.IsCancellationRequested)
-            operation.Cancellation.Cancel();
+            { Record(operation, "cancelRequested", new { reason = "contextClosed" }); operation.Cancellation.Cancel(); }
     }
 
     public void Dispose()
@@ -234,6 +254,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         {
             var cancelling = _operation!;
             cancelling.CancellationRequested = true;
+            Record(cancelling, "cancelRequested", new { reason = "user" });
             Publish("Cancelling");
             log($"{owner} {_score?.Provider} replay cancellation requested");
             cancelling.Cancellation.Cancel();
@@ -244,11 +265,17 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         if (!BeatLeader && !save && _ss == null) ResolveScoreSaber();
         if ((save ? SaveError : WatchError) is { } unavailable)
         {
+            RecordAvailability();
             Publish(unavailable);
             return;
         }
         if (!_context.TryBegin(owner, ref _operationGate)) return;
-        var operation = new Operation(save, _context.Revision);
+        var operation = new Operation(save, _context.Revision)
+        {
+            Id = journal.NextId(), Started = System.Diagnostics.Stopwatch.GetTimestamp(),
+            Provider = score.Provider, Owner = owner
+        };
+        Record(operation, "started");
         _operation = operation;
         Failed = false;
         var token = operation.Cancellation.Token;
@@ -256,6 +283,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         Action<bool>? completeReturn = null;
         var launched = false;
         var missingReplay = false;
+        string? errorCategory = null;
         try
         {
             if (owner == ReplayOwner.MyReplay && BeatLeader) InitializeSettings();
@@ -271,16 +299,17 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
             {
                 Publish(owner == ReplayOwner.MyReplay ? "Preparing replay" : "Loading replay");
                 outcome = save
-                    ? await _bl!.SaveAsync(score, Progress, Handoff, token)
+                    ? await _bl!.SaveAsync(score, Progress, Handoff, token, Observe)
                     : score.Provider == RatingProvider.BeatLeader
-                        ? await _bl!.WatchAsync(score, options, Progress, Handoff, () => launched = true, log, token)
-                        : await _ss!.PlayAsync(score, _key!.Value, () => Progress("Downloading replay"), Handoff, () => launched = true, token);
+                        ? await _bl!.WatchAsync(score, options, Progress, Handoff, () => launched = true, log, token, Observe)
+                        : await _ss!.PlayAsync(score, _key!.Value, () => Progress("Downloading replay"), Handoff, () => launched = true, token, Observe);
                 missingReplay = outcome == ReplayRules.MissingScoreSaberReplay;
             }
         }
         catch (OperationCanceledException) { outcome = "Replay operation cancelled"; }
         catch (Exception error)
         {
+            errorCategory = error is ReplayUnavailableException ? "unavailable" : error.GetBaseException().GetType().Name;
             outcome = error is ReplayUnavailableException ? error.Message : "Replay service failed";
             missingReplay = error is ReplayUnavailableException { Missing: true };
             log($"{owner} {score.Provider} replay error: " + error.GetBaseException().GetType().Name);
@@ -288,6 +317,19 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         finally
         {
             var cancelled = token.IsCancellationRequested || outcome == "Replay operation cancelled";
+            errorCategory ??= missingReplay ? "missingReplay" : outcome switch
+            {
+                "BeatLeader replay already active" => "alreadyPlaying",
+                "BeatLeader cannot launch this replay map" => "mapIncompatible",
+                "BeatLeader replay launch not confirmed" => "launchUnconfirmed",
+                "SS replay map unavailable" => "mapUnavailable",
+                "SS replay modifiers unavailable" => "modifiersUnavailable",
+                _ => !cancelled && !save && !operation.HandedOff ? "unavailable" : null
+            };
+            Record(operation, cancelled ? "cancelled" : launched && score.Provider == RatingProvider.BeatLeader ? "launchConfirmed"
+                : operation.HandedOff ? "handoffFinished" : "finished", new { handedOff = operation.HandedOff,
+                    launchConfirmed = launched && score.Provider == RatingProvider.BeatLeader, missingReplay, errorCategory },
+                DiagnosticJournal.Milliseconds(operation.Started));
             _operation = null;
             operation.Cancellation.Dispose();
             Interlocked.Exchange(ref _operationGate, 0);
@@ -303,6 +345,8 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
             }
             else if (_score != null) { Status = ""; Changed?.Invoke(); }
         }
+
+        void Observe(string detail, double ms, long bytes) => Record(operation, detail, ms: ms, value: bytes);
 
         void Progress(string status)
         {
@@ -330,6 +374,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
                 throw new OperationCanceledException();
             }
             operation.HandedOff = true;
+            Record(operation, "handedOff");
             if (!save) completeReturn = capturePage(score, owner);
             var status = save && !Saved ? "Saving replay" : "Handing off to replay service";
             log($"{owner} {score.Provider}: {status}");

@@ -36,6 +36,42 @@ public sealed class BlockLoadingTests
     });
 
     [Test]
+    public void JournalCountsRepeatedDisplaysAndConfirmedInternalMatchesByBlock() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        try
+        {
+            var journal = new DiagnosticJournal(dir, "0.26.2", "1.40.8") { Mode = BoardRunMode.Normal };
+            var map = new MapContext(new string('a', 40), "Expert", "Standard");
+            var provider = new Provider(() => DateTimeOffset.UtcNow);
+            var blocks = new LeaderboardBlockCache(journal);
+            var session = new LeaderboardSession(provider, journal: journal, blocks: blocks);
+            var first = new LeaderboardQuery(RatingProvider.BeatLeader, map);
+            await session.ShowAsync(first);
+            await session.ShowAsync(first.WithPage(2));
+            await session.ShowAsync(first);
+            var player = blocks.FindPlayer(new SecondaryQuery(first.Provider, map, "30"), purpose: "youCandidate")!;
+            blocks.ConfirmRow(player, "youMatch");
+            var secondary = blocks.FindPlayer(new SecondaryQuery(first.Provider, map, "31"))!;
+            blocks.ConfirmRow(secondary, "enrichmentMatch");
+            blocks.Clear();
+            await journal.FinishAsync();
+            var records = Directory.GetFiles(dir).SelectMany(File.ReadLines).Select(JObject.Parse)
+                .Where(row => row.Value<string>("kind") == "block").ToArray();
+            Assert.That(provider.Pages, Is.EqualTo(new[] { 1 }));
+            Assert.That(records.Select(row => row["data"]!.Value<long>("block")).Distinct().Count(), Is.EqualTo(1));
+            Assert.That(records.Where(row => row.Value<string>("detail") == "display").Select(row => row["data"]!.Value<int>("visualPage")),
+                Is.EqualTo(new[] { 1, 2, 1 }));
+            var ended = records.Single(row => row.Value<string>("detail") == "ended")["data"]!;
+            Assert.That(ended.Value<int>("displays"), Is.EqualTo(3));
+            Assert.That(ended.Value<int>("uniquePages"), Is.EqualTo(2));
+            Assert.That(ended.Value<int>("uniqueRecords"), Is.EqualTo(22));
+            Assert.That(ended.Value<int>("internalOnly"), Is.EqualTo(2));
+        }
+        finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+    });
+
+    [Test]
     public void SecondaryTopBlockIsReusableAsPrimaryAndRelativeUsesItsAnchor() => CoreTests.OwnerThread.Run(async () =>
     {
         var map = new MapContext(new string('a', 40), "Expert", "Standard");

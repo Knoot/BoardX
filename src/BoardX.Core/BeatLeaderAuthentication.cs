@@ -43,6 +43,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
     }
 
     internal ProviderCooldown Cooldown { get; } = new();
+    internal DiagnosticJournal? Journal { get; set; }
     internal event Action? Changed;
 
     internal void SetIdentity(string? identity)
@@ -77,7 +78,11 @@ internal sealed class BeatLeaderAuthentication : IDisposable
         {
             Cooldown.ThrowIfCooling(RatingProvider.BeatLeader);
             stop.Token.ThrowIfCancellationRequested();
-            if (_lastAttempt.HasValue) _recoveries++;
+            if (_lastAttempt.HasValue)
+            {
+                _recoveries++;
+                Journal?.Record(Journal.OperationMode, "auth", "retry", RatingProvider.BeatLeader);
+            }
             _lastAttempt = _now();
             _proofRequests++;
             Report("proof");
@@ -91,6 +96,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
             if (string.IsNullOrEmpty(proof) || generation != _generation) return;
             if (verifyCurrentIdentity != null && !await verifyCurrentIdentity(stop.Token)) return;
             candidate = _createTransport(Cooldown);
+            candidate.Journal = () => Journal;
             var accepted = await candidate.SignInAsync(proof!, stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             if (generation != _generation) return;
@@ -173,7 +179,13 @@ internal sealed class BeatLeaderAuthentication : IDisposable
             return null;
         }
         if (!refresh && _ratings.TryGetValue(key, out var cached) && _now() - cached.ConfirmedAt < RatingLifetime)
+        {
+            var mode = Journal?.OperationMode ?? BoardRunMode.Off;
+            if (mode != BoardRunMode.Off) Journal?.Record(mode, "cache", "authenticatedMetadata:hit", key.Provider,
+                value: _ratings.Count, data: new { ageMs = (_now() - cached.ConfirmedAt).TotalMilliseconds });
             return cached;
+        }
+        Journal?.Record(Journal.OperationMode, "cache", refresh ? "authenticatedMetadata:refresh" : "authenticatedMetadata:miss", key.Provider);
         _ratings.Remove(key);
         try
         {

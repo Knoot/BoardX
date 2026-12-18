@@ -56,7 +56,7 @@ Shadow открывает первую страницу Global той же `Lead
 
 ## Сравнение сессий
 
-Из корня проекта запустите `pwsh -File tools/Measure-BoardXDiagnostics.ps1 -Path <файл-или-папка>`. Скрипт читает схемы 1–3, связывает события с контекстом цикла и печатает JSON с нормализованными показателями, медианой и p95. Профили разнесены по игре, версии мода, схеме, сессии, режиму, первичному рейтингу, Scope, колонкам и участку пагинации. Для схем 1–2 отсутствующие измерения и контекст остаются пустыми. Сравнивайте только совместимые прогоны. Отдельные события выбора карт без ID цикла группируются на уровне сессии и режима. При сбое чтения только последняя оборванная строка может быть пропущена, её потеря отражается в `ignoredTruncatedLastLines`.
+Из корня проекта запустите `pwsh -File tools/Measure-BoardXDiagnostics.ps1 -Path <файл-или-папка>`. Скрипт читает схемы 1–5, связывает события с контекстом цикла и печатает JSON с нормализованными показателями, медианой и p95. Профили разнесены по игре, версии мода, схеме, сессии, режиму, первичному рейтингу, Scope, колонкам и участку пагинации. Для схем 1–2 отсутствующие измерения и контекст остаются пустыми. Для схемы 5 дополнительно представлены распределения использования завершившихся блоков и последний накопительный Session Summary каждой сессии. Сравнивайте только совместимые прогоны. Отдельные события выбора карт без ID цикла группируются на уровне сессии и режима. При сбое чтения только последняя оборванная строка может быть пропущена, её потеря отражается в `ignoredTruncatedLastLines`.
 
 ## Роли HTTP в 0.11.4
 
@@ -71,3 +71,83 @@ Shadow открывает первую страницу Global той же `Lead
 ## Настройка Context Handoff в 0.12.16
 
 Событие settings/contextHandoff записывает configured и effective при применении настроек и входе в меню, когда идёт сбор. События наблюдения Shadow содержат эффективное значение contextHandoff. При выключенной передаче попытки Handoff не записываются. Если настройка выключена после начала передачи, отклонение имеет причину handoffDisabled. Происхождение уже отправленных HTTP и схема JSONL сохранены, дополнительных событий HTTP из-за самого переключателя нет.
+
+## 0.26.2 — Diagnostics Expansion (схема 5)
+
+Формат схемы 4 расширен. Имена прежних событий сохранены. Время UTC записывается в `utc`, длительности в миллисекундах измеряются монотонным Stopwatch. Возраст объектов, восстановленных с диска, отсчитывается от начала наблюдения в текущей сессии. События от старых операций могут приходить после смены игрового контекста.
+
+| Поле | Значение |
+| --- | --- |
+| `sequence` | Порядковый номер события в сессии, включая пропущенные записи. У служебной строки journal/loss может быть 0. |
+| `context` | Номер текущего игрового контекста на момент записи. Меняется при переходах меню и игрового контекста. |
+| `operation` | ID операции внутри сессии, 0 при отсутствии. Для дочерних операций отдельный ID. |
+| `cycle` | Унаследованный ID цикла загрузки, 0 вне цикла. |
+| `scope` | Область инициирующего цикла (Global, Country, Following/Friends в терминах существующей модели). null вне цикла. |
+| `data.request`, `data.block`, `data.entry` | Идентификаторы HTTP-запроса, сетевого блока и кешированной записи соответственно. Область уникальности — session. |
+| `value`, `count`, `ms` | Значение, число наблюдений и длительность. Единицы зависят от события в таблицах ниже. |
+
+Для восстановления порядка используйте session + sequence, для связывания разных циклов с одними данными — session + block или request. Scope в основном поле относится к первичному циклу. Для блока используйте его собственный `data.scope`. Отсутствующий ID, null и отсутствие терминальной записи означают неполное наблюдение. Строки с потерями и ротацию учитывайте при интерпретации.
+
+### Lifecycle и HTTP
+
+| kind/detail | Поля и интерпретация |
+| --- | --- |
+| context/menuEntered, menuExited, outsideMenu, servicesSuspended, servicesResumed | События границ меню и доступности сервисов, включая первый вход. |
+| context/mapSceneEntered, mapSceneExited, mapStarted, mapFinished, mapInterrupted | GameCore и подтверждённый StandardLevel setup, результат завершения в data.result. Прерывание фиксируется при уходе из сцены без callback завершения. |
+| cycle/queued, started, completed, failed, cancelled | Постановка, старт, успех, сбой, фактическое завершение после запроса отмены. failed содержит stage, category, reason (тип исключения), последний доступный request и lastHttpOutcome. |
+| cycleCancelled/<reason> | Запрос отмены, ms с начала цикла. Сопоставить с cycle/cancelled по operation и cycle. |
+| operation/started, cancellationRequested, completed, cancelled, failed | Загрузка рейтинговых метаданных и You, data.type, data.reason, ms времени наблюдения. completed означает завершение Task, data.result содержит статус результата (если доступен); unavailable обозначает отсутствующие метаданные. |
+| httpLifecycle/queued, dequeued, started, finished, cancelledBeforeSend, suppressed | data.request, kind, waiting, active. Счётчики относятся к запросам основного LeaderboardHttpTransport, учитывают оба типа его шлюзов. |
+| httpLifecycle/cancellationRequested | Срабатывание пользовательского/внешнего CancellationToken, data.reason. |
+| httpCancelled/<purpose>:queued или :sent | Фактическое завершение отменённого ожидания/запроса, queueMs и reason. Отправленная отмена также имеет финальный http. |
+| httpSuppressed/<purpose> | queueBudget, dispatchGuard или providerCooldown. Запрос не отправлен. |
+| http/<purpose> | Одна отправка основным транспортом. ms — от отправки до завершения. value — прочитанные байты тела, возможно частичного. data.request, queuedAt, sentAt, headersAt, receivedAt (UTC), queueMs, page, pageSize, status, retryAfterMs, reason, outcome. HTTP outcome: success, cancelled, budgetExceeded, timeout, networkError, httpError, responseRejected, processingError. |
+| deserialize/<purpose> | ms времени разбора, data.request (при наличии точной связи с полученным объектом строки), records, page/pageSize, outcome: success, deserializeError, processingError. |
+| auth/retry и http/authSignIn, authIdentity, authRatings, authNativeRatings | Повтор существующей попытки авторизации, отдельные HTTP с status, outcome, contentLength (если доступен). bodyBytesKnown=false у авторизованного транспорта. Данные аутентификации не записываются. |
+
+`value` HTTP означает прочитанные байты тела после обработки HTTP-стеком. Это не измерение трафика на проводе. Auth contentLength имеет семантику HTTP-заголовка, поэтому не прибавляется к известным прочитанным байтам. Значение 0 при bodyBytesKnown=false не следует трактовать как пустой ответ. Измерение очереди не включает ожидание внутри сторонней библиотеки. В основном транспорте нет автоматического retry; Retry-After фиксирует существующий cooldown.
+
+### Блоки, страницы, Enrichment и кеш
+
+| kind/detail | Поля и интерпретация |
+| --- | --- |
+| block/created | value — получено записей, ms — загрузка блока целиком, data.block, scope, networkPage, requested, first/last (номинальные позиции с 1), visualPages (для страницы 10), request, bodyBytes, httpMs, deserializeMs. |
+| block/display, handoffDisplay | data.block, visualPage, visualSize, value — опубликованные строки визуальной страницы Normal. Повторные публикации одной страницы сохраняются. |
+| block/youCandidate, enrichmentCandidate | Поиск кандидата, data.block, index — нулевой индекс записи в сетевом блоке. |
+| block/youMatch, enrichmentMatch | Подтверждённое потребление записи внутренней подсистемой, data.block/index. |
+| block/enrichmentIndex | Построение индекса PP/AP, value — количество пригодных записей. Само построение индекса не увеличивает число совпадений. |
+| block/ended | ms — возраст от создания блока, data.uniquePages, displays, reuses, uniqueRecords (объединение визуальных и подтверждённых внутренних записей), internalOnly, reason. |
+| cache/block:hit, block:visualReuse | data.block, ageMs, uses — повторное использование блока из кеша. |
+| enrichment/started, candidate, requiresMatch, columnDisabled, rankExcluded | count — число строк-кандидатов; data.columns/phase у started; provider — целевой рейтинг для кандидатов. requiresMatch исключает готовые сохранённые ячейки. |
+| lookup/sharedBlock:hit, top100:hit/miss, percentileRelative100:hit/miss, negativeCache:hit, personal:required, personal:score/noScore | Существующие источники совпадений, отрицательный кеш, запрос fallback и его результат. Фактические отправки fallback считать по http/personalFallback. |
+| secondaryResult/<status> | Итог конкретного сопоставления. |
+| enrichment/lookupsCompleted, finished, cancelled, budgetExceeded | Завершение обработки, готовность вторичных колонок или прерывание. Для полного цикла вместе с You используется ready/secondaryAndPersonal. |
+
+Для Page Utilization по одному block делите число уникальных visualPage на созданные visualPages, для Record Utilization — uniqueRecords на количество полученных записей, когда есть block/ended. Если блок успели вытеснить, сохранённая визуальная страница ещё может быть показана: такие события с тем же ID учитывайте по журналу, даже после ended. Для частоты переходов используйте порядок display, для повторного открытия — число публикаций одной и той же страницы. В сценариях Shadow подготовленные страницы не считаются показанными до Normal. Для ScoreSaber Friends используется отдельная сеть страниц по 12 записей, block/created с scope=friends, cache/friendsPage и deserialize/friendsPage. В display дополнительно присутствует indices с фактическими индексами строк каждого сетевого блока. При фильтрации Friends число потенциальных визуальных страниц заранее не определено, visualPages=null. AccSaber Top100 имеет собственный block/created с purpose, visualPages=null, поскольку блок используется для Enrichment.
+
+Существующие cache/cacheEvict/cacheSize дополнены ageMs, uses, entry при наличии наблюдаемого срока жизни. ageMs — время с создания диагностической записи, uses — количество наблюдаемых повторных обращений. uses=0 в cacheEvict позволяет выделить записи без повторного использования. Причины включают capacity, ttl, refresh, contextChange, clear и replaced. В кешах, использующих собственную семантику статусов, сохраняются профильные события profile, scoreAnalytics, prestigeCatalog, prestigeProfile. data и value могут отсутствовать у некоторых категорий. Размеры объектов в управляемой памяти не оцениваются.
+
+### Image System и Replay
+
+| kind/detail | Поля и интерпретация |
+| --- | --- |
+| images/miss, deduplicated, http, httpFinished, httpAborted, retry, primaryRetry | ID job в operation, category, очередь и активные HTTP, data.extra со статусом, длиной тела, ID HTTP-попытки и причиной повторной загрузки. httpAborted фиксирует прекращение ожидания и освобождение запроса BoardX. |
+| images/workerQueued, workerStarted, sourceInspected | Входные байты, буфер, ожидание Worker, исходные width/height, frames, durationMs. |
+| images/reserve, fallback, codecMetrics, upload | Маршрут, причина статического fallback, размер кадра/атласа, число подготовленных кадров; codecMetrics: decodeMs, scaleMs, prepareMs, bitmapBytes, atlasBytes и фактические width/height; upload измеряет создание текстуры, копирование и применение. |
+| images/cancelRequested, workerFinished, codecFailure, cancelled, completed, failed | Запрос отмены, выход worker (в том числе во время паузы), окончательная очистка операции на основном потоке. |
+| images/menu, paused | Состояние шлюза загрузки/обработки и pump анимаций. |
+| images/hit, evicted, retired, cleanup | Возраст ресурса, повторные использования, причина вытеснения, объём retired и ms до подтверждённого освобождения. |
+| replay/availability | data.owner, available, reason, source (наблюдаемая доступность). |
+| replay/started, cancelRequested, cancelled, remoteDownloadStarted/Finished, localLoadStarted, identityCompatible/Rejected, mapCompatible/Incompatible, modifiersIncompatible, mapAndModifiersCompatible, handedOff, handoffFinished, launchConfirmed, finished | operation — ID действия, data.owner (MyReplay/ScoreDetails), save, data.extra. ms длительности операций загрузки и всего действия. value — байты SS, когда получен массив. Подтверждение запуска BL опирается на существующее событие запуска и проверку активного контекста. SS API подтверждает завершение передачи, поэтому launchConfirmed=false. |
+
+Счётчики resident, reserved, retired — существующий учтённый ресурсный бюджет Image System в байтах. codecMetrics.bitmapBytes и atlasBytes отражают выделенные буферы декодера. Пиковый учтённый объём — максимум resident + reserved + retired в зарегистрированных изменениях, отдельно от промежуточных растров и памяти процесса. Размер BL-реплея может отсутствовать, поскольку нижележащая библиотека возвращает разобранный объект.
+
+### Context Handoff и Session Summary
+
+Handoff использует прежние причины и проверки. attempted/completed/partiallyReused/rejected и новые cancelRequested/cancelled связываются по operation. Поля sourceProvider/targetProvider, sourceScope/targetScope, sourcePage/targetPage, paginationCompatible, retainedMs, cacheAgeMs, ready, inFlight, reusedYou/reusedSecondary/reusedImages, newHttp, primaryMs и totalMs отражают доступные наблюдения. data.reuse различает full, partial и independent по фактически доступной готовой/выполняющейся загрузке и наличию подготовленных аватаров.
+
+`sessionSummary/intermediate` создаётся при первом зарегистрированном событии после пяти минут с предыдущего снимка. `sessionSummary/final` создаётся при штатном освобождении меню, после ожидания доступных операций. data.cumulative=true, throughSequence — последний номер события до снимка, counters — накопительные количества по kind/detail/provider/scope плюс httpOutcome, httpBodyBytes, blockRecords, blocksEnded (число уникальных страниц, отображений, повторов, использованных и внутренних записей завершившихся блоков) и cacheUnused (удалённые записи с uses=0), receivedBodyBytes — известные полученные байты основного транспорта, peakImageBytes — пик учтённой памяти, droppedEvents — наблюдаемые потери к моменту снимка. Ключ вида kind/detail/provider/scope использует "-" для отсутствующей размерности. Для count в enrichment и других групповых событиях учитывается число наблюдений. Снимки заменяют более ранние снимки той же сессии, складывать их между собой или с событиями нельзя. Потеря строки не означает завершение операции. После аварии возможна сессия без финального снимка.
+
+Сохранены 512 записей в буфере, порог сброса 48, ротация 32 × 4 МиБ, запись вне главного потока и приостановка фоновых записей во время карты. Нет таймера сбора Summary. Пока BoardX включён и находится вне меню, неожиданные новые операции наблюдаются с диагностическим режимом Normal при рабочем Mode=Off. Это не открывает шлюзы и не разрешает загрузки в игре. Число ключей групп накопления ограничено 2048. Очистка Diagnostics начинает новую сессию и сбрасывает накопители. Уже существующий кеш может иметь идентификатор без события создания в новой сессии, такие наблюдения неполны. Идентификаторы операций создаются только для корреляции, пользовательские идентификаторы, адреса, тела, токены и cookies в новых событиях отсутствуют.
+
+[Примеры JSONL](diagnostics-schema-5.examples.jsonl) · [Ручная приёмка 0.26.2](diagnostics-expansion-0262.md)

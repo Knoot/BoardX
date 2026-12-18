@@ -220,8 +220,10 @@ internal sealed class ReplayVerification : IDisposable
         return player;
     }
 
-    private async Task<object> Download(ScoreOverview score, Action<string> progress, CancellationToken token)
+    private async Task<object> Download(ScoreOverview score, Action<string> progress, CancellationToken token, Action<string, double, long>? observe = null)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        observe?.Invoke("remoteDownloadStarted", 0, 0);
         var contract = _download ?? throw new ReplayUnavailableException(DownloadError);
         var uri = score.ReplayUri ?? throw new ReplayUnavailableException("BL replay unavailable");
         token.ThrowIfCancellationRequested();
@@ -256,18 +258,23 @@ internal sealed class ReplayVerification : IDisposable
             throw;
         }
         token.ThrowIfCancellationRequested();
+        observe?.Invoke("remoteDownloadFinished", DiagnosticJournal.Milliseconds(started), 0);
         progress("Checking replay");
         var status = contract.Status.GetValue(request) as HttpStatusCode?;
         if (status == null || !ReplayRules.IsCompletedDownload((int)status, contract.State.GetValue(request)?.ToString()))
             throw new ReplayUnavailableException("BL replay download failed", missing: status is HttpStatusCode.NotFound or HttpStatusCode.Gone);
         var replay = contract.Result.GetValue(request) ?? throw new ReplayUnavailableException("BL replay response was empty");
         if (!Matches(score, _replayInfoField.GetValue(replay), remote: true))
+        {
+            observe?.Invoke("identityRejected", 0, 0);
             throw new ReplayUnavailableException("BL replay does not match the selected result");
+        }
+        observe?.Invoke("identityCompatible", 0, 0);
         return replay;
     }
 
     internal async Task<string> WatchAsync(ScoreOverview score, ReplayOptions options,
-        Action<string> progress, Action handoff, Action confirmedLaunch, Action<string> log, CancellationToken token)
+        Action<string> progress, Action handoff, Action confirmedLaunch, Action<string> log, CancellationToken token, Action<string, double, long>? observe = null)
     {
         var launch = _launch ?? throw new ReplayUnavailableException(WatchError);
         if (IsPlaying) return "BeatLeader replay already active";
@@ -285,20 +292,25 @@ internal sealed class ReplayVerification : IDisposable
             && manager.FileStatus.GetValue(header)?.ToString() is "Unloaded" or "Loaded")
         {
             progress("Loading saved replay");
+            var localStarted = System.Diagnostics.Stopwatch.GetTimestamp();
+            observe?.Invoke("localLoadStarted", 0, 0);
             try
             {
                 // In some BL builds cancellation can interrupt the header while it owns its semaphore.
                 replay = await Result(manager.Load.Invoke(header, new object[] { CancellationToken.None })!);
-                if (replay != null && !Matches(score, _replayInfoField.GetValue(replay), remote: false)) replay = null;
+                if (replay != null && !Matches(score, _replayInfoField.GetValue(replay), remote: false))
+                { observe?.Invoke("identityRejected", 0, 0); replay = null; }
+                if (replay != null) observe?.Invoke("identityCompatible", DiagnosticJournal.Milliseconds(localStarted), 0);
             }
             catch (Exception) { replay = null; }
         }
         token.ThrowIfCancellationRequested();
-        replay ??= await Download(score, progress, token);
+        replay ??= await Download(score, progress, token, observe);
         token.ThrowIfCancellationRequested();
         var loader = launch.Instance.GetValue(null) ?? throw new ReplayUnavailableException("BL menu loader unavailable");
         if (!await (Task<bool>)launch.CanLaunch.Invoke(loader, new[] { _replayInfoField.GetValue(replay) })!)
-            return "BeatLeader cannot launch this replay map";
+            { observe?.Invoke("mapIncompatible", 0, 0); return "BeatLeader cannot launch this replay map"; }
+        observe?.Invoke("mapCompatible", 0, 0);
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool Own(object? data) => data != null && ReferenceEquals(launch.Settings.GetValue(data), settings);
         using var start = new Subscription(launch.Started, null, data => { if (Own(data)) started.TrySetResult(true); });
@@ -343,13 +355,13 @@ internal sealed class ReplayVerification : IDisposable
         return "BeatLeader replay started";
     }
 
-    internal async Task<string> SaveAsync(ScoreOverview score, Action<string> progress, Action writing, CancellationToken token)
+    internal async Task<string> SaveAsync(ScoreOverview score, Action<string> progress, Action writing, CancellationToken token, Action<string, double, long>? observe = null)
     {
         var manager = _manager ?? throw new ReplayUnavailableException(ManagerError);
         await IndexAsync();
         token.ThrowIfCancellationRequested();
         if (Find(score) != null) return "Replay already saved";
-        var replay = await Download(score, progress, token);
+        var replay = await Download(score, progress, token, observe);
         token.ThrowIfCancellationRequested();
         writing();
         var result = await Result(manager.Save.Invoke(null, new[] { replay, null, CancellationToken.None })!);

@@ -35,7 +35,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         {
             var kind = query.PageSize == 100 ? _blockPurpose : "primary";
             var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
-            var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize), cancellationToken).ConfigureAwait(false);
+            var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken).ConfigureAwait(false);
             if (!_loadMetadata) return page;
             ScoreSaberMapMetadata? metadata;
             try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }
@@ -47,7 +47,8 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
                 rows.Add(new ScoreRow(row.Player, row.ScoreId, row.Name, row.Rank, row.ModifiedScore, row.Accuracy,
                     status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers,
                     hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields));
-            return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata);
+            return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata) { DiagnosticRequest = page.DiagnosticRequest,
+                DiagnosticBytes = page.DiagnosticBytes, DiagnosticHttpMs = page.DiagnosticHttpMs, DiagnosticParseMs = page.DiagnosticParseMs };
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
         { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }
