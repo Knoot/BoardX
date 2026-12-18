@@ -178,7 +178,7 @@ internal sealed partial class BoardTable
             var result = _page != null && row < _page.Rows.Count ? _page.Rows[row] : null;
             LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name));
         }
-        var score = _personal?.Score;
+        var score = _personalRow.Separate ? _personal?.Score : null;
         LayoutPlayer(BoardStyle.RowCount, score?.Profile, score == null ? "" : "You");
     }
 

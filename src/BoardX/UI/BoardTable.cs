@@ -17,9 +17,9 @@ internal sealed partial class BoardTable : MonoBehaviour
     private readonly TMP_Text[,] _cells = new TMP_Text[BoardStyle.RowCount, (int)Column.Count];
     private readonly TMP_Text[] _headers = new TMP_Text[(int)Column.Count];
     private readonly TMP_Text[] _ownCells = new TMP_Text[(int)Column.Count];
-    private TMP_Text _ownStatus = null!;
     private PersonalScoreSnapshot? _personal;
-    private int _ownPageRow = -1;
+    private PersonalRowState _personalRow = new(PersonalRowPlacement.Hidden);
+    private int _visibleRows;
     private readonly float[] _columnWidths = new float[(int)Column.Count];
     private const int PlayerColumn = (int)Column.Player;
     private RectTransform _root = null!;
@@ -88,7 +88,6 @@ internal sealed partial class BoardTable : MonoBehaviour
                 _ownHints[column] = CreateHint(cell);
             }
         }
-        _ownStatus = CreateText(root, "");
         _status = CreateText(root, "Select a custom map.");
         _status.color = BoardStyle.Secondary;
         _status.raycastTarget = true;
@@ -115,7 +114,6 @@ internal sealed partial class BoardTable : MonoBehaviour
     {
         const float padding = BoardStyle.Padding;
         const float header = BoardStyle.ColumnHeaderHeight;
-        const float footer = BoardStyle.FooterHeight;
         const float gap = BoardStyle.Gap;
         const float headerY = BoardStyle.TableHeaderTop;
         const float height = BoardStyle.ContentHeight;
@@ -131,10 +129,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
         _root.sizeDelta = new Vector2(width, height);
         _overview?.UpdateBounds();
-        var footerY = height - padding - footer;
-        var navigationY = footerY - gap - BoardStyle.NavigationHeight;
-        var personalY = navigationY - gap - personalHeight;
-        LayoutChrome(width, headerY, rowHeight, personalY, personalHeight, navigationY, footerY);
+        LayoutChrome(width, headerY);
         var x = padding;
         var columnSpace = width - 2 * padding;
         var minimum = 0f;
@@ -165,18 +160,14 @@ internal sealed partial class BoardTable : MonoBehaviour
             var cellWidth = column == PlayerColumn ? playerWidth : Mathf.Lerp(_minimumWidths[column], _columnWidths[column], fit) * tight;
             if (column == PlayerColumn) { _playerX = x; _playerWidth = cellWidth; }
             LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
-            LayoutCell(_ownCells[column], column, x, personalY, cellWidth, personalHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
+            LayoutCell(_ownCells[column], column, x, 0, cellWidth, personalHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column];
-                LayoutCell(cell, column, x, headerY + header + row * rowHeight, cellWidth, rowHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
+                LayoutCell(cell, column, x, 0, cellWidth, rowHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
             }
             x += cellWidth;
         }
-        Place(_ownStatus.rectTransform, padding + gap, personalY, width - padding * 2 - gap, personalHeight);
-        FitText(_ownStatus, BoardStyle.LabelFont);
-        Place(_status.rectTransform, padding + gap, footerY, width - padding * 2 - gap, footer);
-        FitText(_status, BoardStyle.LabelFont);
         UpdatePlayerDetails();
         if (_page != null) UpdateStatus();
         HideHint();
@@ -305,8 +296,8 @@ internal sealed partial class BoardTable : MonoBehaviour
             }
             if (row != null) PaintPrimaryPoints(_cells[i, _primaryPointsColumn], row.Pp);
         }
-        UpdatePlayerDetails();
         UpdateOwnRow();
+        UpdatePlayerDetails();
         UpdateStatus();
         UpdateHints();
     }
@@ -331,21 +322,6 @@ internal sealed partial class BoardTable : MonoBehaviour
                 SetHint(_cellHints[i, (int)Column.AccSaber], HintText(i, (int)Column.AccSaber));
             }
         }
-        if (_ownPageRow >= 0)
-        {
-            var row = snapshot.Rows[_ownPageRow];
-            var old = previous?.Rows[_ownPageRow];
-            if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
-            {
-                PaintSecondary(_ownCells[_otherPointsColumn], row.OtherRating);
-                SetHint(_ownHints[_otherPointsColumn], HintText(-1, _otherPointsColumn));
-            }
-            if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
-            {
-                PaintSecondary(_ownCells[(int)Column.AccSaber], row.AccSaber);
-                SetHint(_ownHints[(int)Column.AccSaber], HintText(-1, (int)Column.AccSaber));
-            }
-        }
         UpdateStatus();
     }
 
@@ -358,35 +334,38 @@ internal sealed partial class BoardTable : MonoBehaviour
         if (close) CloseOverview();
         UpdateMyReplay();
         UpdateOwnRow();
+        UpdateStatus();
         UpdateHints();
     }
 
     private void UpdateOwnRow()
     {
-        _ownPageRow = -1;
-        var interactive = _page != null && _personal is { Status: PersonalStatus.Available, Score: not null };
+        var previous = _personalRow;
+        _personalRow = PersonalRowState.Resolve(_page, _personal);
+        if (previous.PageRow >= 0)
+            _rowSurfaces[previous.PageRow].color = RowBackground(previous.PageRow);
+        if (_personalRow.PageRow >= 0)
+            _rowSurfaces[_personalRow.PageRow].color = BoardStyle.You;
+        var rows = _page?.Rows.Count ?? 0;
+        if (_visibleRows != rows || previous.Separate != _personalRow.Separate
+            || previous.Separate && previous.Placement != _personalRow.Placement)
+        {
+            _visibleRows = rows;
+            if (_root.gameObject.activeSelf) LayoutRows(_root.rect.width);
+            HideHint();
+        }
+        var interactive = _personalRow.Separate;
         _ownSurface.raycastTarget = interactive;
         for (var column = 0; column < Columns.Length; ++column)
             if (_ownHints[column] != null) _ownCells[column].raycastTarget = interactive;
-        foreach (var cell in _ownCells) Paint(cell, new CellValue(""));
-        if (_page == null) { LayoutPlayer(BoardStyle.RowCount, null, ""); _ownStatus.text = ""; return; }
-        if (_personal?.Status != PersonalStatus.Available || _personal.Score == null)
+        if (!interactive)
         {
             LayoutPlayer(BoardStyle.RowCount, null, "");
-            _ownStatus.text = _personal?.Status switch
-            {
-                PersonalStatus.NoIdentity => "Your score · platform ID unavailable",
-                PersonalStatus.NotFound => "Your score · no result for this ID",
-                PersonalStatus.IdentityMismatch => "Your score · linked profile ID differs",
-                PersonalStatus.Unsupported => "Your score · unsupported context",
-                PersonalStatus.Error => "Your score · unavailable · Refresh to retry",
-                _ => "Your score · loading…"
-            };
             return;
         }
-        _ownStatus.text = "";
-        var score = _personal.Score;
-        var values = new RowData(_personal.ScopeRank?.Position, "You", score.Score, score.Accuracy, score.Timeset,
+        foreach (var cell in _ownCells) Paint(cell, new CellValue(""));
+        var score = _personal!.Score!;
+        var values = new RowData(_personalRow.Rank, "You", score.Score, score.Accuracy, score.Timeset,
             score.PlayDetails, _provider, DateTimeOffset.UtcNow);
         for (var column = 0; column < Columns.Length; ++column)
             if (!Columns[column].Rating.HasValue) Paint(_ownCells[column], Columns[column].Format(values));
@@ -397,27 +376,28 @@ internal sealed partial class BoardTable : MonoBehaviour
             PaintSecondary(_ownCells[_otherPointsColumn], _personal.Secondary.OtherRating);
             PaintSecondary(_ownCells[(int)Column.AccSaber], _personal.Secondary.AccSaber);
         }
-        for (var i = 0; i < _page.Rows.Count; ++i)
-        {
-            if (_page.Rows[i].Player.ProfileId != score.Player.ProfileId || _page.Rows[i].ScoreId != score.ScoreId) continue;
-            _ownPageRow = i;
-            _cells[i, PlayerColumn].color = BoardStyle.Accent;
-            if (_secondary != null)
-            {
-                PaintSecondary(_ownCells[_otherPointsColumn], _secondary.Rows[i].OtherRating);
-                PaintSecondary(_ownCells[(int)Column.AccSaber], _secondary.Rows[i].AccSaber);
-            }
-            break;
-        }
     }
+
+    private string PersonalStatusText() => _personal?.Status switch
+    {
+        PersonalStatus.Available => "",
+        PersonalStatus.NoIdentity => "You · platform ID unavailable",
+        PersonalStatus.NotFound => "You · no result",
+        PersonalStatus.IdentityMismatch => "You · profile ID differs",
+        PersonalStatus.Unsupported => "You · unsupported context",
+        PersonalStatus.Error => "You · unavailable · Refresh to retry",
+        _ => "You · loading…"
+    };
 
     private void UpdateStatus()
     {
         if (_page == null) { _status.text = _state?.Message ?? ""; return; }
+        var personalStatus = PersonalStatusText();
+        var personalSuffix = personalStatus.Length == 0 ? "" : " · " + personalStatus;
         if (_page.Rows.Count == 0)
         {
             _status.text = _page.Provider + (_page.TotalPages > 0 && _page.PageNumber > _page.TotalPages
-                ? " · page unavailable · use Last" : " · no scores");
+                ? " · page unavailable · use Last" : " · no scores") + personalSuffix;
             return;
         }
         var pending = 0; var errors = 0;
@@ -433,7 +413,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _status.text = (_page.Provider == "BeatLeader" ? "BL" : "SS") + " · " + _page.PageNumber + "/" + _page.TotalPages
             + (_state?.FromCache == true ? " · cached" : "")
             + (_columnsConstrained ? " · columns limited by width" : "")
-            + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "");
+            + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "") + personalSuffix;
     }
 
     private string HintText(int row, int column)
@@ -444,8 +424,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (_page == null) return "";
             var pageInfo = _page.TotalPages == 0 ? "No pages" : $"Page {_page.PageNumber}/{_page.TotalPages}";
             if (_state?.FromCache == true) pageInfo += " · cached scores";
-            return _page.Provider + " · " + pageInfo + "\n" + _page.Map.Difficulty + " / " + _page.Map.Mode;
+            var personalStatus = PersonalStatusText();
+            return _page.Provider + " · " + pageInfo + "\n" + _page.Map.Difficulty + " / " + _page.Map.Mode
+                + (personalStatus.Length == 0 ? "" : "\n" + personalStatus + "\n" + (_personal?.Reason ?? "Waiting for your result."));
         }
+        if (row == -1 && !_personalRow.Separate) return "";
         if (!Columns[column].Rating.HasValue)
         {
             if (row == -1 && _personal?.Score is { } personal)
@@ -463,7 +446,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         {
             if (_personal?.Status != PersonalStatus.Available) return "";
             if (column == _primaryPointsColumn) return _page == null ? "" : PrimaryPointsHint(_page, _personal.Score?.Points, personal: true);
-            var secondary = _ownPageRow >= 0 ? _secondary?.Rows[_ownPageRow] : _personal.Secondary;
+            var secondary = _personal.Secondary;
             var cell = column == _otherPointsColumn ? secondary?.OtherRating : secondary?.AccSaber;
             return cell == null ? "" : SecondaryHint(cell);
         }

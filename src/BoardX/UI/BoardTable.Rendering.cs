@@ -59,7 +59,7 @@ internal sealed partial class BoardTable
             DescribeText($"column {column} first result", _cells[0, column], log);
             DescribeText($"column {column} You", _ownCells[column], log);
         }
-        DescribeText("You status", _ownStatus, log);
+        DescribeText("Footer status", _status, log);
         foreach (var button in _scopeButtons)
         {
             DescribeRect(button.name, (RectTransform)button.transform, space, log);
