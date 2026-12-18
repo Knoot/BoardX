@@ -30,7 +30,33 @@ internal static class ReplayRules
 
     internal static bool SameMapAndPlayer(ScoreOverview selected, string? playerId, string? hash, string? difficulty, string? mode) =>
         StringComparer.Ordinal.Equals(selected.PlayerId, playerId)
-        && StringComparer.OrdinalIgnoreCase.Equals(selected.Map.Hash, hash)
+        && SameMap(selected, hash, difficulty, mode);
+
+    internal static bool TryTimestamp(string? value, out long timestamp) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out timestamp) && timestamp > 0;
+
+    internal static bool MatchesLocalBeatLeader(ScoreOverview selected, string? playerId, string? hash,
+        string? difficulty, string? mode, Func<long?> timestamp) =>
+        SameMapAndPlayer(selected, playerId, hash, difficulty, mode)
+        && TryTimestamp(selected.Timeset, out var expected) && timestamp() == expected;
+
+    // Called only for the replay downloaded from the selected result's REST URL.
+    internal static bool MatchesRemoteBeatLeader(ScoreOverview selected, string? hash, string? difficulty,
+        string? mode, string? rawTimestamp, Func<long?> timestamp) =>
+        selected.Provider == RatingProvider.BeatLeader && selected.ReplayUri != null
+        && SameMap(selected, hash, difficulty, mode)
+        && (!TryTimestamp(selected.Timeset, out var expected) || string.IsNullOrEmpty(rawTimestamp) || timestamp() == expected);
+
+    internal static string BeatLeaderSaveStatus(bool saved, string? error, bool localMatch)
+    {
+        if (saved) return localMatch ? "Replay saved" : "Replay saved · Local match unavailable";
+        if (error == "AlreadyExists")
+            return localMatch ? "Replay already saved" : "Replay Manager reports a duplicate without a matching usable file";
+        return "Replay save failed" + (string.IsNullOrEmpty(error) ? "" : " · " + error);
+    }
+
+    private static bool SameMap(ScoreOverview selected, string? hash, string? difficulty, string? mode) =>
+        StringComparer.OrdinalIgnoreCase.Equals(selected.Map.Hash, hash)
         && StringComparer.Ordinal.Equals(selected.Map.Difficulty, difficulty)
         && StringComparer.Ordinal.Equals(selected.Map.Mode, mode);
 }

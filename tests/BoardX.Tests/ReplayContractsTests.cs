@@ -87,6 +87,66 @@ public sealed class ReplayContractsTests
         Assert.That(ReplayRules.SameMapAndPlayer(selected, "42", map.Hash, "Hard", "Standard"), Is.False);
     }
 
+    [Test]
+    public void RemoteBeatLeaderIdentityMismatchIsAcceptedButLocalReplayRemainsStrict()
+    {
+        var score = BeatLeaderResult();
+        var replayPlayerId = "43";
+        Assert.That(ReplayRules.MatchesLocalBeatLeader(score, replayPlayerId, score.Map.Hash, "Expert", "Standard",
+            () => 1700000000), Is.False);
+        Assert.That(ReplayRules.MatchesRemoteBeatLeader(score, score.Map.Hash, "Expert", "Standard",
+            "1700000000", () => 1700000000), Is.True);
+        Assert.That(ReplayRules.MatchesLocalBeatLeader(score, score.PlayerId, score.Map.Hash.ToUpperInvariant(), "Expert", "Standard",
+            () => 1700000000), Is.True);
+        Assert.That(ReplayRules.MatchesRemoteBeatLeader(score with { ReplayUri = null }, score.Map.Hash, "Expert", "Standard",
+            "1700000000", () => 1700000000), Is.False);
+    }
+
+    [TestCase("hash")]
+    [TestCase("difficulty")]
+    [TestCase("mode")]
+    [TestCase("timestamp")]
+    public void BothBeatLeaderSourcesRejectOtherReplayMismatches(string field)
+    {
+        var score = BeatLeaderResult();
+        var hash = field == "hash" ? new string('b', 40) : score.Map.Hash;
+        var difficulty = field == "difficulty" ? "Hard" : score.Map.Difficulty;
+        var mode = field == "mode" ? "OneSaber" : score.Map.Mode;
+        long timestamp = field == "timestamp" ? 1700000001 : 1700000000;
+        Assert.That(ReplayRules.MatchesLocalBeatLeader(score, score.PlayerId, hash, difficulty, mode, () => timestamp), Is.False);
+        Assert.That(ReplayRules.MatchesRemoteBeatLeader(score, hash, difficulty, mode, timestamp.ToString(), () => timestamp), Is.False);
+    }
+
+    [TestCase(null, "1700000000", 1700000000L, false, true)]
+    [TestCase("invalid", "1700000000", 1700000000L, false, true)]
+    [TestCase("0", "1700000000", 1700000000L, false, true)]
+    [TestCase("1700000000", null, null, false, true)]
+    [TestCase("1700000000", "", null, false, true)]
+    [TestCase("1700000000", "invalid", null, false, false)]
+    [TestCase("1700000000", "1700000000", 1700000000L, true, true)]
+    [TestCase("1700000000", "1700000001", 1700000001L, false, false)]
+    public void BeatLeaderTimestampRulesRetainExistingSourceSpecificBehavior(string? selectedTimestamp,
+        string? rawTimestamp, long? replayTimestamp, bool local, bool remote)
+    {
+        var score = BeatLeaderResult() with { Timeset = selectedTimestamp };
+        Assert.That(ReplayRules.MatchesLocalBeatLeader(score, score.PlayerId, score.Map.Hash, "Expert", "Standard",
+            () => replayTimestamp), Is.EqualTo(local));
+        Assert.That(ReplayRules.MatchesRemoteBeatLeader(score, score.Map.Hash, "Expert", "Standard", rawTimestamp,
+            () => replayTimestamp), Is.EqualTo(remote));
+    }
+
+    [TestCase(true, "None", true, "Replay saved")]
+    [TestCase(true, "None", false, "Replay saved · Local match unavailable")]
+    [TestCase(false, "AlreadyExists", true, "Replay already saved")]
+    [TestCase(false, "AlreadyExists", false, "Replay Manager reports a duplicate without a matching usable file")]
+    [TestCase(false, "WriteFailed", false, "Replay save failed · WriteFailed")]
+    public void SavingResultIsDistinctFromStrictLocalMatch(bool saved, string error, bool localMatch, string expected) =>
+        Assert.That(ReplayRules.BeatLeaderSaveStatus(saved, error, localMatch), Is.EqualTo(expected));
+
+    private static ScoreOverview BeatLeaderResult() => new(RatingProvider.BeatLeader, "42", "User", null,
+        120, .9, 0, "1700000000", null, default, "9", new MapContext(new string('a', 40), "Expert", "Standard"),
+        new Uri("https://cdn.replays.beatleader.com/test.bsor"), null, null);
+
     private sealed class Request { }
     private sealed class Download { public static Request SendRequest(string url, CancellationToken token) => new(); }
     private sealed class Incompatible { public static object SendRequest(string url, CancellationToken token) => new(); }

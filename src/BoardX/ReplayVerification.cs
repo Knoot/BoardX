@@ -17,6 +17,7 @@ namespace BoardX;
 internal sealed class ReplayVerification : IDisposable
 {
     private readonly Assembly _assembly;
+    private readonly Action<string> _debug;
     private readonly Type _replay, _info, _hashProvider, _replayInfo, _settings, _ui, _player;
     private readonly FieldInfo _replayInfoField;
     private readonly DownloadContract? _download;
@@ -31,6 +32,7 @@ internal sealed class ReplayVerification : IDisposable
 
     internal ReplayVerification(Action<string> log)
     {
+        _debug = log;
         _assembly = PluginManager.GetPluginFromId("BeatLeader")?.Assembly
             ?? throw new ReplayUnavailableException("BeatLeader not installed");
         log("BL replay " + _assembly.GetName().Version);
@@ -173,7 +175,7 @@ internal sealed class ReplayVerification : IDisposable
 
     internal object? Find(ScoreOverview score)
     {
-        if (_manager is not { } manager || !Timestamp(score.Timeset, out _)) return null;
+        if (_manager is not { } manager || !ReplayRules.TryTimestamp(score.Timeset, out _)) return null;
         var search = Activator.CreateInstance(Need("Models.Score"))!;
         Field(search.GetType(), "originalPlayer", false, _player).SetValue(search, Player(score));
         Field(search.GetType(), "timeSet", false, typeof(string)).SetValue(search, score.Timeset);
@@ -183,23 +185,32 @@ internal sealed class ReplayVerification : IDisposable
 
     private bool ValidHeader(ScoreOverview score, object? header) => _manager is { } manager && header != null
         && ReplayRules.IsSaved(manager.FileStatus.GetValue(header)?.ToString())
-        && Matches(score, manager.Info.GetValue(header), true);
+        && Matches(score, manager.Info.GetValue(header), remote: false);
 
-    private bool Matches(ScoreOverview score, object? info, bool requireTimestamp)
+    private bool Matches(ScoreOverview score, object? info, bool remote)
     {
         if (info == null) return false;
         string? Get(Type type, string name) => Property(type, name, false, typeof(string)).GetValue(info) as string;
-        if (!ReplayRules.SameMapAndPlayer(score, Get(_hashProvider, "PlayerID"), Get(_replayInfo, "SongHash"),
-            Get(_replayInfo, "SongDifficulty"), Get(_replayInfo, "SongMode"))) return false;
-        if (!Timestamp(score.Timeset, out var expected)) return !requireTimestamp;
-        if (!requireTimestamp && Field(_info, "timestamp", false, typeof(string)).GetValue(info) is null or "") return true;
-        try { return Equals(Property(_hashProvider, "Timestamp", false, typeof(long)).GetValue(info), expected); }
-        catch (TargetInvocationException error) when (error.InnerException is FormatException or OverflowException or ArgumentNullException)
-        { return false; }
-    }
+        var playerId = Get(_hashProvider, "PlayerID");
+        var hash = Get(_replayInfo, "SongHash");
+        var difficulty = Get(_replayInfo, "SongDifficulty");
+        var mode = Get(_replayInfo, "SongMode");
+        if (!remote)
+            return ReplayRules.MatchesLocalBeatLeader(score, playerId, hash, difficulty, mode, ReadTimestamp);
 
-    private static bool Timestamp(string? value, out long timestamp) =>
-        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out timestamp) && timestamp > 0;
+        var rawTimestamp = Field(_info, "timestamp", false, typeof(string)).GetValue(info) as string;
+        var matches = ReplayRules.MatchesRemoteBeatLeader(score, hash, difficulty, mode, rawTimestamp, ReadTimestamp);
+        if (!StringComparer.Ordinal.Equals(score.PlayerId, playerId))
+            _debug("BL remote replay: Player ID mismatch (REST/BSOR); validation " + (matches ? "accepted" : "rejected"));
+        return matches;
+
+        long? ReadTimestamp()
+        {
+            try { return (long)Property(_hashProvider, "Timestamp", false, typeof(long)).GetValue(info)!; }
+            catch (TargetInvocationException error) when (error.InnerException is FormatException or OverflowException or ArgumentNullException)
+            { return null; }
+        }
+    }
 
     private object Player(ScoreOverview score)
     {
@@ -250,7 +261,7 @@ internal sealed class ReplayVerification : IDisposable
         if (status == null || !ReplayRules.IsCompletedDownload((int)status, contract.State.GetValue(request)?.ToString()))
             throw new ReplayUnavailableException("BL replay download failed", missing: status is HttpStatusCode.NotFound or HttpStatusCode.Gone);
         var replay = contract.Result.GetValue(request) ?? throw new ReplayUnavailableException("BL replay response was empty");
-        if (!Matches(score, _replayInfoField.GetValue(replay), false))
+        if (!Matches(score, _replayInfoField.GetValue(replay), remote: true))
             throw new ReplayUnavailableException("BL replay does not match the selected result");
         return replay;
     }
@@ -278,7 +289,7 @@ internal sealed class ReplayVerification : IDisposable
             {
                 // In some BL builds cancellation can interrupt the header while it owns its semaphore.
                 replay = await Result(manager.Load.Invoke(header, new object[] { CancellationToken.None })!);
-                if (replay != null && !Matches(score, _replayInfoField.GetValue(replay), true)) replay = null;
+                if (replay != null && !Matches(score, _replayInfoField.GetValue(replay), remote: false)) replay = null;
             }
             catch (Exception) { replay = null; }
         }
@@ -343,11 +354,11 @@ internal sealed class ReplayVerification : IDisposable
         writing();
         var result = await Result(manager.Save.Invoke(null, new[] { replay, null, CancellationToken.None })!);
         if (result == null) return "Replay save returned no result";
-        if (manager.Ok.GetValue(result) is true && ValidHeader(score, manager.Header.GetValue(result))) return "Replay saved";
+        var saved = manager.Ok.GetValue(result) is true;
         var error = manager.Error.GetValue(result)?.ToString();
-        if (error == "AlreadyExists")
-            return Find(score) != null ? "Replay already saved" : "Replay Manager reports a duplicate without a matching usable file";
-        return "Replay save failed" + (string.IsNullOrEmpty(error) ? "" : " · " + error);
+        var localMatch = saved ? ValidHeader(score, manager.Header.GetValue(result)) && Find(score) != null
+            : error == "AlreadyExists" && Find(score) != null;
+        return ReplayRules.BeatLeaderSaveStatus(saved, error, localMatch);
     }
 
     internal void Open(ScoreOverview score, DiContainer menu, FlowCoordinator flow)
