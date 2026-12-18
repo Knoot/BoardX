@@ -10,7 +10,8 @@ namespace BoardX.UI;
 
 internal sealed class AvatarSlot
 {
-    private readonly Image _background, _image, _loading;
+    private readonly RectTransform _bounds;
+    private readonly Image _image, _loading;
     private readonly ImageBinding _binding;
     private readonly Graphic? _letter;
     private CancellationTokenSource? _request;
@@ -18,13 +19,18 @@ internal sealed class AvatarSlot
     private bool _shown;
     private ImageService? _service;
     private readonly string _role;
-    internal RectTransform Bounds => _background.rectTransform;
+    internal RectTransform Bounds => _bounds;
 
-    internal AvatarSlot(BoardStyle.Graphics graphics, RectTransform parent, string role, Graphic? letter = null)
+    internal AvatarSlot(BoardStyle.Graphics graphics, BoardIcons icons, RectTransform parent, string role, Graphic? letter = null)
     {
         _role = role;
-        _background = graphics.Panel(parent, null, BoardStyle.Alternate);
-        var view = graphics.Panel(Bounds, null, Color.white);
+        _bounds = (RectTransform)new GameObject("BoardX avatar slot", typeof(RectTransform))
+            { layer = parent.gameObject.layer }.transform;
+        _bounds.SetParent(parent, false);
+        var mask = RoundedImageMask.Create(graphics, Bounds, icons.Get("avatar-mask")).rectTransform;
+        Stretch(mask);
+        Stretch(graphics.Panel(mask, null, BoardStyle.Alternate).rectTransform);
+        var view = graphics.Panel(mask, null, Color.white);
         _image = view;
         _binding = ImageBinding.Attach(view);
         Stretch(view.rectTransform);
@@ -33,7 +39,7 @@ internal sealed class AvatarSlot
         _loading.rectTransform.sizeDelta = new Vector2(.65f, .65f);
         _loading.gameObject.SetActive(false);
         _letter = letter;
-        _background.gameObject.SetActive(false);
+        Bounds.gameObject.SetActive(false);
     }
 
     private static void Stretch(RectTransform rect)
@@ -55,7 +61,7 @@ internal sealed class AvatarSlot
         _service = service;
         _shown = shown;
         _source = source;
-        _background.gameObject.SetActive(shown);
+        Bounds.gameObject.SetActive(shown);
         _image.enabled = false;
         if (_letter != null) _letter.enabled = shown;
         _loading.gameObject.SetActive(shown && service != null && source != null);

@@ -13,7 +13,7 @@ internal sealed partial class BoardTable
 {
     private const ReplayOwner MyReplay = ReplayOwner.MyReplay;
     private Button _myReplayButton = null!;
-    private ImageView _myReplayCover = null!;
+    private ImageView _myReplayCover = null!, _myReplayMask = null!;
     private Image _myReplayFallback = null!;
     private HoverHint _myReplayHint = null!;
     private ReplayCoverSelection _coverSelection;
@@ -33,11 +33,9 @@ internal sealed partial class BoardTable
         _profileReplay = _graphics.Panel(panel, null, Color.clear, input: true);
         _profileReplay.gameObject.name = "BoardX My Replay";
         _profileReplay.canvasRenderer.cullTransparentMesh = false;
-        _myReplayFallback = _graphics.Panel(_profileReplay.rectTransform, _rounded, BoardStyle.Alternate);
-        StretchReplayLayer(_myReplayFallback.rectTransform);
-        _myReplayCover = _graphics.Panel(_profileReplay.rectTransform, null, Color.white);
-        StretchReplayLayer(_myReplayCover.rectTransform);
-        _myReplayCover.preserveAspect = true;
+        _myReplayMask = RoundedImageMask.Create(_graphics, _profileReplay.rectTransform, _icons.ReplayMask());
+        _myReplayFallback = _graphics.Panel(_myReplayMask.rectTransform, null, BoardStyle.Alternate);
+        _myReplayCover = _graphics.Panel(_myReplayMask.rectTransform, null, Color.white);
         _myReplayCover.enabled = false;
         _profileReplayIcon = _graphics.Panel(_profileReplay.rectTransform, null, BoardStyle.Secondary);
         _profileReplayIcon.preserveAspect = true;
@@ -59,11 +57,28 @@ internal sealed partial class BoardTable
         PaintMyReplay();
     }
 
-    private static void StretchReplayLayer(RectTransform rect)
+    private void LayoutMyReplayCover()
     {
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = rect.offsetMax = Vector2.zero;
+        var size = _profileReplay.rectTransform.rect.size;
+        var sprite = _myReplayCover.sprite;
+        if (_myReplayCover.enabled && sprite != null)
+        {
+            var aspect = sprite.rect.width / sprite.rect.height;
+            size = new Vector2(Mathf.Min(size.x, size.y * aspect), Mathf.Min(size.y, size.x / aspect));
+        }
+        RoundedImageMask.LayoutSliced(_myReplayMask, size, .2f);
+        // Keep the visual layers in the original canvas units for HMUI tessellation.
+        var inverseScale = 1f / _myReplayMask.rectTransform.localScale.x;
+        LayoutReplayLayer(_myReplayFallback.rectTransform, size, inverseScale);
+        LayoutReplayLayer(_myReplayCover.rectTransform, size, inverseScale);
+    }
+
+    private static void LayoutReplayLayer(RectTransform rect, Vector2 size, float inverseScale)
+    {
+        rect.anchorMin = rect.anchorMax = rect.pivot = Vector2.one * .5f;
+        rect.anchoredPosition = Vector2.zero;
+        rect.sizeDelta = size;
+        rect.localScale = Vector3.one * inverseScale;
     }
 
     internal void SetMyReplayActive(bool active)
@@ -194,6 +209,7 @@ internal sealed partial class BoardTable
         _myReplayCover.sprite = sprite;
         _myReplayCover.enabled = sprite != null;
         _myReplayFallback.enabled = sprite == null;
+        LayoutMyReplayCover();
         PaintMyReplayHover();
     }
 

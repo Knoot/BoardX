@@ -19,7 +19,7 @@ internal sealed partial class BoardTable
     private readonly Image[] _profileCountryFlags = new Image[3];
     private readonly HMUI.HoverHint[,] _profileHints = new HMUI.HoverHint[3, 3];
     private readonly PlayerProfileSnapshot?[] _profileSnapshots = new PlayerProfileSnapshot?[3];
-    private Image _profileSurface = null!, _profileAvatar = null!, _profileFlag = null!;
+    private Image _profileSurface = null!, _profileFlag = null!;
     private HMUI.ImageView _profilePrestige = null!;
     private PrestigeIcon _profilePrestigeIcon = null!;
     private Image _experience = null!, _experienceTrack = null!, _experienceFill = null!;
@@ -35,9 +35,7 @@ internal sealed partial class BoardTable
     {
         _profileSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         var panel = _profileSurface.rectTransform;
-        _profileAvatar = _graphics.Panel(panel, _rounded, BoardStyle.Alternate);
-        _localAvatar = new AvatarSlot(_graphics, _profileAvatar.rectTransform, "profile");
-        Place(_localAvatar.Bounds, 0, 0, 6.4f, 6.4f);
+        _localAvatar = new AvatarSlot(_graphics, _icons, panel, "profile");
         _profilePrestige = _graphics.Panel(panel, null, Color.white);
         _profilePrestigeIcon = new PrestigeIcon(_profilePrestige);
         _profileFlag = _graphics.Panel(panel, null, Color.white);
@@ -82,7 +80,7 @@ internal sealed partial class BoardTable
         Place(_profileSurface.rectTransform, x, y, width, ProfileHeight);
         var identity = width * .415f;
         var metrics = width * .44f;
-        Place(_profileAvatar.rectTransform, .6f, .55f, 6.4f, 6.4f);
+        Place(_localAvatar!.Bounds, .6f, .55f, 6.4f, 6.4f);
         LayoutProfileIdentity(identity);
         var experienceWidth = Mathf.Max(4, identity - .95f);
         Place(_experience.rectTransform, .6f, 7.45f, experienceWidth, 1.55f);
@@ -93,6 +91,7 @@ internal sealed partial class BoardTable
         FitText(_experienceLevel, 1.65f);
         Place(_profileReplay.rectTransform, identity + metrics + BoardStyle.Gap, .55f,
             Mathf.Max(1, width - identity - metrics - 2 * BoardStyle.Gap), 8.25f);
+        LayoutMyReplayCover();
         const float top = (ProfileHeight - 3 * ProfileRowHeight) / 2;
         const float iconWidth = ProfileFlagWidth + BoardStyle.Gap;
         var providerWidth = metrics / 3;

@@ -42,7 +42,6 @@ internal sealed partial class BoardTable
         _profileFlag.enabled = flag != null;
         var showAvatar = HasDetail(ScoreDetailsColumns.Avatar);
         var avatar = AvatarSource.From(chosen?.Details);
-        _profileAvatar.gameObject.SetActive(showAvatar);
         _localAvatar?.Set(Images, avatar, _avatarsVisible && showAvatar);
         _profileHasAvatar = showAvatar && avatar != null;
         UpdateProfilePrestige();

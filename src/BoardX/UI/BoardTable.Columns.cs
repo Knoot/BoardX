@@ -206,7 +206,7 @@ internal sealed partial class BoardTable
             decoration = _decorations[row] = new PlayerDecoration();
         if (showAvatar)
         {
-            var avatar = decoration!.Avatar ??= new AvatarSlot(_graphics, _rowParents[row], row == BoardStyle.RowCount ? "you" : "table");
+            var avatar = decoration!.Avatar ??= new AvatarSlot(_graphics, _icons, _rowParents[row], row == BoardStyle.RowCount ? "you" : "table");
             Place(avatar.Bounds, left, y + (height - 4) / 2, 4, 4);
             avatar.Set(Images, AvatarSource.From(profile), _avatarsVisible);
             left += 4 + BoardStyle.Gap;

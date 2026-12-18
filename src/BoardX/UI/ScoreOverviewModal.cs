@@ -112,13 +112,12 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         BoardTable.Place(background.rectTransform, 0, 0, 78, 62);
         var header = graphics.Panel(root, null, BoardStyle.Surface);
         BoardTable.Place(header.rectTransform, 2, 2, 74, 17);
-        var avatarBackground = graphics.Panel(root, null, BoardStyle.Alternate);
-        BoardTable.Place(avatarBackground.rectTransform, 4, 4, 11, 12);
         _avatar = Label(root, "avatar placeholder", "", 4, 4, 11, 12, 5);
         _avatar.alignment = TextAlignmentOptions.Center;
         _avatar.color = BoardStyle.Accent;
-        _avatarSlot = new AvatarSlot(graphics, avatarBackground.rectTransform, "details", _avatar);
-        BoardTable.Place(_avatarSlot.Bounds, 0, .5f, 11, 11);
+        _avatarSlot = new AvatarSlot(graphics, icons, root, "details", _avatar);
+        BoardTable.Place(_avatarSlot.Bounds, 4, 4.5f, 11, 11);
+        _avatar.rectTransform.parent.SetAsLastSibling();
         _flag = graphics.Panel(root, null, Color.white, input: true);
         _flagHint = Hint(_flag.gameObject, "");
         _name = Label(root, "nickname", "", 17, 4, 39, 5, 4);

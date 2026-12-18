@@ -97,6 +97,17 @@ internal sealed class BoardIcons : IDisposable
         return sprite;
     }
 
+    internal Sprite ReplayMask()
+    {
+        const string name = "replay-mask";
+        if (_sprites.TryGetValue(name, out var saved)) return saved;
+        var texture = Texture(name);
+        var sprite = Sprite.Create(texture, new Rect(0, 0, texture.width, texture.height), Vector2.one * .5f,
+            3200, 0, SpriteMeshType.FullRect, Vector4.one * 64);
+        _sprites.Add(name, sprite);
+        return sprite;
+    }
+
     internal Sprite Tile(string sheet, int index, Rect topLeft)
     {
         var key = sheet + ":" + index;
