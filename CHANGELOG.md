@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.26.3 — UI & Score Details Polish
+
+- Высота основной строки 4.85 units, You и Scope 5.05, Player Profile 10.45, Map Rating 5.05. Размер панели, Navigation, Footer и резерв You сохранены.
+- Адаптированы размеры аватара, расположение Prestige, XP и карточки My Replay с прежними масками.
+- Technical, Accuracy, Grid и Graph показывают центральный индикатор во время ожидания общего Score Analytics.
+- Graph BL/SS привязывает курсор к целым секундам, отображает MM:SS и приблизительную интерполированную Accuracy.
+- Skill Triangle показывает Tech, Acc и Pass. Overall Stars остаются в BL Rating Card.
+- Сохранена Diagnostics Schema 5. [Реализация и приёмка](docs/ui-score-details-polish-0263.md).
+
 ## 0.26.2 — Diagnostics Expansion
 
 - JSONL schema 5 с корреляцией игровых контекстов, операций, HTTP и сетевых блоков.

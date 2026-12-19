@@ -75,6 +75,83 @@ public sealed class ScoreAnalyticsTests
         Assert.That(ScoreAnalytics.Parse(SS, """{"scoreGraph":[]}""").At(0), Is.EqualTo(((double?)null, (double?)null)));
     }
 
+    [TestCase(BL)]
+    [TestCase(SS)]
+    public void CursorSnapsToSecondsAndInterpolatesOriginalGraph(RatingProvider provider)
+    {
+        var graph = ScoreAnalytics.Parse(provider, provider == BL
+            ? """{"scoreGraphTracker":{"graph":[0.8,1,0.9]},"winTracker":{"endTime":9}}"""
+            : """{"scoreGraph":[0.8,1,0.9],"endTime":9}""");
+        var sample = graph.CursorAt(.38);
+        Assert.Multiple(() =>
+        {
+            Assert.That(sample.Position, Is.EqualTo(3d / 9).Within(1e-12));
+            Assert.That(sample.Time, Is.EqualTo(3));
+            Assert.That(sample.Accuracy, Is.EqualTo(.8 + .2 * 2 / 3).Within(1e-12));
+            Assert.That(graph.Graph, Is.EqualTo(new double?[] { .8, 1, .9 }));
+            Assert.That(graph.CursorAt(.5).Time, Is.EqualTo(5));
+            Assert.That(graph.CursorAt(-1), Is.EqualTo((0d, (double?)0, (double?).8)));
+            Assert.That(graph.CursorAt(2), Is.EqualTo((1d, (double?)9, (double?).9)));
+        });
+    }
+
+    [TestCase(9.2)]
+    [TestCase(9.8)]
+    [TestCase(.4)]
+    public void CursorEndsAtLastWholeSecondWithinFractionalDuration(double duration)
+    {
+        var graph = ScoreAnalytics.Parse(SS, """{"scoreGraph":[0.8,1]}""") with { Duration = duration };
+        var second = Math.Floor(duration);
+        var sample = graph.CursorAt(1);
+        Assert.Multiple(() =>
+        {
+            Assert.That(sample.Time, Is.EqualTo(second));
+            Assert.That(sample.Position, Is.EqualTo(second / duration).Within(1e-12));
+            Assert.That(sample.Accuracy, Is.EqualTo(.8 + .2 * second / duration).Within(1e-12));
+            Assert.That(graph.At(1).Accuracy, Is.EqualTo(1));
+        });
+    }
+
+    [TestCase(0, "00:00")]
+    [TestCase(59, "00:59")]
+    [TestCase(60, "01:00")]
+    [TestCase(3601, "60:01")]
+    public void CursorTimeUsesTotalMinutesAndSeconds(double time, string expected) =>
+        Assert.That(ScoreAnalytics.FormatCursorTime(time), Is.EqualTo(expected));
+
+    [Test]
+    public void ExactSecondKeepsAnIsolatedSampleDespiteFloatingPointRounding()
+    {
+        var graph = ScoreAnalytics.Parse(SS, """{"scoreGraph":[0.8],"endTime":49}""") with
+        {
+            Graph = new double?[50]
+        };
+        graph.Graph[1] = .9;
+        Assert.That(graph.CursorAt(1d / 49).Accuracy, Is.EqualTo(.9));
+        Assert.That(graph.CursorAt(2d / 49).Accuracy, Is.Null);
+    }
+
+    [Test]
+    public void CursorKeepsMissingSamplesAndUnknownDuration()
+    {
+        var graph = ScoreAnalytics.Parse(SS, """{"scoreGraph":[0.8,null,0.9],"endTime":4}""");
+        Assert.Multiple(() =>
+        {
+            Assert.That(graph.CursorAt(.24), Is.EqualTo((.25, (double?)1, (double?)null)));
+            Assert.That(graph.CursorAt(.5), Is.EqualTo((.5, (double?)2, (double?)null)));
+            Assert.That(graph.CursorAt(.76), Is.EqualTo((.75, (double?)3, (double?)null)));
+            Assert.That(graph.CursorAt(1).Accuracy, Is.EqualTo(.9));
+            Assert.That((graph with { Duration = null }).CursorAt(.12), Is.EqualTo((.12, (double?)null, (double?)null)));
+            var undated = graph with { Graph = new double?[] { .8, 1 }, Duration = null };
+            Assert.That(undated.CursorAt(.25).Position, Is.EqualTo(.25));
+            Assert.That(undated.CursorAt(.25).Time, Is.Null);
+            Assert.That(undated.CursorAt(.25).Accuracy, Is.EqualTo(.85).Within(1e-12));
+            Assert.That((graph with { Graph = new double?[] { .9 } }).CursorAt(.5), Is.EqualTo((0d, (double?)null, (double?).9)));
+            Assert.That((graph with { Graph = Array.Empty<double?>() }).CursorAt(.5), Is.EqualTo((0d, (double?)null, (double?)null)));
+            Assert.That(graph.CursorAt(double.NaN), Is.EqualTo((0d, (double?)null, (double?)null)));
+        });
+    }
+
     [Test]
     public void OverviewUsesPrimaryFieldsAndNeverOtherContexts()
     {

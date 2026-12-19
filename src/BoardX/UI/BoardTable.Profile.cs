@@ -11,8 +11,15 @@ namespace BoardX.UI;
 
 internal sealed partial class BoardTable
 {
-    private const float ProfileHeight = 9.35f;
-    private const float ProfileRowHeight = 3.05f;
+    private const float ProfileHeight = BoardStyle.ProfileHeight;
+    private const float ProfileRowHeight = (ProfileHeight - .20f) / 3;
+    private const float ProfileAvatarTop = .55f;
+    private const float ProfileAvatarLeft = .6f;
+    private const float ProfileExperienceHeight = 1.55f;
+    private const float ProfileExperienceTop = ProfileHeight - BoardStyle.Gap - ProfileExperienceHeight;
+    private const float ProfileAvatarSize = ProfileExperienceTop - .5f - ProfileAvatarTop;
+    private const float ProfilePrestigeSize = 1.7f;
+    private const float ProfileFlagLeft = ProfileAvatarLeft + ProfileAvatarSize + .8f;
     private const float ProfileFlagWidth = 1.8f;
     private const float ProfileFlagHeight = 1.35f;
     private readonly TMP_Text[,] _profileText = new TMP_Text[3, 3];
@@ -80,17 +87,17 @@ internal sealed partial class BoardTable
         Place(_profileSurface.rectTransform, x, y, width, ProfileHeight);
         var identity = width * .415f;
         var metrics = width * .44f;
-        Place(_localAvatar!.Bounds, .6f, .55f, 6.4f, 6.4f);
+        Place(_localAvatar!.Bounds, ProfileAvatarLeft, ProfileAvatarTop, ProfileAvatarSize, ProfileAvatarSize);
         LayoutProfileIdentity(identity);
         var experienceWidth = Mathf.Max(4, identity - .95f);
-        Place(_experience.rectTransform, .6f, 7.45f, experienceWidth, 1.55f);
+        Place(_experience.rectTransform, ProfileAvatarLeft, ProfileExperienceTop, experienceWidth, ProfileExperienceHeight);
         Place(_experienceTrack.rectTransform, 0, .47f, experienceWidth - 3.55f, .65f);
-        Place(_experienceLevel.rectTransform, experienceWidth - 3.25f, 0, 3.25f, 1.55f);
+        Place(_experienceLevel.rectTransform, experienceWidth - 3.25f, 0, 3.25f, ProfileExperienceHeight);
         _experienceLevel.fontSize = 1.65f;
-        ApplyTextLineHeight(_experienceLevel, MeasureText(_experienceLevel, "100").y, 1.55f);
+        ApplyTextLineHeight(_experienceLevel, MeasureText(_experienceLevel, "100").y, ProfileExperienceHeight);
         FitText(_experienceLevel, 1.65f);
-        Place(_profileReplay.rectTransform, identity + metrics + BoardStyle.Gap, .55f,
-            Mathf.Max(1, width - identity - metrics - 2 * BoardStyle.Gap), 8.25f);
+        Place(_profileReplay.rectTransform, identity + metrics + BoardStyle.Gap, ProfileAvatarTop,
+            Mathf.Max(1, width - identity - metrics - 2 * BoardStyle.Gap), ProfileHeight - 2 * ProfileAvatarTop);
         LayoutMyReplayCover();
         const float top = (ProfileHeight - 3 * ProfileRowHeight) / 2;
         const float iconWidth = ProfileFlagWidth + BoardStyle.Gap;
@@ -114,11 +121,12 @@ internal sealed partial class BoardTable
     private void LayoutProfileIdentity(float width)
     {
         var showAvatar = HasDetail(ScoreDetailsColumns.Avatar);
-        var nameX = showAvatar ? 11f : PrestigeOptions.ShowPrestige ? 5.95f : 3.8f;
-        Place(_profilePrestige.rectTransform, _profileHasAvatar ? 5.65f : (showAvatar ? 11f : 3.8f),
-            _profileHasAvatar ? 5.6f : 1.3f, 1.7f, 1.7f);
+        var nameX = showAvatar ? ProfileFlagLeft + 3.2f : PrestigeOptions.ShowPrestige ? 5.95f : 3.8f;
+        const float prestigeOffset = ProfileAvatarSize - ProfilePrestigeSize + BoardStyle.Gap;
+        Place(_profilePrestige.rectTransform, _profileHasAvatar ? ProfileAvatarLeft + prestigeOffset : (showAvatar ? nameX : 3.8f),
+            _profileHasAvatar ? ProfileAvatarTop + prestigeOffset : 1.3f, ProfilePrestigeSize, ProfilePrestigeSize);
         if (showAvatar && !_profileHasAvatar && PrestigeOptions.ShowPrestige) nameX += 2.15f;
-        Place(_profileFlag.rectTransform, showAvatar ? 7.8f : .6f, 1.1f, 2.8f, 2.1f);
+        Place(_profileFlag.rectTransform, showAvatar ? ProfileFlagLeft : ProfileAvatarLeft, 1.1f, 2.8f, 2.1f);
         Place(_profileName.rectTransform, nameX, .55f, Mathf.Max(1, width - nameX - .35f), 3.5f);
         FitText(_profileName, 2.8f);
     }

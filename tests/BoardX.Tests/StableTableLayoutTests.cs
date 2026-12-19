@@ -69,11 +69,16 @@ public sealed class StableTableLayoutTests
 
         Assert.Multiple(() =>
         {
+            Assert.That(BoardStyle.ScopeButtonHeight, Is.EqualTo(5.05f));
+            Assert.That(BoardStyle.ProfileHeight, Is.EqualTo(10.45f).Within(tolerance));
+            Assert.That(BoardStyle.MapRatingHeight, Is.EqualTo(5.05f));
+            Assert.That(BoardStyle.InformationHeight, Is.EqualTo(3 * BoardStyle.ScopeButtonHeight + 2 * BoardStyle.Gap).Within(tolerance));
+            Assert.That(BoardStyle.DefaultWidth, Is.EqualTo(86f));
             Assert.That(BoardStyle.RowCount, Is.EqualTo(10));
-            Assert.That(BoardStyle.RowHeight, Is.EqualTo(5f));
-            Assert.That(BoardStyle.YouHeight, Is.EqualTo(5.2f));
-            Assert.That(rowsTop, Is.EqualTo(above ? 29.55f : 24f).Within(tolerance));
-            Assert.That(youTop, Is.EqualTo(above ? 24f : 74.35f).Within(tolerance));
+            Assert.That(BoardStyle.RowHeight, Is.EqualTo(4.85f));
+            Assert.That(BoardStyle.YouHeight, Is.EqualTo(5.05f));
+            Assert.That(rowsTop, Is.EqualTo(above ? 31.05f : 25.65f).Within(tolerance));
+            Assert.That(youTop, Is.EqualTo(above ? 25.65f : 74.5f).Within(tolerance));
             Assert.That(above ? rowsTop - youEnd : youTop - rowsEnd, Is.EqualTo(BoardStyle.Gap).Within(tolerance));
             Assert.That(BoardStyle.NavigationTop - Math.Max(rowsEnd, youEnd), Is.EqualTo(BoardStyle.Gap).Within(tolerance));
             Assert.That(BoardStyle.NavigationTop, Is.EqualTo(79.9f).Within(tolerance));

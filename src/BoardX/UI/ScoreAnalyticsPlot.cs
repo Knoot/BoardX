@@ -11,7 +11,7 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
 {
     private ScoreAnalytics? _data;
     private PointerEventData? _pointer;
-    private float _last = float.NaN;
+    private double _last = double.NaN;
     private bool _vrPointer;
     private readonly CurvedCanvasSettingsHelper _curve = new();
     internal double Minimum { get; private set; } = 0;
@@ -36,7 +36,9 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
         HasData = high >= low;
         Minimum = HasData ? Math.Max(0, low - .01) : 0;
         Maximum = HasData ? Math.Min(1, high + .01) : 1;
-        _last = float.NaN;
+        _last = double.NaN;
+        if (Cursor != null) Cursor.gameObject.SetActive(false);
+        Readout?.Invoke(null, null);
         SetVerticesDirty();
     }
 
@@ -113,7 +115,7 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
     {
         if (_pointer == null) return;
         _pointer = null;
-        _last = float.NaN;
+        _last = double.NaN;
         if (Cursor != null) Cursor.gameObject.SetActive(false);
         Readout?.Invoke(null, null);
     }
@@ -133,14 +135,13 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
             world = root.TransformPoint(curved);
         }
         var local = rectTransform.InverseTransformPoint(world);
-        var u = Mathf.Clamp01((local.x - rectTransform.rect.xMin) / rectTransform.rect.width);
-        if (_last == u) return;
-        _last = u;
-        var sample = _data.At(u);
+        var sample = _data.CursorAt((local.x - rectTransform.rect.xMin) / rectTransform.rect.width);
+        if (_last == sample.Position) return;
+        _last = sample.Position;
         if (Cursor != null)
         {
             Cursor.gameObject.SetActive(sample.Accuracy.HasValue);
-            Cursor.anchoredPosition = new Vector2(rectTransform.rect.width * (_data.Graph.Length == 1 ? 0 : u), 0);
+            Cursor.anchoredPosition = new Vector2(rectTransform.rect.width * (float)sample.Position, 0);
         }
         Readout?.Invoke(sample.Time, sample.Accuracy);
     }

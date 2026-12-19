@@ -53,7 +53,7 @@ internal sealed partial class BoardTable
             BeatSaberUI.HoverHintController.HideHintInstant(hint);
         SetHint(hint, geometry.HasValue || _beatLeaderMap == null ? "" : RatingHint(RatingProvider.BeatLeader, metadata));
 
-        if (_mapSkillHover.Visible) UpdateMapSkillPanel(rating!, stars, geometry!.Value);
+        if (_mapSkillHover.Visible) UpdateMapSkillPanel(rating!, geometry!.Value);
         else if (_mapSkillPanel != null)
         {
             _mapSkillPanel.gameObject.SetActive(false);
@@ -72,7 +72,7 @@ internal sealed partial class BoardTable
         else if (_mapSkillPanel != null) _mapSkillPanel.gameObject.SetActive(false);
     }
 
-    private void UpdateMapSkillPanel(BeatLeaderSkillRatings rating, double? stars, SkillTriangleGeometry geometry)
+    private void UpdateMapSkillPanel(BeatLeaderSkillRatings rating, SkillTriangleGeometry geometry)
     {
         if (_mapSkillPanel == null)
         {
@@ -84,7 +84,7 @@ internal sealed partial class BoardTable
             Place(_mapSkillMesh.rectTransform, 0, 0, MapSkillWidth, MapSkillHeight);
             _mapSkillMesh.material = _mapSkillPanel.material;
             _mapSkillMesh.raycastTarget = false;
-            _mapSkillLabels = new TMP_Text[4];
+            _mapSkillLabels = new TMP_Text[3];
             for (var i = 0; i < _mapSkillLabels.Length; i++)
             {
                 var label = _mapSkillLabels[i] = CreateText(panel, "");
@@ -94,9 +94,6 @@ internal sealed partial class BoardTable
             Place(_mapSkillLabels[0].rectTransform, 0, 1, 21, 4);
             Place(_mapSkillLabels[1].rectTransform, 21, 1, 21, 4);
             Place(_mapSkillLabels[2].rectTransform, 0, 24, MapSkillWidth, 4);
-            Place(_mapSkillLabels[3].rectTransform, 0, 9, MapSkillWidth, 5);
-            _mapSkillLabels[3].color = new Color(1f, .83f, .29f);
-            _mapSkillLabels[3].fontSize = 3.3f;
         }
         var card = _ratingSurfaces[(int)RatingProvider.BeatLeader].rectTransform;
         Place(_mapSkillPanel.rectTransform,
@@ -107,7 +104,6 @@ internal sealed partial class BoardTable
         _mapSkillLabels![0].text = "Tech: " + FormatRating(rating.Tech!.Value) + "★";
         _mapSkillLabels[1].text = "Acc: " + FormatRating(rating.Acc!.Value) + "★";
         _mapSkillLabels[2].text = "Pass: " + FormatRating(rating.Pass!.Value) + "★";
-        _mapSkillLabels[3].text = stars is { } value ? FormatRating(value) + "★" : "—";
         _mapSkillPanel.gameObject.SetActive(true);
     }
 

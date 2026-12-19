@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Globalization;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -25,12 +26,30 @@ internal sealed record ScoreAnalytics(double? JumpDistance, double? Height, doub
         if (Graph.Length == 1) return (null, Graph[0]);
         u = Math.Max(0, Math.Min(1, u));
         var position = u * (Graph.Length - 1);
+        // A normalized coordinate may round to either side of an exact sample.
+        var nearest = Math.Round(position);
+        if (Math.Abs(position - nearest) < 1e-11) position = nearest;
         var i = (int)position;
         var fraction = position - i;
         var left = Graph[i];
         var value = fraction == 0 ? left : left + (Graph[i + 1] - left) * fraction;
         return (u * Duration, value);
     }
+
+    internal (double Position, double? Time, double? Accuracy) CursorAt(double u)
+    {
+        if (double.IsNaN(u) || Graph.Length == 0) return (0, null, null);
+        if (Graph.Length == 1) return (0, null, Graph[0]);
+        u = Math.Max(0, Math.Min(1, u));
+        if (Duration is not double duration || duration <= 0) return (u, null, At(u).Accuracy);
+        var second = Math.Min(Math.Floor(duration), Math.Round(u * duration, MidpointRounding.AwayFromZero));
+        var position = second / duration;
+        return (position, second, At(position).Accuracy);
+    }
+
+    internal static string FormatCursorTime(double seconds) =>
+        Math.Floor(seconds / 60).ToString("00", CultureInfo.InvariantCulture) + ":"
+        + (seconds % 60).ToString("00", CultureInfo.InvariantCulture);
 
     internal static bool NeedsLoad(int tab, bool accuracyHovered, ScoreOverview score) =>
         tab is >= 1 and <= 4 || tab == 0 && accuracyHovered && score.Provider == RatingProvider.ScoreSaber && score.CanShowFc;

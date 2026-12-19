@@ -25,6 +25,7 @@ internal sealed partial class ScoreOverviewModal
     private int _hoveredGrid = -1;
     private TMP_Text _analyticsStatus = null!, _streak = null!, _graphReadout = null!, _graphMin = null!, _graphMax = null!;
     private ScoreAnalyticsPlot _plot = null!;
+    private Image _analyticsLoader = null!;
     private HoverHint _ppHint = null!;
     private CancellationTokenSource? _analyticsLoad;
     private AnalyticsResult? _analyticsResult;
@@ -44,18 +45,19 @@ internal sealed partial class ScoreOverviewModal
         SetReplayVisible(index == 5);
         for (var i = 0; i < _tabs.Length; i++)
             _tabs[i].Button.targetGraphic.color = i == index ? BoardStyle.You : BoardStyle.Surface;
-        for (var i = 0; i < _analyticsPanels.Length; i++)
-            _analyticsPanels[i].gameObject.SetActive(i == index - 1);
-        _analyticsStatus.gameObject.SetActive(index is >= 1 and <= 4);
         if (index is >= 1 and <= 4)
         {
             EnsureAnalytics();
             RenderAnalytics();
         }
-        else if (index == 0 && _current != null)
+        else
         {
-            UpdateAccuracyMetric();
-            UpdatePpMetric();
+            UpdateAnalyticsVisibility();
+            if (index == 0 && _current != null)
+            {
+                UpdateAccuracyMetric();
+                UpdatePpMetric();
+            }
         }
         ApplyPendingTypography();
     }
@@ -140,7 +142,13 @@ internal sealed partial class ScoreOverviewModal
         }
         finally
         {
-            if (ReferenceEquals(_analyticsLoad, request)) _analyticsLoad = null;
+            if (ReferenceEquals(_analyticsLoad, request))
+            {
+                _analyticsLoad = null;
+                if (_tab is >= 1 and <= 4 && IsShown && ReferenceEquals(score, _current) && _isCurrent?.Invoke() == true)
+                    PublishAnalytics();
+                else if (_analyticsLoader != null) _analyticsLoader.gameObject.SetActive(false);
+            }
             request.Dispose();
         }
     }
@@ -158,6 +166,7 @@ internal sealed partial class ScoreOverviewModal
         _analyticsLoad = null;
         request?.Cancel();
         _analyticsResult = null;
+        if (_analyticsLoader != null) _analyticsLoader.gameObject.SetActive(false);
         SetGridHover(-1);
         _gridValues = null;
         _accuracyHover = _ppHover = false;
@@ -223,13 +232,32 @@ internal sealed partial class ScoreOverviewModal
         _plot.Readout = (time, accuracy) =>
         {
             SetText(_graphReadout, accuracy.HasValue || time.HasValue
-                ? "Song Time " + (time.HasValue ? Format(time) + " s" : ScoreOverview.Missing)
-                    + "   Accuracy " + (accuracy.HasValue ? Format(100 * accuracy) + "%" : ScoreOverview.Missing)
+                ? "Song Time " + (time.HasValue ? ScoreAnalytics.FormatCursorTime(time.Value) : ScoreOverview.Missing)
+                    + "   Accuracy " + (accuracy.HasValue ? (time.HasValue ? "≈" : "") + Format(100 * accuracy) + "%" : ScoreOverview.Missing)
                 : "Overall Accuracy");
             ApplyPendingTypography();
         };
         _analyticsStatus = Label(root, "Analytics status", "", 4, 48.95f, 70, 2f, 2.4f);
         _analyticsStatus.color = BoardStyle.Secondary;
+        _analyticsLoader = graphics.Panel(root, icons.Get("refresh"), BoardStyle.Secondary);
+        _analyticsLoader.name = "BoardX Analytics loading";
+        _analyticsLoader.preserveAspect = true;
+        var loader = _analyticsLoader.rectTransform;
+        loader.anchorMin = loader.anchorMax = loader.pivot = new Vector2(.5f, .5f);
+        loader.anchoredPosition = new Vector2(0, -4);
+        loader.sizeDelta = new Vector2(6, 6);
+        loader.gameObject.AddComponent<AnalyticsLoaderSpin>();
+        loader.gameObject.SetActive(false);
+    }
+
+    private void UpdateAnalyticsVisibility()
+    {
+        var active = _tab is >= 1 and <= 4;
+        var waiting = active && _analyticsLoad != null;
+        for (var i = 0; i < _analyticsPanels.Length; i++)
+            _analyticsPanels[i].gameObject.SetActive(active && !waiting && i == _tab - 1);
+        _analyticsStatus.gameObject.SetActive(active);
+        _analyticsLoader.gameObject.SetActive(waiting);
     }
 
     private (TMP_Text, TMP_Text) AnalyticsPair(RectTransform panel, string title, float x, float y, float labelWidth, float height)
@@ -241,6 +269,7 @@ internal sealed partial class ScoreOverviewModal
 
     private void RenderAnalytics()
     {
+        UpdateAnalyticsVisibility();
         var data = _analyticsResult?.Snapshot;
         var bl = _current?.Provider == RatingProvider.BeatLeader;
         SetText(_analyticsStatus, _analyticsResult?.State switch
@@ -250,6 +279,7 @@ internal sealed partial class ScoreOverviewModal
             AnalyticsState.NotFound or AnalyticsState.Invalid => "Statistics unavailable",
             _ => _analyticsLoad != null ? "Loading…" : "Statistics unavailable"
         });
+        if (_analyticsLoad != null) return;
         switch (_tab)
         {
             case 1:
@@ -323,6 +353,11 @@ internal sealed partial class ScoreOverviewModal
 
     private static string Format(double? value, string suffix = "", string decimals = "F2") =>
         value.HasValue ? value.Value.ToString(decimals, CultureInfo.InvariantCulture) + suffix : ScoreOverview.Missing;
+}
+
+internal sealed class AnalyticsLoaderSpin : MonoBehaviour
+{
+    private void Update() => transform.Rotate(0, 0, -180 * Time.unscaledDeltaTime);
 }
 
 internal sealed class ScoreMetricHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler

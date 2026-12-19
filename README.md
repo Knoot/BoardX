@@ -1,5 +1,7 @@
 # BoardX
 
+**0.26.3 — UI & Score Details Polish.** Увеличены блоки Scope, Player Profile и Map Rating при сохранении габаритов таблицы и позиции Navigation/Footer. Аналитические вкладки показывают индикатор ожидания, Graph использует посекундный курсор, Skill Triangle содержит Tech, Acc и Pass. [Реализация и приёмка](docs/ui-score-details-polish-0263.md).
+
 **0.26.2 — Diagnostics Expansion.** Схема JSONL 5 расширяет корреляцию HTTP, асинхронных операций, использования сетевых блоков, кешей, Image System, Replay и Context Handoff. Включён накопительный Session Summary. [Схема и приёмка](docs/diagnostics-expansion-0262.md).
 
 **0.26.1 — Stable Table Layout.** Основная таблица всегда содержит десять строк, место You зарезервировано. Личный результат отображается над или под таблицей по подтверждённой позиции в Scope, либо выделяется его основная строка. Pagination, Refresh и Footer сохраняют положение. [Компоновка и ручная приёмка](docs/ui-layout.md#stable-table-layout-0261).
