@@ -48,6 +48,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private ShadowSnapshot? _observed;
     private System.Threading.CancellationTokenSource? _scopeResolution;
     private readonly DiagnosticJournal _journal;
+    private readonly ProviderMenus _providerMenus;
+    private LeaderboardQuery? _providerMenuReturn;
     private readonly ModSettings _modSettings;
     private readonly HashSet<MapContext> _visited = new();
     private readonly HashSet<string> _visitedHashes = new(StringComparer.Ordinal);
@@ -94,6 +96,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _scenes = scenes;
         _journal = new DiagnosticJournal(Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "Diagnostics"),
             typeof(BoardLeaderboard).Assembly.GetName().Version!.ToString(3), UnityEngine.Application.version.Split('_')[0], _logger.Warn);
+        _providerMenus = new ProviderMenus(_menu, _soloFlow, _journal, _logger);
         _authentication.Journal = _journal;
         _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
         _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
@@ -166,6 +169,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _profilePending = PlayerProfileRequest.Refresh;
             ResolveNormal(refresh: true);
         };
+        view.OpenProviderMenu = OpenProviderMenu;
         view.ScopeAction = SelectScope;
         view.PageAction = action =>
         {
@@ -251,6 +255,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     {
         if (!_registered) return;
         _registered = false;
+        _providerMenuReturn = null;
         _authentication.Changed -= OnAuthenticationChanged;
         Cleanup(CloseAuthenticationMenu);
         Cleanup(_imageDiagnostics.Stop);
@@ -375,6 +380,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         else CloseAuthenticationMenu();
         if (!_menuActive)
         {
+            _providerMenuReturn = null;
             CaptureProfileBaseline(_replayReturn != null);
             _replayReturn?.ExitMenu();
             _restoredReplayPage = null;
@@ -444,12 +450,14 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _journal.Mode = BoardRunPolicy.Resolve(_registered, _menuActive, true, _activeSettings.ShadowMode, false);
             if (_journal.Mode == BoardRunMode.Normal && _view != null)
             {
-                if (_replayReturn != null || _restoredReplayPage?.Equals(_query) == true) ReconcileMode();
+                if (RestoreProviderMenuContext() || _replayReturn != null || _restoredReplayPage?.Equals(_query) == true)
+                    ReconcileMode();
                 else if (!BeginHandoff()) RestoreIndependentContext(_activeSettings.HandoffEnabled ? "navigationUnavailable" : "handoffDisabled");
                 UpdatePanel();
             }
             return;
         }
+        if (_soloFlow?.childFlowCoordinator == null) _providerMenuReturn = null;
         CancelProfiles();
         if (_menuActive) ClearProfileResearch();
         else CancelProfileResearch();
@@ -470,7 +478,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ReconcileMode()
     {
         var mode = BoardRunPolicy.Resolve(_registered, _menuActive, _view?.Visible == true,
-            _activeSettings.ShadowMode, _detail != null && _detail.isActiveAndEnabled && _map != null);
+            _activeSettings.ShadowMode, _providerMenuReturn == null && _detail != null && _detail.isActiveAndEnabled && _map != null);
         if (mode == BoardRunMode.Off)
         {
             if (_journal.Mode != BoardRunMode.Off) StopLoading();
@@ -490,7 +498,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     }
 
     private bool CanObserve => AcceptSelection && _activeSettings.ShadowMode && _view?.Visible != true
-        && _detail != null && _detail.isActiveAndEnabled;
+        && _providerMenuReturn == null && _detail != null && _detail.isActiveAndEnabled;
 
     private void UpdateShadowObserver()
     {
@@ -620,6 +628,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _coverLevelId = beatmapKey.levelId;
         _view?.UpdateMyReplay();
         if (Equals(_map, map)) return;
+        if (_providerMenuReturn is { } previous && !previous.Map.Equals(map)) _providerMenuReturn = null;
         _pageNumber = 1;
         _restoreIndependentPage = false;
         _logger.Debug("BoardX selection: " + (map == null ? "unsupported" : map.Hash + "/" + map.Difficulty + "/" + map.Mode));
@@ -676,6 +685,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectScope(LeaderboardScope scope)
     {
         if (!AcceptSelection || scope == SelectedScope && scope == SavedScope) return;
+        _providerMenuReturn = null;
         RejectReplayPage("scopeChanged");
         if (_handoff != null) ResetShadowNavigation();
         _restoreIndependentPage = false;
@@ -754,6 +764,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectPrimary(string primary)
     {
         if (_disposed || _settings.PrimaryLeaderboard == primary) return;
+        _providerMenuReturn = null;
         RejectReplayPage("providerChanged");
         if (_handoff != null) ResetShadowNavigation();
         _settings.PrimaryLeaderboard = primary;
@@ -773,6 +784,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void SelectPage(int? target)
     {
         if (_disposed || !target.HasValue) return;
+        _providerMenuReturn = null;
         RejectReplayPage("manualPageChanged");
         if (_handoff != null) ResetShadowNavigation();
         _restoreIndependentPage = false;
@@ -784,6 +796,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        _providerMenuReturn = null;
         _view?.InvalidateMyReplay();
         _view?.CloseScoreOverview();
         _view?.InvalidateBeatLeaderRating();
@@ -833,7 +846,36 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void UpdatePanel()
     {
         if (_view?.Visible == true)
-            _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation);
+            _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation, _providerMenus.Available(CurrentProvider));
+    }
+
+    private void OpenProviderMenu(RatingProvider provider)
+    {
+        if (!AcceptSelection || _view?.Visible != true || provider != CurrentProvider || _columnSettings.IsShown) return;
+        var captured = false;
+        if (!_providerMenus.Open(provider, () =>
+            {
+                _providerMenuReturn = _query;
+                captured = true;
+            }) && captured && _soloFlow?.childFlowCoordinator == null)
+            _providerMenuReturn = null;
+        UpdatePanel();
+    }
+
+    private bool RestoreProviderMenuContext()
+    {
+        var saved = _providerMenuReturn;
+        _providerMenuReturn = null;
+        if (saved == null || !saved.Map.Equals(_map)) return false;
+        ResetShadowNavigation();
+        _runtimeProvider = saved.Provider;
+        _runtimeScope = saved.Selection;
+        _pageNumber = saved.PageNumber;
+        _query = saved;
+        _restoreIndependentPage = false;
+        _journal.Record(BoardRunMode.Normal, "providerMenu", "contextRestored", saved.Provider,
+            data: new { scope = saved.Selection, page = saved.PageNumber });
+        return true;
     }
 
     internal static MapContext? ToMap(BeatmapKey key)

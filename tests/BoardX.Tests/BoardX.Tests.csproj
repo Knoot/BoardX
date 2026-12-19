@@ -12,6 +12,7 @@
     <Compile Include="../../src/BoardX/MapSelectionObserver.cs" Link="MapSelectionObserver.cs" />
     <Compile Include="../../src/BoardX/ScoreSaberObserver.cs" Link="ScoreSaberObserver.cs" />
     <Compile Include="../../src/BoardX/BeatLeaderContract.cs" Link="BeatLeaderContract.cs" />
+    <Compile Include="../../src/BoardX/ProviderMenuContract.cs" Link="ProviderMenuContract.cs" />
     <Compile Include="../../src/BoardX/ReplayContracts.cs" Link="ReplayContracts.cs" />
     <Compile Include="../../src/BoardX/ReplaySettingsCopy.cs" Link="ReplaySettingsCopy.cs" />
     <Compile Include="../../src/BoardX/UI/CountryFlagCatalog.cs" Link="CountryFlagCatalog.cs" />

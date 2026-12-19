@@ -47,6 +47,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action? CloseSettings;
     internal Func<bool>? SettingsShown;
     internal Action? Refresh;
+    internal Action<RatingProvider>? OpenProviderMenu;
     internal Action<int>? PageAction;
     internal Action<LeaderboardScope>? ScopeAction;
     private bool _parsed;
@@ -148,6 +149,11 @@ public sealed class BoardView : BSMLResourceViewController
                 _table.CloseOverview();
                 OpenSettings?.Invoke(_root);
                 _table.UpdateMyReplay();
+            };
+            _table.OpenProviderMenu = provider =>
+            {
+                _table.CloseOverview();
+                OpenProviderMenu?.Invoke(provider);
             };
             _table.Refresh = Refresh;
             _table.PageAction = PageAction;
@@ -407,8 +413,8 @@ public sealed class BoardView : BSMLResourceViewController
     }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
     private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
-    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation) =>
-        _table?.UpdateControls(provider, scope, page, navigation);
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable) =>
+        _table?.UpdateControls(provider, scope, page, navigation, providerMenuAvailable);
     private void RenderRatings()
     {
         if (!_visible || _session == null || _table == null) return;
@@ -424,7 +430,7 @@ public sealed class BoardView : BSMLResourceViewController
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
         OpenSettings = null; ResizeSettings = null; CloseSettings = null; SettingsShown = null;
-        Refresh = null; PageAction = null; ScopeAction = null;
+        Refresh = null; PageAction = null; ScopeAction = null; OpenProviderMenu = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

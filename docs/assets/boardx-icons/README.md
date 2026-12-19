@@ -1,10 +1,11 @@
 # BoardX — UI icons 0.x
 
-8 original monochrome icons for the functional interface. White foreground, transparent background, 32 × 32 SVG viewBox, consistent rounded 2.35-unit strokes. PNG exports at 128 × 128 and 256 × 256 pixels. The preview uses a tinted palette for illustration only; source assets are white.
+9 monochrome icons for the functional interface. White foreground and transparent background with rounded strokes. The original eight use a 32 × 32 SVG viewBox; External Link uses a 24 × 24 viewBox. Runtime PNG exports use 128 × 128 pixels. The preview uses a tinted palette for illustration only; source assets are white.
 
 | File | Purpose |
 | --- | --- |
 | settings | Header settings (block 1) |
+| external_link | Primary provider menu (0.26.4) |
 | refresh | Manual refresh (block 14) |
 | first | First page (block 13) |
 | prev | Previous page (block 13) |

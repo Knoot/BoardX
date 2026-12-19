@@ -153,7 +153,7 @@ internal sealed partial class BoardLeaderboard
 
     private void ObserveBeatLeader(ShadowNavigation? navigation, bool reopened)
     {
-        if (!AcceptSelection || !_activeSettings.ShadowMode) return;
+        if (!AcceptSelection || !_activeSettings.ShadowMode || _providerMenuReturn != null) return;
         if (_view?.Visible == true)
         {
             _normalExitNavigation = navigation == null ? null : (navigation, reopened);

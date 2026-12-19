@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.26.4 — Provider Menu Integration
+
+- Primary BL/SS открывает штатное меню установленного провайдера через проверенный optional-контракт. Auto использует фактический Primary.
+- Добавлены External Link, подсветка всей области при наведении и HoverHint. При недоступной интеграции Primary остаётся пассивным.
+- Сохраняется контекст карты, Scope и страницы при возврате из меню. Добавлена защита от повторной презентации и диагностика в Schema 5.
+- [Исследование совместимости, проверки и ручная приёмка](docs/provider-menu-integration-0264.md).
+
 ## 0.26.3 — UI & Score Details Polish
 
 - Высота основной строки 4.85 units, You и Scope 5.05, Player Profile 10.45, Map Rating 5.05. Размер панели, Navigation, Footer и резерв You сохранены.

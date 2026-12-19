@@ -534,6 +534,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     internal void HideHint()
     {
         SetMapSkillHovered(false);
+        _providerButton?.ResetHover();
         foreach (var hint in _controlHints)
             if (hint != null) BeatSaberUI.HoverHintController.HideHintInstant(hint);
         foreach (var hint in _ratingHints)

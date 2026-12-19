@@ -1,5 +1,9 @@
 # Статус реализации — 0.12.2
 
+## Provider Menu Integration (0.26.4)
+
+Primary открывает штатное меню активного BL/SS при доступном optional-контракте. 780 офлайн-тестов и обе Release-сборки успешны. Игровая приёмка ожидается. [Отчёт и сценарий](provider-menu-integration-0264.md).
+
 ## UI & Score Details Polish (0.26.3)
 
 Перераспределена высота таблицы, добавлен индикатор ожидания Score Analytics, Graph использует целые секунды, из Skill Triangle убрана центральная подпись. [Отчёт и ручная приёмка](ui-score-details-polish-0263.md).

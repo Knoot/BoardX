@@ -26,6 +26,10 @@ internal sealed partial class BoardTable
     private Button _settingsButton = null!;
     private TMP_Text _title = null!;
     private TMP_Text _source = null!;
+    private ProviderMenuButton _providerButton = null!;
+    private HMUI.HoverHint _providerHint = null!;
+    private RatingProvider _primary;
+    internal Action<RatingProvider>? OpenProviderMenu;
     private TMP_Text _pageNumber = null!;
     private Sprite? _rounded;
 
@@ -66,9 +70,21 @@ internal sealed partial class BoardTable
 
         _title = CreateText(root, "BoardX");
         _title.fontStyle = FontStyles.Bold;
-        _source = CreateText(root, "");
-        _source.color = BoardStyle.Accent;
+        var providerSurface = _graphics.Panel(root, _rounded, BoardStyle.Alternate);
+        providerSurface.gameObject.name = "BoardX Primary";
+        _providerButton = providerSurface.gameObject.AddComponent<ProviderMenuButton>();
+        _providerButton.targetGraphic = providerSurface;
+        _providerButton.transition = Selectable.Transition.None;
+        _providerButton.onClick.AddListener(() => OpenProviderMenu?.Invoke(_primary));
+        _source = _providerButton.Caption = CreateText(providerSurface.rectTransform, "");
         _source.alignment = TextAlignmentOptions.MidlineRight;
+        var externalLink = _providerButton.Icon = _graphics.Panel(providerSurface.rectTransform, null, BoardStyle.Text);
+        externalLink.sprite = _icons.Get("external_link");
+        externalLink.preserveAspect = true;
+        _providerHint = BeatSaberUI.DiContainer.InstantiateComponent<HMUI.HoverHint>(providerSurface.gameObject);
+        _controlHints.Add(_providerHint);
+        _providerButton.Configure(BoardStyle.Accent, false);
+        _providerHint.enabled = false;
         _settingsButton = CreateControl("Settings", "settings", () => OpenSettings?.Invoke());
         _pageNumber = CreateText(root, "");
         _pageNumber.alignment = TextAlignmentOptions.Center;
@@ -129,14 +145,19 @@ internal sealed partial class BoardTable
         return button;
     }
 
-    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation)
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable)
     {
         if (_avatarPrimary != provider)
         {
             _avatarPrimary = provider;
             UpdateProfileIdentity();
         }
+        _primary = provider;
         _source.text = provider == RatingProvider.BeatLeader ? "BL" : "SS";
+        _source.alignment = providerMenuAvailable ? TextAlignmentOptions.Center : TextAlignmentOptions.MidlineRight;
+        _providerButton.Configure(BoardStyle.Points(provider), providerMenuAvailable);
+        SetHint(_providerHint, providerMenuAvailable
+            ? (provider == RatingProvider.BeatLeader ? "BeatLeader Menu" : "ScoreSaber Menu") : "");
         _pageNumber.text = navigation.TotalPages == 0 ? "—" : page + (navigation.TotalPages is int total ? " / " + total : "");
         SetControl(_navigationButtons[0], navigation.First.HasValue);
         SetControl(_navigationButtons[1], navigation.Previous.HasValue);
@@ -172,7 +193,9 @@ internal sealed partial class BoardTable
         Place(_headerSurface.rectTransform, pad, pad, surfaceWidth, BoardStyle.HeaderHeight);
         Place(_title.rectTransform, pad * 2, pad, surfaceWidth - 3 * controlWidth, BoardStyle.HeaderHeight);
         FitText(_title, BoardStyle.BodyFont);
-        Place(_source.rectTransform, width - pad - controlWidth * 2 - gap, pad, controlWidth, BoardStyle.HeaderHeight);
+        Place((RectTransform)_providerButton.transform, width - pad - controlWidth * 2 - gap, pad, controlWidth, BoardStyle.HeaderHeight);
+        Place(_source.rectTransform, 0, 0, controlWidth, BoardStyle.HeaderHeight);
+        Place(_providerButton.Icon.rectTransform, controlWidth - 1.15f, .2f, .95f, .95f);
         FitText(_source, BoardStyle.LabelFont);
         Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
 
