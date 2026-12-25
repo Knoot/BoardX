@@ -15,6 +15,8 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     private readonly string _blockPurpose;
     private readonly ScoreSaberRankingStatus _status;
     private readonly bool _loadMetadata;
+    internal Func<MapContext, int?>? ActiveRealm { get; init; }
+    internal Func<ScoreSaberReadQuery, CancellationToken, Task<LeaderboardPage?>>? CombinedScores { get; init; }
     public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true, string blockPurpose = "primaryBlock")
     { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); _loadMetadata = loadMetadata; _blockPurpose = blockPurpose; }
     internal void ClearMetadata(MapContext map) => _status.ClearCache(map);
@@ -26,16 +28,26 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             throw new ProviderException("ScoreSaber Friends requires a resolved Steam selection.", unsupported: true);
         if (query.Selection == LeaderboardScope.Country && query.Country == null)
             throw new ProviderException("ScoreSaber: local profile country unavailable.", unsupported: true);
-        var difficulty = DifficultyValue(query.Map);
-        var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + query.Map.Hash + "/SoloStandard/"
-            + difficulty.ToString(CultureInfo.InvariantCulture) + "/scores?page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
-            + "&limit=" + query.PageSize.ToString(CultureInfo.InvariantCulture) + "&sort=score&sortDirection=desc";
-        if (query.Selection == LeaderboardScope.Country) url += "&scope=" + Uri.EscapeDataString(query.Country!);
+        var path = ScoresPath(query);
         try
         {
             var kind = query.PageSize == 100 ? _blockPurpose : "primary";
-            var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
-            var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken).ConfigureAwait(false);
+            LeaderboardPage? page = null;
+            if (CombinedScores != null)
+            {
+                if (ScoreSaberReadQuery.ForCombined(query, ActiveRealm?.Invoke(query.Map)) is { } route)
+                    page = await CombinedScores(route, cancellationToken);
+                else _transport.RecordEmbedded(query, "combinedContextUnavailable");
+            }
+            if (page == null)
+            {
+                var realm = ActiveRealm?.Invoke(query.Map);
+                var json = await _transport.GetAsync(query.Provider, "https://scoresaber.com" + path, cancellationToken,
+                    kind: kind, page: query.PageNumber, pageSize: query.PageSize);
+                page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json),
+                    value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken);
+                if (realm == ActiveRealm?.Invoke(query.Map)) page.ScoreSaberRealm = realm;
+            }
             if (!_loadMetadata) return page;
             ScoreSaberMapMetadata? metadata;
             try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }
@@ -48,10 +60,17 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
                     status == RankingStatus.Ranked ? row.Pp : null, row.Timeset, row.Modifiers,
                     hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields));
             return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata) { DiagnosticRequest = page.DiagnosticRequest,
-                DiagnosticBytes = page.DiagnosticBytes, DiagnosticHttpMs = page.DiagnosticHttpMs, DiagnosticParseMs = page.DiagnosticParseMs };
+                DiagnosticBytes = page.DiagnosticBytes, DiagnosticHttpMs = page.DiagnosticHttpMs, DiagnosticParseMs = page.DiagnosticParseMs,
+                ScoreSaberRealm = page.ScoreSaberRealm, AuthenticatedScores = page.AuthenticatedScores, EmbeddedPersonal = page.EmbeddedPersonal };
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
         { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }
+    }
+
+    internal static string ScoresPath(LeaderboardQuery query)
+    {
+        var path = FormattableString.Invariant($"/api/v2/leaderboards/hash/{query.Map.Hash}/SoloStandard/{DifficultyValue(query.Map)}/scores?page={query.PageNumber}&limit={query.PageSize}&sort=score&sortDirection=desc");
+        return query.Selection == LeaderboardScope.Country ? path + "&scope=" + Uri.EscapeDataString(query.Country!) : path;
     }
 
     internal static int DifficultyValue(MapContext map)
@@ -62,10 +81,11 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             _ => throw new ProviderException("ScoreSaber: unsupported difficulty.", unsupported: true) };
     }
 
-    public static LeaderboardPage Parse(LeaderboardQuery query, string json)
+    public static LeaderboardPage Parse(LeaderboardQuery query, string json) => Parse(query, ScoreJson.Read(json));
+
+    internal static LeaderboardPage Parse(LeaderboardQuery query, JObject root)
     {
         if (query.Provider != RatingProvider.ScoreSaber) throw new ArgumentException("Expected a ScoreSaber query.", nameof(query));
-        var root = ScoreJson.Read(json);
         var data = root["data"] as JArray ?? throw new JsonException("Missing data array.");
         var metadata = root["metadata"] as JObject ?? throw new JsonException("Missing metadata.");
         if (metadata.Value<int?>("page") != query.PageNumber || metadata.Value<int?>("itemsPerPage") != query.PageSize || data.Count > query.PageSize)
@@ -76,7 +96,6 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         var rows = new List<ScoreRow>(data.Count);
         foreach (var token in data)
         {
-        {
             if (query.Selection == LeaderboardScope.Country
                 && !StringComparer.OrdinalIgnoreCase.Equals(token["player"]?.Value<string>("country"), query.Country))
                 throw new JsonException("ScoreSaber returned scores from a different country.");
@@ -84,8 +103,40 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
                 ? (int?)checked((query.PageNumber - 1) * query.PageSize + rows.Count + 1) : null;
             rows.Add(ParseScore(token, scopedRank));
         }
-        }
         return new LeaderboardPage(query, rows, total, DateTimeOffset.UtcNow);
+    }
+
+    internal static (ScoreRow? Score, string Outcome) ParseViewer(LeaderboardPage page, JToken? viewer, string owner)
+    {
+        if (viewer == null || viewer.Type == JTokenType.Null) return (null, "candidateAbsent");
+        if (viewer is not JObject score || score["player"] is not JObject player)
+            return (null, "candidateInvalid");
+        try
+        {
+            if (ScoreJson.Id(player["id"]) != owner) return (null, "ownerMismatch");
+            var row = ParseScore(score);
+            if (page.Query.Selection == LeaderboardScope.Country && row.Profile?.Country != page.Query.Country)
+                return (null, "candidateScopeMismatch");
+            if (!ScoreSaberFriendsSnapshot.IsId(row.ScoreId) || row.ModifiedScore <= 0
+                || score["rank"]?.Type != JTokenType.Integer || score["modifiedScore"]?.Type != JTokenType.Integer
+                || ScoreJson.FiniteNumber(score["accuracy"]) == null || ScoreJson.FiniteNumber(score["pp"]) == null
+                || row.MatchFields is not { BaseScore: > 0, PublishedAt: not null, MaxCombo: not null }
+                || row.Modifiers == null || row.HasScoreSaberReplay == null
+                || row.PlayDetails is not { FullCombo: not null, BadCuts: not null, MissedNotes: not null }
+                || row.Profile is not { Name: not null, AvatarUrl: not null, Country: not null }
+                || score["device"] is not { Type: JTokenType.Object or JTokenType.Null }
+                || score["legacyHmdId"] is not { Type: JTokenType.Integer or JTokenType.Null }
+                || page.Rows.Any(other => other.Player.ProfileId == owner
+                    && (other.ScoreId != row.ScoreId || other.ModifiedScore != row.ModifiedScore
+                        || page.Query.Selection == LeaderboardScope.Global && other.Rank != row.Rank)))
+                return (null, "candidateIncomplete");
+            return (row, "candidateReady");
+        }
+        catch (Exception error) when (error is JsonException or FormatException or OverflowException or ArgumentException
+            or InvalidOperationException or InvalidCastException)
+        {
+            return (null, "candidateInvalid");
+        }
     }
     internal static ScoreRow ParseScore(JToken token, int? scopedRank = null)
     {
@@ -109,7 +160,10 @@ public sealed class PrimaryLeaderboardProvider : ILeaderboardProvider
     private readonly BeatLeaderProvider _beatLeader;
     private readonly ScoreSaberProvider _scoreSaber;
     public PrimaryLeaderboardProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true)
-    { _beatLeader = new BeatLeaderProvider(transport, loadStars: loadMetadata); _scoreSaber = new ScoreSaberProvider(transport, status, loadMetadata); }
+        : this(new BeatLeaderProvider(transport, loadStars: loadMetadata), new ScoreSaberProvider(transport, status, loadMetadata)) { }
+
+    internal PrimaryLeaderboardProvider(BeatLeaderProvider beatLeader, ScoreSaberProvider scoreSaber)
+    { _beatLeader = beatLeader; _scoreSaber = scoreSaber; }
     internal void ClearBeatLeaderMetadata(MapContext map) => _beatLeader.ClearMetadata(map);
     internal void ClearScoreSaberMetadata(MapContext map) => _scoreSaber.ClearMetadata(map);
     internal Task<LeaderboardPage> LoadBeatLeaderAsync(LeaderboardQuery query, CancellationToken token,

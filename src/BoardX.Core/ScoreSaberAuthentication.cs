@@ -75,6 +75,103 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         return _menu = new Menu(owner, friends, name, proof, journal, legacyStartup);
     }
 
+    internal sealed class CombinedRead(ScoreSaberAuthentication authentication, Menu menu, int generation, string owner)
+    {
+        private bool _rejected;
+
+        internal bool CanUse => !_rejected && Current && authentication._identityConfirmed;
+        private bool Current => authentication.CurrentOwner(menu) == owner && authentication._generation == generation
+            && authentication._session != null;
+
+        internal void ObserveReference(ScoreRow candidate, string scoreId, long modifiedScore)
+        {
+            if (_rejected || !Current || !ScoreSaberFriendsSnapshot.IsId(scoreId) || modifiedScore <= 0) return;
+            if (candidate.ScoreId != scoreId || candidate.ModifiedScore != modifiedScore)
+            {
+                _rejected = true;
+                authentication.Report(menu, "scoreMismatch");
+            }
+            else if (!authentication._identityConfirmed)
+            {
+                authentication._identityConfirmed = true;
+                authentication.Report(menu, "identityVerified");
+            }
+        }
+    }
+
+    internal async Task<LeaderboardPage?> ReadCombinedAsync(Menu menu, ScoreSaberReadQuery query,
+        LeaderboardHttpTransport publicTransport, Func<int?> activeRealm, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (query.Ordinary is not { } ordinary || CurrentOwner(menu) is not { } owner || _session is not { } session
+            || (ordinary.Selection == LeaderboardScope.Country && ordinary.PlayerId != owner))
+        {
+            RecordCombined(menu, "combinedUnavailable");
+            return null;
+        }
+        var generation = _generation;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Lifetime.Token, _identityLifetime.Token);
+        bool Current() => !stop.IsCancellationRequested && CurrentOwner(menu) == owner && _generation == generation;
+        try
+        {
+            var result = await publicTransport.WithScoreSaberScoresGateAsync<(LeaderboardPage Page, ScoreRow? Score, string Outcome)?>(async () =>
+            {
+                if (!Current() || activeRealm() != query.Realm) return null;
+                return await _transport.Value.ReadCombinedAsync(query, session, owner, menu.Journal,
+                    () => { _reads++; RecordCombined(menu, "combinedSent"); }, stop.Token);
+            }, stop.Token);
+            token.ThrowIfCancellationRequested();
+            if (result == null || activeRealm() is { } confirmed && confirmed != query.Realm)
+            {
+                RecordCombined(menu, "combinedContextChanged");
+                return null;
+            }
+            var (page, score, outcome) = result.Value;
+            page.AuthenticatedScores = true;
+            page.ScoreSaberRealm = query.Realm;
+            if (Current())
+            {
+                if (outcome == "ownerMismatch")
+                {
+                    _history[owner].Rejected = true;
+                    Invalidate(menu, "viewerMismatch");
+                }
+                else if (score != null)
+                {
+                    page.EmbeddedPersonal = new(ordinary, score, page.RetrievedAt, new CombinedRead(this, menu, generation, owner));
+                    RecordCombined(menu, _identityConfirmed ? "candidateReady" : "candidateQuarantined");
+                }
+                else RecordCombined(menu, outcome);
+            }
+            else RecordCombined(menu, "candidateStale");
+            return page;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            RecordCombined(menu, "candidateStale");
+            return null;
+        }
+        catch (ProviderException error) when (error.StatusCode != 429)
+        {
+            if (Current())
+            {
+                if (error.StatusCode is 401 or 403) Invalidate(menu, "sessionUnauthorized");
+                RecordCombined(menu, "combinedPublicFallback", error.StatusCode);
+            }
+            return null;
+        }
+        catch (Exception error) when (error is Newtonsoft.Json.JsonException or FormatException or OverflowException
+            or ArgumentException or InvalidOperationException or InvalidCastException)
+        {
+            if (Current()) RecordCombined(menu, "combinedInvalidOrdinary");
+            return null;
+        }
+    }
+
+    private void RecordCombined(Menu menu, string stage, int? status = null) =>
+        menu.Journal?.Record(menu.Journal.OperationMode, "youCandidate", stage, RatingProvider.ScoreSaber,
+            data: new { generation = _generation, read = _reads, status });
+
     internal void CloseMenu(Menu? menu)
     {
         if (menu == null || !ReferenceEquals(menu, _menu)) return;
@@ -203,7 +300,7 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     internal async Task<ScoreSaberViewerScore?> ReadViewerAsync(Menu menu, ScoreSaberReadQuery query,
         ScoreSaberScoreReference? reference, bool allowRecovery, CancellationToken token)
     {
-        if (token.IsCancellationRequested || CurrentOwner(menu) is not { } owner) return null;
+        if (query.Ordinary != null || token.IsCancellationRequested || CurrentOwner(menu) is not { } owner) return null;
         if (reference != null && !reference.AppliesTo(query, owner)) return null;
         var generation = _generation;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Lifetime.Token, _identityLifetime.Token);

@@ -64,6 +64,18 @@ public sealed class LeaderboardHttpTransport : IDisposable
             ScoreSaberFriends.LegacyPageSize, null, null, null, null, true);
     }
 
+    internal async Task<T> WithScoreSaberScoresGateAsync<T>(Func<Task<T>> load, CancellationToken token)
+    {
+        var gate = _providerScoreGates?[(int)RatingProvider.ScoreSaber] ?? _scoreGate;
+        await gate.WaitAsync(token);
+        try { return await load(); }
+        finally { gate.Release(); }
+    }
+
+    internal void RecordEmbedded(LeaderboardQuery query, string outcome) =>
+        _journal?.Record(_journal.OperationMode, "youCandidate", outcome, query.Provider,
+            data: new { scope = query.Scope, networkPage = query.PageNumber });
+
     private async Task<string> GetCoreAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata,
         string kind, int? page, int? pageSize, string? correlation, Func<bool>? canSend, Action? onSent,
         TimeSpan? queueBudget, bool friends)

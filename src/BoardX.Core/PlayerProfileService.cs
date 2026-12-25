@@ -16,7 +16,10 @@ public sealed record PlayerProfileSnapshot(RatingProvider Provider, string Playe
     PlayerProfileState State, DateTimeOffset RetrievedAt, string? Name = null, string? Country = null,
     int? GlobalRank = null, int? CountryRank = null, double? Total = null, string? Context = null,
     string? ContextId = null, DateTimeOffset? UpdatedAt = null, ScoreProfile? Details = null,
-    double? TechPp = null, double? AccPp = null, double? PassPp = null);
+    double? TechPp = null, double? AccPp = null, double? PassPp = null)
+{
+    internal bool? BeatLeaderShowBots { get; init; }
+}
 
 public sealed class PlayerProfileService(LeaderboardHttpTransport transport, DiagnosticJournal? journal = null,
     Func<DateTimeOffset>? clock = null)
@@ -295,7 +298,11 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
             ScoreDisplay.IsoTimestamp(Text(root["updatedAt"])), details,
             ss ? null : ScoreJson.FiniteNumber(root["techPp"]),
             ss ? null : ScoreJson.FiniteNumber(root["accPp"]),
-            ss ? null : ScoreJson.FiniteNumber(root["passPp"]));
+            ss ? null : ScoreJson.FiniteNumber(root["passPp"]))
+        {
+            BeatLeaderShowBots = !ss && root["profileSettings"] is JObject settings
+                && settings["showBots"] is { Type: JTokenType.Boolean } enabled ? enabled.Value<bool>() : null
+        };
     }
 
     private static string? Text(JToken? value) => value?.Type == JTokenType.String ? value.Value<string>() : null;

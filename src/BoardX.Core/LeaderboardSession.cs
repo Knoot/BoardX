@@ -481,11 +481,14 @@ public sealed class LeaderboardSession
     {
         if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
         var result = retained;
+        if (result != null && !_personal!.CanReuse(page, result)) result = null;
         if (result == null || result.Status == PersonalStatus.Loading)
         {
             Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
             PersonalChanged?.Invoke(Personal);
             var reuse = _personalLoad != null && (!_personalLoad.IsCompleted || _now() - _personalStarted < TimeSpan.FromMinutes(2));
+            if (reuse && _personalLoad!.IsCompletedSuccessfully)
+                reuse = _personal!.CanReuse(page, _personalLoad.Result);
             if (reuse && page.Friends is { } friends)
                 reuse = !friends.Complete && _personalLoad!.IsCompletedSuccessfully
                     && _personalLoad.Result.Page.Metadata?.MaxScore == page.Metadata?.MaxScore
@@ -507,8 +510,14 @@ public sealed class LeaderboardSession
                 page.Query.Provider);
             result = await _personalLoad!;
             if (reuse || !ReferenceEquals(page, result.Page)) result = _personal!.Rebase(page, result);
+            if (reuse && result.Status == PersonalStatus.Loading && _visible && generation == _generation && !cts.IsCancellationRequested)
+            {
+                CancelPersonal("identityChanged");
+                await LoadPersonalAsync(page, refresh, generation, cts, null);
+                return;
+            }
         }
-        if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+        if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
         Personal = result;
         if (page.Query.IsScoreSaberFriends)
             _journal?.Record(_loadMode, "friendsRank", result.ScopeRank != null ? "confirmed" : "unknown",
@@ -536,7 +545,7 @@ public sealed class LeaderboardSession
             await _enricher.EnrichAsync(personalPage, snapshot =>
             {
                 latest = snapshot;
-                if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+                if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 _enrichedPersonal = Personal;
                 PersonalChanged?.Invoke(Personal);
@@ -546,7 +555,7 @@ public sealed class LeaderboardSession
         catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
-            if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+            if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
             if (latest != null)
             {
                 Personal = result.WithSecondary(SecondaryEnricher.FailPending(latest, "Personal secondary data unavailable. Refresh to retry.").Rows[0]);
@@ -656,6 +665,10 @@ public sealed class LeaderboardSession
         Personal = null;
         if (!_visible || _current == null) return;
         var query = _current;
+        // Global rows keep the same selection across owner discovery. Let the existing load supply
+        // the block, then resolve You against the current owner.
+        if (query.Selection == LeaderboardScope.Global && !_load.IsCompleted
+            && (State.Status == LoadStatus.Loading || State.MapMetadataPending)) return;
         _ = StartLoad(query, false);
     }
 }

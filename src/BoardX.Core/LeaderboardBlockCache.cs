@@ -46,7 +46,11 @@ public sealed class LeaderboardBlockCache
     {
         var offset = VisualOffset(query);
         return new LeaderboardPage(query, page.Rows.Skip((int)(offset % BlockSize)).Take(query.PageSize).ToArray(),
-            page.Total, page.RetrievedAt, page.Ranking, page.Metadata, page.BeatLeaderStars, page.BeatLeaderStatus) { DiagnosticBlock = page.DiagnosticBlock };
+            page.Total, page.RetrievedAt, page.Ranking, page.Metadata, page.BeatLeaderStars, page.BeatLeaderStatus)
+        {
+            DiagnosticBlock = page.DiagnosticBlock, EmbeddedPersonal = page.EmbeddedPersonal,
+            ScoreSaberRealm = page.ScoreSaberRealm, AuthenticatedScores = page.AuthenticatedScores
+        };
     }
 
     internal async Task<Block> LoadAsync(LeaderboardQuery query, ILeaderboardProvider provider, CancellationToken token)
@@ -111,6 +115,21 @@ public sealed class LeaderboardBlockCache
         }
         if (selected != null && match is { } found) Use(selected, found.Row, "youCandidate");
         return match;
+    }
+
+    internal ScoreRow? FindPublicScoreSaberReference(LeaderboardQuery selection, string owner, int realm)
+    {
+        ScoreRow? result = null;
+        var latest = DateTimeOffset.MinValue;
+        foreach (var key in _blocks.Keys.Where(selection.SameSelection).ToArray())
+        {
+            var block = GetFresh(key);
+            if (block == null || block.Page.AuthenticatedScores || block.Page.ScoreSaberRealm != realm
+                || block.Page.RetrievedAt < latest || !block.Players.TryGetValue(owner, out var row)) continue;
+            result = row;
+            latest = block.Page.RetrievedAt;
+        }
+        return result;
     }
 
     public void Clear(MapContext? map = null)

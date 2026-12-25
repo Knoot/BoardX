@@ -1,5 +1,7 @@
 # BoardX
 
+**0.27.1 — You Row Request Optimization.** BoardX использует личный результат из обычного блока ScoreSaber или BeatLeader, когда ответ покрывает контракт You. [Условия и игровая приёмка](docs/you-row-optimization-0271.md).
+
 **0.26.4 — Provider Menu Integration.** Primary в Header открывает штатное меню установленного BeatLeader или ScoreSaber. Поддерживаются External Link, подсветка всей кнопки и восстановление контекста таблицы. [Совместимость и приёмка](docs/provider-menu-integration-0264.md).
 
 **0.26.3 — UI & Score Details Polish.** Увеличены блоки Scope, Player Profile и Map Rating при сохранении габаритов таблицы и позиции Navigation/Footer. Аналитические вкладки показывают индикатор ожидания, Graph использует посекундный курсор, Skill Triangle содержит Tech, Acc и Pass. [Реализация и приёмка](docs/ui-score-details-polish-0263.md).

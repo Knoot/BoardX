@@ -109,6 +109,11 @@ public sealed class RatingMetadataCache
         return _entries.TryGetValue(key, out var entry) && IsFresh(entry) ? entry : null;
     }
 
+    internal int? GetRecentScoreSaberRealm(MapContext map) =>
+        _entries.TryGetValue(RatingMapKey.For(RatingProvider.ScoreSaber, map), out var entry)
+        && entry.ConfirmedAt <= _now() && _now() - entry.ConfirmedAt < RatingMetadataPolicy.Count
+            ? entry.ScoreSaberRealmId : null;
+
     private async Task RestoreAsync(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();

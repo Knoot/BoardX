@@ -125,9 +125,29 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         var missing = new PersonalNotFoundCache(_journal);
         var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
         _personalScores = new PersonalScoreProvider(secondary);
-        _session = new LeaderboardSession(new PrimaryLeaderboardProvider(_transport, loadMetadata: false),
+        var beatLeader = new BeatLeaderProvider(_transport)
+        {
+            CurrentOwner = () => _localPlayer.CurrentProfileId,
+            BotsHidden = owner => _profiles.Peek(RatingProvider.BeatLeader, owner) is
+                { State: PlayerProfileState.Available, BeatLeaderShowBots: false }
+        };
+        var scoreSaber = new ScoreSaberProvider(_transport, loadMetadata: false)
+        {
+            ActiveRealm = cache.GetRecentScoreSaberRealm,
+            CombinedScores = (query, token) => _scoreSaberAuthMenu is { } menu
+                ? _scoreSaberAuthentication.ReadCombinedAsync(menu, query, _transport,
+                    () => cache.GetRecentScoreSaberRealm(query.Map), token)
+                : Task.FromResult<LeaderboardPage?>(null)
+        };
+        var primary = new PrimaryLeaderboardProvider(beatLeader, scoreSaber);
+        var personal = new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks)
+        {
+            ActiveScoreSaberRealm = cache.GetRecentScoreSaberRealm,
+            CurrentOwner = () => _localPlayer.CurrentProfileId
+        };
+        _session = new LeaderboardSession(primary,
             enricher: new SecondaryEnricher(secondary, recordTotal: cache.RecordGlobalTotal, journal: _journal, getTotal: cache.GetGlobalTotal),
-            personal: new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks), pointsColumns: _columnSettings.Selection, metadata: cache,
+            personal: personal, pointsColumns: _columnSettings.Selection, metadata: cache,
             journal: _journal, blocks: blocks, missing: missing)
         {
             FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal, transport: _transport),

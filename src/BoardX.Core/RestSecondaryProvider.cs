@@ -116,9 +116,10 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         }
     }
 
-    private static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row) =>
-        new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers, rank: row.Rank,
-            hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields,
+    internal static SecondaryScore ConvertRow(SecondaryQuery query, ScoreRow row, DateTimeOffset? at = null, bool includeRank = true) =>
+        new(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset, row.Modifiers,
+            rank: includeRank ? row.Rank : null, retrievedAt: at, hasScoreSaberReplay: row.HasScoreSaberReplay,
+            playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields,
             beatLeaderReplayUri: row.BeatLeaderReplayUri, replayLinkError: row.ReplayLinkError);
 
     private static SecondaryTopPage ParseAccSaberTop(RatingMapKey key, string json, Dictionary<string, SecondaryScore> scores, int blockNumber)
@@ -203,11 +204,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     private static SecondaryScore Parse(SecondaryQuery query, JObject root)
     {
         if (query.Provider == RatingProvider.ScoreSaber)
-        {
-            var row = ScoreSaberProvider.ParseScore(root);
-            return new SecondaryScore(query, row.Player, row.ScoreId, row.ModifiedScore, row.Accuracy, row.Pp, row.Timeset,
-                row.Modifiers, rank: row.Rank, hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields, beatLeaderReplayUri: row.BeatLeaderReplayUri);
-        }
+            return ConvertRow(query, ScoreSaberProvider.ParseScore(root));
         var isAs = query.Provider == RatingProvider.AccSaberReloaded;
         if (isAs)
         {

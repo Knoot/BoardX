@@ -33,6 +33,24 @@ internal sealed class ScoreSaberReadQuery
     internal int Page { get; }
     internal int Limit { get; }
     internal string Path { get; }
+
+    private ScoreSaberReadQuery(LeaderboardQuery ordinary)
+    {
+        Ordinary = ordinary;
+        Map = ordinary.Map;
+        Realm = 1;
+        Page = ordinary.PageNumber;
+        Limit = ordinary.PageSize;
+        Path = ScoreSaberProvider.ScoresPath(ordinary) + "&realmId=1&includePlayerScore=true";
+    }
+
+    internal LeaderboardQuery? Ordinary { get; }
+
+    internal static ScoreSaberReadQuery? ForCombined(LeaderboardQuery query, int? activeRealm) =>
+        activeRealm == 1 && query.Provider == RatingProvider.ScoreSaber && query.Map.Mode == "Standard"
+        && (query.Selection == LeaderboardScope.Global || query.Selection == LeaderboardScope.Country
+            && query.Country is { Length: 2 } code && code.All(c => c is >= 'A' and <= 'Z') && query.PlayerId != null)
+            ? new ScoreSaberReadQuery(query) : null;
 }
 
 internal sealed class ScoreSaberGameSession(string id, string key)
@@ -95,9 +113,7 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
     internal async Task<(bool OwnerMismatch, ScoreSaberViewerScore? Score)> ReadViewerAsync(ScoreSaberReadQuery query,
         ScoreSaberGameSession session, string owner, DiagnosticJournal? journal, Action sent, CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Origin + query.Path);
-        request.Headers.Add("x-session-id", session.Id);
-        request.Headers.Add("x-session-key", session.Key);
+        using var request = ScoresRequest(query, session);
         var root = await SendAsync(request, "ssGuardedScores", 200, journal, token, sent).ConfigureAwait(false);
         var viewer = root["playerScore"];
         if (viewer is JObject score)
@@ -120,8 +136,31 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         return (false, new ScoreSaberViewerScore(id, points, rank));
     }
 
+    internal async Task<(LeaderboardPage Page, ScoreRow? Score, string Outcome)> ReadCombinedAsync(
+        ScoreSaberReadQuery query, ScoreSaberGameSession session, string owner,
+        DiagnosticJournal? journal, Action sent, CancellationToken token)
+    {
+        var ordinary = query.Ordinary ?? throw new ArgumentException("Expected a combined scores route.", nameof(query));
+        using var request = ScoresRequest(query, session);
+        var root = await SendAsync(request, "ssCombinedScores", 200, journal, token, sent, ordinary).ConfigureAwait(false);
+        return await Task.Run(() =>
+        {
+            var page = ScoreSaberProvider.Parse(ordinary, root);
+            var (score, outcome) = ScoreSaberProvider.ParseViewer(page, root["playerScore"], owner);
+            return (page, score, outcome);
+        }, token).ConfigureAwait(false);
+    }
+
+    private static HttpRequestMessage ScoresRequest(ScoreSaberReadQuery query, ScoreSaberGameSession session)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, Origin + query.Path);
+        request.Headers.Add("x-session-id", session.Id);
+        request.Headers.Add("x-session-key", session.Key);
+        return request;
+    }
+
     private async Task<JObject> SendAsync(HttpRequestMessage request, string kind, int expectedStatus, DiagnosticJournal? journal,
-        CancellationToken token, Action sent)
+        CancellationToken token, Action sent, LeaderboardQuery? ordinary = null)
     {
         token.ThrowIfCancellationRequested();
         _cooldown.ThrowIfCooling(RatingProvider.ScoreSaber);
@@ -187,7 +226,8 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         finally
         {
             journal?.Record(mode, "http", kind, RatingProvider.ScoreSaber, DiagnosticJournal.Milliseconds(start), bytes,
-                data: new { request = requestId, status, outcome, bodyBytesKnown = complete, retryAfterMs }, outcome: outcome);
+                data: new { request = requestId, status, outcome, bodyBytesKnown = complete, retryAfterMs,
+                    page = ordinary?.PageNumber, pageSize = ordinary?.PageSize, scope = ordinary?.Scope }, outcome: outcome);
         }
     }
 
