@@ -1,0 +1,51 @@
+{
+  "gameVersion": "1.44.1",
+  "scoreSaberVersion": "3.5.7.0",
+  "scoreSaberMvid": "491ba943-15a3-41bb-8ad8-49c01531fc6d",
+  "runId": "0554066c71794f179deab2887a2424d9",
+  "pid": 27280,
+  "launchUtc": "2026-12-25T13:36:21.8774962Z",
+  "preparedUtc": "2026-12-25T13:38:00.4980047Z",
+  "matrixCompletedUtc": "2026-12-25T13:40:14.3388235Z",
+  "friendsComparedUtc": "2026-12-25T13:41:35.2574501Z",
+  "moduleMvid": "4b8b2e9c-0878-42bb-9348-f9731c2ea049",
+  "moduleSha256": "941C1CC7004DDD8B501704F77C143434072C77B5A95954780061F9C0C504A8FB",
+  "controls": {
+    "C1": { "name": "Gee", "beatSaverKey": "4da4b", "hash": "bf6650ecd26f885fc78efe56fd29468796bc0b35", "difficulty": "Hard", "mode": "Standard", "realm": 1, "leaderboard": 841160 },
+    "C2": { "name": "MATT DOE – WAKE UP", "beatSaverKey": "cbcf", "hash": "8a1df046ce6737d7199676990fc19b78e067a3eb", "difficulty": "ExpertPlus", "mode": "Standard", "realm": 1, "leaderboard": 283461, "maxScore": 1024995 }
+  },
+  "scoresPolicy": { "sort": "score-desc", "hideNA": false, "includePlayerScore": true },
+  "budget": { "gameOwnedProofCalls": 1, "gameAuthPosts": 1, "authorizedGets": 5, "publicScoreSaberGets": 4, "publicBeatSaverMetadataGets": 2, "retries": 0 },
+  "proofAvailable": true,
+  "requests": [
+    { "operation": "BeatSaverMetadata", "map": "C2", "type": "public", "fetched": true, "count": 2 },
+    { "operation": "ScoreSaberMetadata", "map": "C2", "type": "public", "fetched": true },
+    { "operation": "PersonalGee", "map": "C1", "type": "public", "status": 200, "elapsedMs": 409, "bytes": 680 },
+    { "operation": "PersonalWakeUp", "map": "C2", "type": "public", "status": 200, "elapsedMs": 305, "bytes": 699 },
+    { "operation": "Auth", "type": "post", "status": 201, "elapsedMs": 983, "bytes": 100, "exchangeAccepted": true },
+    { "operation": "Q1", "map": "C1", "type": "authorized", "scope": "Global", "page": 1, "limit": 100, "status": 200, "elapsedMs": 301, "bytes": 72119, "rows": 100 },
+    { "operation": "Q2", "map": "C1", "type": "authorized", "scope": "country", "page": 1, "limit": 100, "status": 200, "elapsedMs": 319, "bytes": 7804, "rows": 10 },
+    { "operation": "Q3", "map": "C2", "type": "authorized", "pivot": "friends", "page": 1, "limit": 100, "status": 200, "elapsedMs": 319, "bytes": 2909, "rows": 3 },
+    { "operation": "Legacy", "map": "C2", "type": "public", "scope": "friends-filter", "page": 1, "limit": 12, "status": 200, "elapsedMs": 352, "bytes": 1743, "rows": 3 },
+    { "operation": "Q4", "map": "C1", "type": "authorized", "scope": "country", "pivot": "player", "page": 1, "limit": 10, "status": 200, "elapsedMs": 376, "bytes": 7803, "rows": 10 },
+    { "operation": "Q5", "map": "C1", "type": "authorized", "scope": "explicit-country-code", "page": 1, "limit": 100, "status": 200, "elapsedMs": 333, "bytes": 7804, "rows": 10 }
+  ],
+  "global": { "total": 276, "totalPages": 3, "ownerInData": false, "viewerRank": 158, "globalReferenceRank": 158, "exactViewerAndScoreMatch": true, "ordinaryOrdinalVerified": false },
+  "country": { "total": 10, "totalPages": 1, "ownerInData": true, "globalReferenceRank": 158, "viewerRank": 158, "ownRowRawRank": 158, "exactViewerAndScoreMatch": true, "ordinal": 7, "page10": 1, "block100": 1, "tiesObserved": false },
+  "friends": { "total": 3, "totalPages": 1, "ownerInData": true, "globalReferenceRank": 768, "viewerRank": 768, "ownRowRawRank": 768, "exactViewerAndScoreMatch": true, "ordinal": 3, "page10": 1, "block100": 1, "tiesObserved": false },
+  "countryPivot": { "page": 1, "itemsPerPage": 10, "totalItems": 10, "totalPages": 1, "firstRawRank": 58, "ownerInData": true, "ownRawRank": 158, "viewerRank": 158, "startsAtOrdinal": 1, "ordinaryOrderAndTotalMatch": true, "depthBeyondPage1Tested": false },
+  "explicitCountry": { "orderAndScoresMatch": true, "totalMatches": true, "viewerRankMatches": true, "verifiedBlock": 1 },
+  "personalFieldCoverage": {
+    "sameOnQ1Q2Q3": true,
+    "scoreRowCoreValid": true,
+    "matchingFields": ["accuracy", "pp", "createdAt", "mods", "fullCombo", "hasReplay", "device", "legacyHmdId", "unmodifiedScore", "maxCombo", "badCuts", "missedNotes", "personalBest"],
+    "nullableLegacyHmdId": true,
+    "profileHasNameCountryAvatar": true,
+    "profileRoleIsNull": true,
+    "profileObjectEqualityTested": false
+  },
+  "legacyParity": { "complete": true, "v2Total": 3, "legacyTotal": 3, "nonOwnerResults": 2, "outsideSteam": 0, "membershipMatches": true, "orderAndScoresMatch": true, "youInBoth": true, "equalRawRank": 3, "equalPp": 3, "equalReplay": 3, "equalAccuracyWithin1eMinus6": 3 },
+  "steamFriends": { "count": 9, "providerAndImmediateMatch": true, "localSetStableBeforeAndAfter": true },
+  "manual": { "wakeUpOriginalFriendsBeforeRows": 3, "wakeUpOriginalFriendsOwnerBefore": true, "wakeUpOriginalFriendsSameRowsAfter": true, "geeBaselineBefore": false, "geeBeatLeaderScoreSaberGlobalCountryAndBoardXWorkedAfter": true },
+  "cleanup": { "normalGameExit": true, "probeAndRunFilesRemoved": true, "protectedSha256Match": true, "scoreSaberPdbPreserved": true }
+}

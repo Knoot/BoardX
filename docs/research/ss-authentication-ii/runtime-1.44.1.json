@@ -1,0 +1,45 @@
+{
+  "gameVersion": "1.44.1",
+  "runId": "5874a36b85534aac9c25892bba4bfadc",
+  "pid": 23064,
+  "gameStartedUtc": "2026-12-25T07:06:07.5925353Z",
+  "preparedUtc": "2026-12-25T07:08:30.4363044Z",
+  "viewerVerifiedUtc": "2026-12-25T07:13:12.567531Z",
+  "steamFriendsComparedUtc": "2026-12-25T07:14:39.8155714Z",
+  "moduleMvid": "c0ff192c-0c58-4457-8d5d-2da43119d43b",
+  "moduleSha256": "320EF66B9DE6C38CAAB961947A21F936424E79538E193EA59672D0ED0B5B0D47",
+  "controlMap": {
+    "name": "Gee",
+    "beatSaverKey": "4da4b",
+    "hash": "bf6650ecd26f885fc78efe56fd29468796bc0b35",
+    "difficulty": "Hard",
+    "mode": "Standard",
+    "realm": 1,
+    "leaderboard": 841160
+  },
+  "publicRequests": [
+    { "operation": "public-ranked-selection", "status": 200, "elapsedMs": 329, "bytes": 38492 },
+    { "operation": "public-personal-score", "status": 200, "elapsedMs": 277, "bytes": 680 }
+  ],
+  "additionalGameProofCalls": 1,
+  "proofAvailable": true,
+  "gameAuthPosts": 1,
+  "gameAuth": { "status": 201, "elapsedMs": 984, "bytes": 100, "sessionFieldsValid": true },
+  "authorizedGets": 1,
+  "globalViewerGet": {
+    "status": 200,
+    "elapsedMs": 416,
+    "bytes": 7890,
+    "exactViewerAndScoreMatch": true,
+    "publicGlobalRank": 158,
+    "viewerRank": 158
+  },
+  "friends": { "count": 9, "providerAndImmediateMatched": true, "localSetStableBeforeAndAfter": true },
+  "originalTables": {
+    "before": "owner-confirmed-working",
+    "after": "owner-confirmed-working",
+    "otherFriendsWithScoresBefore": 0,
+    "originalTableCountsOrderAndYouComparedNumerically": false
+  },
+  "cleanup": { "normalGameExit": true, "probeAndRunFilesRemoved": true, "protectedSha256Match": true }
+}

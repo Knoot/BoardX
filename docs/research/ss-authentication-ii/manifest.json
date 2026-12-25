@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/beat-saber-modding-group/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "BoardX.SSAuthResearch",
+  "name": "BoardX ScoreSaber Auth Research II",
+  "author": "BoardX contributors",
+  "version": "0.0.2",
+  "gameVersion": "1.44.1",
+  "description": "Temporary opt-in ScoreSaber authentication research for one Steam menu session.",
+  "dependsOn": { "BSIPA": "^4.3.7", "BeatSaberMarkupLanguage": "^1.14.1", "SiraUtil": "^3.3.1" }
+}
