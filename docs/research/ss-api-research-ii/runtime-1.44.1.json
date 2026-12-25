@@ -1,0 +1,171 @@
+{
+  "gameVersion": "1.44.1",
+  "scoreSaberVersion": "3.5.7.0",
+  "scoreSaberMvid": "491ba943-15a3-41bb-8ad8-49c01531fc6d",
+  "runId": "c5a8b144808d499898c2684408ba19f3",
+  "pid": 26652,
+  "launchUtc": "2026-12-25T14:34:18.608522Z",
+  "preparedUtc": "2026-12-25T14:37:38.0021719Z",
+  "matrixCompletedUtc": "2026-12-25T14:38:36.6425094Z",
+  "friendsComparedUtc": "2026-12-25T14:39:21.9343339Z",
+  "moduleMvid": "c7db41ad-825e-4901-9549-355fc507b81a",
+  "moduleSha256": "1B4649FA2C43C0ED7ECE4852E80F70ADD9667BBBE4F6016AEC345B970B8B3D58",
+  "control": {
+    "name": "MATT DOE — WAKE UP",
+    "beatSaverKey": "cbcf",
+    "hash": "8a1df046ce6737d7199676990fc19b78e067a3eb",
+    "leaderboard": 283461,
+    "mode": "SoloStandard",
+    "difficulty": 9,
+    "realm": 1,
+    "scope": "country",
+    "sort": "score-desc",
+    "hideNA": false,
+    "includePlayerScore": true
+  },
+  "budget": {
+    "gameOwnedProofCalls": 1,
+    "gameAuthPosts": 1,
+    "scoresGets": 3,
+    "publicGets": 0,
+    "retries": 0
+  },
+  "proofAvailable": true,
+  "auth": {
+    "status": 201,
+    "elapsedMs": 836,
+    "bytes": 100,
+    "exchangeAccepted": true
+  },
+  "ordinaryReference": {
+    "operation": "Q1",
+    "requestedPage": 1,
+    "limit": 100,
+    "status": 200,
+    "elapsedMs": 417,
+    "bytes": 65575,
+    "rows": 100,
+    "metadata": {
+      "page": 1,
+      "itemsPerPage": 100,
+      "totalItems": 129,
+      "totalPages": 2
+    },
+    "extraMetadataFields": [],
+    "ownerOrdinal": 20,
+    "ownerRawRank": 768,
+    "viewerRawRank": 768,
+    "exactOwnerAndScoreMatch": true,
+    "tiesObserved": false,
+    "ordinaryTargets": [
+      {
+        "limit": 9,
+        "page": 3,
+        "firstOrdinal": 19,
+        "lastOrdinal": 27
+      },
+      {
+        "limit": 18,
+        "page": 2,
+        "firstOrdinal": 19,
+        "lastOrdinal": 36
+      }
+    ]
+  },
+  "pivotResponses": [
+    {
+      "operation": "Q2",
+      "requestedPage": 1,
+      "limit": 9,
+      "pivot": "player",
+      "status": 200,
+      "elapsedMs": 355,
+      "bytes": 6583,
+      "rows": 9,
+      "metadata": {
+        "page": 1,
+        "itemsPerPage": 9,
+        "totalItems": 129,
+        "totalPages": 15
+      },
+      "extraMetadataFields": [],
+      "startOrdinal": 17,
+      "endOrdinal": 25,
+      "ownerInData": true,
+      "ownerIndexInWindowOneBased": 4,
+      "ownerRawRank": 768,
+      "viewerRawRank": 768,
+      "exactViewerAndScoreMatch": true,
+      "tiesObserved": false,
+      "exactContinuousReferenceSlice": true,
+      "ordinaryPageOfOwner": 3,
+      "ordinaryPageOfWindowStart": 2,
+      "returnedPageMatchesOwner": false,
+      "returnedPageMatchesWindowStart": false,
+      "returnedPageMatchesRequest": true,
+      "ordinaryTotalAndPageCountMatch": true,
+      "startsOnOrdinaryBoundary": false,
+      "reusableAsAlignedBlock": false
+    },
+    {
+      "operation": "Q3",
+      "requestedPage": 1,
+      "limit": 18,
+      "pivot": "player",
+      "status": 200,
+      "elapsedMs": 445,
+      "bytes": 12470,
+      "rows": 18,
+      "metadata": {
+        "page": 1,
+        "itemsPerPage": 18,
+        "totalItems": 129,
+        "totalPages": 8
+      },
+      "extraMetadataFields": [],
+      "startOrdinal": 12,
+      "endOrdinal": 29,
+      "ownerInData": true,
+      "ownerIndexInWindowOneBased": 9,
+      "ownerRawRank": 768,
+      "viewerRawRank": 768,
+      "exactViewerAndScoreMatch": true,
+      "tiesObserved": false,
+      "exactContinuousReferenceSlice": true,
+      "ordinaryPageOfOwner": 2,
+      "ordinaryPageOfWindowStart": 1,
+      "returnedPageMatchesOwner": false,
+      "returnedPageMatchesWindowStart": true,
+      "returnedPageMatchesRequest": true,
+      "ordinaryTotalAndPageCountMatch": true,
+      "startsOnOrdinaryBoundary": false,
+      "reusableAsAlignedBlock": false
+    }
+  ],
+  "interpretation": {
+    "pageMeaning": "PivotRelativeOrRequestPage",
+    "evidenceIsDistinguishingAtLimit9": true,
+    "ownerPageFromOnePivotDemonstrated": false,
+    "positionFieldsPresent": false,
+    "productionPivotLimits10And100Tested": false
+  },
+  "manual": {
+    "ordinaryCountryPage": 2,
+    "ownerRowOnPageOneBased": 10,
+    "countryOrdinal": 20,
+    "hideNAOffConfirmedByOwner": true,
+    "originalTablesOpenedBeforeAndAfter": true,
+    "preparedStatusNotVisibleInMenu": true,
+    "preparedConfirmedFromLocalResult": true
+  },
+  "steamFriends": {
+    "count": 9,
+    "providerAndImmediateMatch": true,
+    "sameLocalSetBeforeAndAfter": true
+  },
+  "cleanup": {
+    "normalGameExit": true,
+    "temporaryDllAndRunFilesRemoved": true,
+    "protectedDllPdbSha256Match": true
+  }
+}

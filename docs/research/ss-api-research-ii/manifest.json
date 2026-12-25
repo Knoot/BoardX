@@ -1,0 +1,10 @@
+{
+  "$schema": "https://raw.githubusercontent.com/beat-saber-modding-group/BSIPA-MetadataFileSchema/master/Schema.json",
+  "id": "BoardX.SSCountryPivotResearch",
+  "name": "BoardX SS Country Pivot Research",
+  "author": "BoardX contributors",
+  "version": "0.0.1",
+  "gameVersion": "1.44.1",
+  "description": "Temporary opt-in ScoreSaber Country pivot metadata research for one Steam menu session.",
+  "dependsOn": { "BSIPA": "^4.3.7", "BeatSaberMarkupLanguage": "^1.14.1", "SiraUtil": "^3.3.1" }
+}

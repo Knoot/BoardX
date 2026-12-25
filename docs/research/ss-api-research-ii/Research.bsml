@@ -1,0 +1,7 @@
+<scrollable-settings-container spacing="2" child-expand-width="true" child-expand-height="false">
+  <text text="~status" font-size="4" />
+  <button text="Prepare local checks" on-click="prepare" />
+  <button text="Tables checked: run once" on-click="validate" />
+  <button text="Recheck Steam Friends after the run" on-click="compare" />
+  <button text="Stop" on-click="stop" />
+</scrollable-settings-container>

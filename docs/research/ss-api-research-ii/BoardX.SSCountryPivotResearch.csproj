@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <Version>0.0.1</Version>
+    <Managed>$(GameRoot)/Beat Saber_Data/Managed</Managed>
+    <DefaultItemExcludes>$(DefaultItemExcludes);offline/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../ss-authentication-ii/Contracts.cs" LinkBase="AuthResearchII" />
+    <Reference Include="$(Managed)/IPA.Loader.dll;$(Managed)/Main.dll;$(Managed)/DataModels.dll;$(Managed)/HMUI.dll;$(Managed)/BGLib.AppFlow.dll;$(Managed)/Zenject.dll;$(Managed)/Zenject-usage.dll;$(Managed)/UnityEngine.CoreModule.dll;$(Managed)/OculusStudios.Platform.Core.dll;$(Managed)/com.rlabrecque.steamworks.net.dll;$(Managed)/Newtonsoft.Json.dll;$(GameRoot)/Plugins/BSML.dll;$(GameRoot)/Plugins/SiraUtil.dll" Private="false" />
+    <EmbeddedResource Include="manifest.json;Research.bsml" />
+  </ItemGroup>
+  <Target Name="CheckGameRoot" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="'$(GameVersion)' != '1.44.1' Or !Exists('$(Managed)/OculusStudios.Platform.Core.dll')" Text="Specify Beat Saber 1.44.1 and its installed GameRoot." />
+  </Target>
+</Project>
