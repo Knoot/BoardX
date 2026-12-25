@@ -77,12 +77,14 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     protected override string leaderboardId => "";
 
     [Inject]
-    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu, BeatLeaderAuthentication authentication,
+    public BoardLeaderboard(CustomLeaderboardManager manager, BoardConfig settings, IPA.Logging.Logger logger, DiContainer menu,
+        BeatLeaderAuthentication authentication, ScoreSaberAuthentication scoreSaberAuthentication,
         [InjectOptional] PlayerDataModel? playerData = null, [InjectOptional] GamePlatform? platformUser = null, [InjectOptional] SoloFreePlayFlowCoordinator? soloFlow = null,
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
         _authentication = authentication;
+        _scoreSaberAuthentication = scoreSaberAuthentication;
         _mapModifierObserver = new MapModifierObserver(playerData);
         _authPlatform = platformUser;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
@@ -100,7 +102,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _authentication.Journal = _journal;
         _imageDiagnostics = new ImageDiagnostics(() => _images, _logger.Info);
         _modSettings = new ModSettings(settings, OpenDiagnosticsFolderAsync, _journal.ClearAsync, _logger.Warn, _imageDiagnostics);
-        _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true) { BeatLeaderCooldown = authentication.Cooldown };
+        _transport = new LeaderboardHttpTransport(_client, journal: _journal, parallelProviders: true)
+        {
+            BeatLeaderCooldown = authentication.Cooldown,
+            ScoreSaberCooldown = _scoreSaberAuthentication.Cooldown
+        };
         _prestige = new PrestigeService(_transport, _journal);
         var metadata = new RestRatingMetadataProvider(_transport);
         var cache = new RatingMetadataCache(metadata.LoadAsync,

@@ -24,6 +24,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
     internal static readonly string UserAgent = "BoardX/" + typeof(LeaderboardHttpTransport).Assembly.GetName().Version!.ToString(3);
     private readonly ProviderCooldown _cooldown = new();
     internal ProviderCooldown? BeatLeaderCooldown { get; set; }
+    internal ProviderCooldown? ScoreSaberCooldown { get; set; }
     private long _normalRequests;
     private int _waiting, _active;
     private readonly object _diagnosticState = new();
@@ -99,7 +100,12 @@ public sealed class LeaderboardHttpTransport : IDisposable
                         operation: activity?.Id ?? 0, data: new { request = requestId, kind, reason = activity?.EffectiveCancellationReason ?? "callerOrBudget" });
         }) : default;
         var gate = metadata ? _metadataGates[(int)provider] : _providerScoreGates?[(int)provider] ?? _scoreGate;
-        var cooldown = provider == RatingProvider.BeatLeader ? BeatLeaderCooldown ?? _cooldown : _cooldown;
+        var cooldown = (provider switch
+        {
+            RatingProvider.BeatLeader => BeatLeaderCooldown,
+            RatingProvider.ScoreSaber => ScoreSaberCooldown,
+            _ => null
+        }) ?? _cooldown;
         var entered = true;
         try
         {

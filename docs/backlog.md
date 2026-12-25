@@ -1,5 +1,11 @@
 # Работы после функционального MVP
 
+- [x] SS Authentication 0.27.0. Процессная сессия, проверяемый read, cooldown и публичный fallback. [Контракт](ss-authentication.md).
+- [x] SS-AUTH-QA 1.44.1. Подтвердить фоновый обмен, открытие таблиц, Soft Restart и один guarded GET в голосовом режиме.
+- [ ] SS-AUTH-QA 1.40.8. Отдельно разрешить platform gate либо согласовать границы релиза.
+- [ ] 0.27.1 — использовать подтверждённые `playerScore` SS и `selection` BL для оптимизации You Row с публичным fallback.
+- [ ] 0.28.0 — Around You для поддержанных scope BL/SS. Проверить точную страницу и ограниченный поиск для неизвестной позиции.
+
 - [x] BL Authentication. Подключить Steam provider, проверку identity, отдельный transport и приватный RAM-кеш. Добавить Unranked Stars и модели для Skill Triangle. [Архитектура](bl-authentication.md)
 - [ ] BL-AUTH-QA. Проверить работу без оригинальных BL/SS, восстановление реально истёкшей серверной сессии и полный сетевой жизненный цикл обычного Gameplay.
 - [x] Map Skill Triangle 0.23.0. Использовать effective ratings текущей карты в BL Rating Card и hover. [Реализация и приёмка](skill-triangle.md)

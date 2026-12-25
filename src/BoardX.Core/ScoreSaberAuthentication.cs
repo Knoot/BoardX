@@ -1,0 +1,262 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace BoardX.Core;
+
+internal sealed class ScoreSaberScoreReference(MapContext map, int realm, string owner, string scoreId, long modifiedScore)
+{
+    internal bool AppliesTo(ScoreSaberReadQuery query, string identity) =>
+        map.Equals(query.Map) && realm == query.Realm && owner == identity
+        && ScoreSaberFriendsSnapshot.IsId(scoreId) && modifiedScore > 0;
+
+    internal bool Matches(ScoreSaberViewerScore score) => score.Id == scoreId && score.ModifiedScore == modifiedScore;
+}
+
+// Process owner, used on the menu thread. A menu lease supplies the platform and
+// cancellation only for its lifetime. Session keys are never returned to callers.
+internal sealed class ScoreSaberAuthentication : IDisposable
+{
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(60);
+    private readonly GameProofCoordinator _proofs;
+    private readonly Action<string> _log;
+    private readonly Func<DateTimeOffset> _now;
+    private readonly TimeSpan _proofTimeout;
+    private readonly Lazy<ScoreSaberSessionTransport> _transport;
+    private readonly Dictionary<string, AttemptPolicy> _history = new(StringComparer.Ordinal);
+    private CancellationTokenSource _identityLifetime = new();
+    private Menu? _menu;
+    private string? _identity;
+    private ScoreSaberGameSession? _session;
+    private bool _identityConfirmed;
+    private bool _disposed;
+    private int _generation, _proofCalls, _posts, _reads, _recoveries;
+
+    private sealed class AttemptPolicy
+    {
+        internal DateTimeOffset? LastAttempt;
+        internal bool Rejected;
+    }
+
+    internal sealed class Menu(Func<string?> owner, Func<string, ScoreSaberFriendsSnapshot?> friends,
+        Func<string, string?> name, Func<string, Task<string?>> proof, DiagnosticJournal? journal)
+    {
+        internal readonly CancellationTokenSource Lifetime = new();
+        internal readonly Func<string?> Owner = owner;
+        internal readonly Func<string, ScoreSaberFriendsSnapshot?> Friends = friends;
+        internal readonly Func<string, string?> Name = name;
+        internal readonly Func<string, Task<string?>> Proof = proof;
+        internal readonly DiagnosticJournal? Journal = journal;
+        internal Task? Attempt;
+        internal int AttemptGeneration;
+    }
+
+    internal ScoreSaberAuthentication(GameProofCoordinator proofs, Action<string> log,
+        Func<ProviderCooldown, ScoreSaberSessionTransport>? createTransport = null, Func<DateTimeOffset>? now = null,
+        TimeSpan? proofTimeout = null)
+    {
+        _proofs = proofs;
+        _log = log;
+        _now = now ?? (() => DateTimeOffset.UtcNow);
+        _proofTimeout = proofTimeout ?? TimeSpan.FromSeconds(22);
+        _transport = new(() => createTransport?.Invoke(Cooldown) ?? new(Cooldown));
+    }
+
+    internal ProviderCooldown Cooldown { get; } = new();
+
+    internal Menu? OpenMenu(Func<string?> owner, Func<string, ScoreSaberFriendsSnapshot?> friends, Func<string, string?> name,
+        Func<string, Task<string?>> proof, DiagnosticJournal? journal = null)
+    {
+        if (_disposed) return null;
+        CloseMenu(_menu);
+        return _menu = new Menu(owner, friends, name, proof, journal);
+    }
+
+    internal void CloseMenu(Menu? menu)
+    {
+        if (menu == null || !ReferenceEquals(menu, _menu)) return;
+        _menu = null;
+        menu.Lifetime.Cancel();
+        menu.Lifetime.Dispose();
+    }
+
+    internal async Task StartAsync(Menu menu)
+    {
+        // Give the ordinary menu/BL startup path the first turn on Unity's thread.
+        await Task.Yield();
+        if (CurrentOwner(menu) is { } owner)
+        {
+            if (_session != null) Report(menu, "sessionReused");
+            else await EnsureAsync(menu, owner, allowRecovery: false);
+        }
+    }
+
+    private bool IsCurrent(Menu menu) => !_disposed && ReferenceEquals(menu, _menu);
+
+    private string? CurrentOwner(Menu menu)
+    {
+        if (!IsCurrent(menu)) return null;
+        string? owner = null;
+        try { owner = menu.Owner(); }
+        catch (Exception) { Report(menu, "platformUnavailable"); }
+        if (!ScoreSaberFriendsSnapshot.IsId(owner)) owner = null;
+        if (owner == _identity) return owner;
+        _identity = owner;
+        Invalidate(menu, "ownerChanged");
+        return owner;
+    }
+
+    private Task EnsureAsync(Menu menu, string owner, bool allowRecovery)
+    {
+        if (!IsCurrent(menu) || _session != null || owner != _identity) return Task.CompletedTask;
+        if (menu.AttemptGeneration == _generation && menu.Attempt is { IsCompleted: false } pending) return pending;
+        if (!_history.TryGetValue(owner, out var policy)) _history.Add(owner, policy = new AttemptPolicy());
+        if (policy.Rejected || policy.LastAttempt is { } last && (!allowRecovery || _now() - last < RetryInterval))
+            return Task.CompletedTask;
+        try { Cooldown.ThrowIfCooling(RatingProvider.ScoreSaber); }
+        catch (ProviderException) { return Task.CompletedTask; }
+        menu.AttemptGeneration = _generation;
+        return menu.Attempt = AuthenticateAsync(menu, owner, _generation, policy);
+    }
+
+    private async Task AuthenticateAsync(Menu menu, string owner, int generation, AttemptPolicy policy)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(menu.Lifetime.Token, _identityLifetime.Token);
+        bool Current() => !stop.IsCancellationRequested && CurrentOwner(menu) == owner && generation == _generation;
+        try
+        {
+            ScoreSaberFriendsSnapshot? before = null;
+            string? proof;
+            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
+            {
+                limit.CancelAfter(_proofTimeout);
+                var pending = _proofs.RequestAsync(() =>
+                {
+                    if (!Current()) return Task.FromResult<string?>(null);
+                    Cooldown.ThrowIfCooling(RatingProvider.ScoreSaber);
+                    if (policy.LastAttempt.HasValue) { _recoveries++; Report(menu, "recovery"); }
+                    policy.LastAttempt = _now();
+                    if (!ValidName(menu.Name(owner)))
+                    {
+                        Report(menu, "nameUnavailable");
+                        return Task.FromResult<string?>(null);
+                    }
+                    before = menu.Friends(owner);
+                    if (before?.IsFor(owner) != true || !Current())
+                    {
+                        Report(menu, "friendsUnavailable");
+                        return Task.FromResult<string?>(null);
+                    }
+                    _proofCalls++;
+                    Report(menu, "proof");
+                    return menu.Proof(owner);
+                }, limit.Token);
+                proof = await GameProofCoordinator.WaitForProofAsync(pending, limit.Token);
+            }
+            if (!Current() || before == null) return;
+            if (string.IsNullOrWhiteSpace(proof)) { Report(menu, "proofUnavailable"); return; }
+            var after = menu.Friends(owner);
+            if (after == null || !before.Matches(after)) { Report(menu, "friendsChanged"); return; }
+            var name = menu.Name(owner);
+            if (!Current()) return;
+            if (!ValidName(name)) { Report(menu, "nameUnavailable"); return; }
+            var session = await _transport.Value.ExchangeAsync(owner, name!, proof!, after, menu.Journal,
+                () => { _posts++; Report(menu, "exchangeSent"); }, stop.Token);
+            if (!Current()) return;
+            _session = session;
+            Report(menu, "exchangeAccepted");
+        }
+        catch (OperationCanceledException)
+        {
+            if (IsCurrent(menu)) Report(menu, stop.IsCancellationRequested ? "cancelled" : "proofTimeout");
+        }
+        catch (ProviderException error)
+        {
+            if (!Current()) return;
+            if (error.StatusCode is >= 300 and < 500 and not (408 or 429)) policy.Rejected = true;
+            Report(menu, "exchangeFailed", error.StatusCode);
+        }
+        catch (Exception) { if (IsCurrent(menu)) Report(menu, "platformFailed"); }
+    }
+
+    private static bool ValidName(string? name) => !string.IsNullOrWhiteSpace(name) && name!.Length <= 128;
+
+    // No production startup caller. A consumer may demand recovery, and can
+    // cancel its wait without cancelling an exchange shared by other consumers.
+    internal async Task<ScoreSaberViewerScore?> ReadViewerAsync(Menu menu, ScoreSaberReadQuery query,
+        ScoreSaberScoreReference? reference, bool allowRecovery, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || CurrentOwner(menu) is not { } owner) return null;
+        if (reference != null && !reference.AppliesTo(query, owner)) return null;
+        var generation = _generation;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Lifetime.Token, _identityLifetime.Token);
+        bool Current() => !stop.IsCancellationRequested && CurrentOwner(menu) == owner && generation == _generation;
+        try
+        {
+            // Require a matched independent score to promote an unverified exchange.
+            if (!_identityConfirmed && reference == null) return null;
+            if (_session == null && allowRecovery)
+                await GameProofCoordinator.WaitAsync(EnsureAsync(menu, owner, allowRecovery: true), stop.Token);
+            if (!Current() || _session is not { } session) return null;
+            var result = await _transport.Value.ReadViewerAsync(query, session, owner, menu.Journal,
+                () => { _reads++; Report(menu, "viewerSent"); }, stop.Token);
+            if (!Current()) return null;
+            if (result.OwnerMismatch)
+            {
+                _history[owner].Rejected = true;
+                Invalidate(menu, "viewerMismatch");
+                return null;
+            }
+            if (result.Score == null) { Report(menu, "viewerAbsent"); return null; }
+            if (reference != null && !reference.Matches(result.Score)) { Report(menu, "scoreMismatch"); return null; }
+            if (!_identityConfirmed)
+            {
+                _identityConfirmed = true;
+                Report(menu, "identityVerified");
+            }
+            return result.Score;
+        }
+        catch (ProviderException error)
+        {
+            if (!Current()) return null;
+            if (error.StatusCode == 401) Invalidate(menu, "sessionUnauthorized");
+            else Report(menu, "viewerFailed", error.StatusCode);
+            return null;
+        }
+        catch (OperationCanceledException) { return null; }
+        catch (Exception) { if (IsCurrent(menu)) Report(menu, "viewerFailed"); return null; }
+    }
+
+    private void Invalidate(Menu? menu, string reason)
+    {
+        _session = null;
+        _identityConfirmed = false;
+        _generation++;
+        var previous = _identityLifetime;
+        _identityLifetime = new CancellationTokenSource();
+        previous.Cancel();
+        previous.Dispose();
+        Report(menu, reason);
+    }
+
+    private void Report(Menu? menu, string stage, int? status = null)
+    {
+        _log($"BoardX SS auth {stage} generation={_generation} proof={_proofCalls} post={_posts} read={_reads} recovery={_recoveries} status={status}");
+        var journal = menu?.Journal;
+        journal?.Record(journal.OperationMode, "auth", stage, RatingProvider.ScoreSaber,
+            data: new { generation = _generation, proof = _proofCalls, post = _posts, read = _reads, recovery = _recoveries, status });
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        CloseMenu(_menu);
+        Invalidate(null, "disposed");
+        _identityLifetime.Dispose();
+        _identity = null;
+        _history.Clear();
+        if (_transport.IsValueCreated) _transport.Value.Dispose();
+    }
+}

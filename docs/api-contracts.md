@@ -109,6 +109,8 @@ GET https://api.beatleader.com/v3/scores/{hash}/{diff}/{mode}/general/global/pag
 
 ## ScoreSaber — реализованный primary provider (0.2.0)
 
+С 0.27.0 отдельный процессный клиент может выполнить Steam Game Auth и защищённое чтение hash scores. Обычные запросы provider, Personal и Legacy Friends остаются публичными и делят cooldown с процессной сессией SS. Точный обмен, границы чтения и отдельный gate 1.40.8 описаны в [ScoreSaber Authentication](ss-authentication.md).
+
 Источник: актуальная [официальная API documentation](https://scoresaber.com/api/docs/) со встроенной OpenAPI 3.0.0 (Scalar). `/api/swagger.json` вернул 404. [PC-mod commit 875564d](https://github.com/ScoreSaber/pc-mod/tree/875564d27c0989030c5202267ccf0ea9addcd87a) закреплён как исследовательский источник, не версия установленной DLL 3.4.2.
 
 Опубликованная схема содержит GET endpoints:

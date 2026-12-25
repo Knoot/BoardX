@@ -20,6 +20,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
     private readonly Action<string>? _debug;
     private readonly Func<ProviderCooldown, BeatLeaderSessionTransport> _createTransport;
     private readonly Func<DateTimeOffset> _now;
+    private readonly GameProofCoordinator _proofs;
     private readonly CancellationTokenSource _shutdown = new();
     private BeatLeaderSessionTransport? _session;
     private string? _identity;
@@ -34,12 +35,13 @@ internal sealed class BeatLeaderAuthentication : IDisposable
     private int _recoveries;
 
     internal BeatLeaderAuthentication(Action<string> log, Func<ProviderCooldown, BeatLeaderSessionTransport>? createTransport = null,
-        Func<DateTimeOffset>? now = null, Action<string>? debug = null)
+        Func<DateTimeOffset>? now = null, Action<string>? debug = null, GameProofCoordinator? proofs = null)
     {
         _log = log;
         _createTransport = createTransport ?? (cooldown => new(cooldown));
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _debug = debug;
+        _proofs = proofs ?? new();
     }
 
     internal ProviderCooldown Cooldown { get; } = new();
@@ -84,14 +86,19 @@ internal sealed class BeatLeaderAuthentication : IDisposable
                 Journal?.Record(Journal.OperationMode, "auth", "retry", RatingProvider.BeatLeader);
             }
             _lastAttempt = _now();
-            _proofRequests++;
-            Report("proof");
-            var pendingProof = _proof = requestProof();
             string? proof;
-            try { proof = await WaitForProofAsync(pendingProof, stop.Token); }
-            finally
+            using (var proofLimit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
             {
-                _ = ClearProofAsync(pendingProof);
+                proofLimit.CancelAfter(TimeSpan.FromSeconds(22));
+                var pendingProof = _proof = _proofs.RequestAsync(() =>
+                {
+                    if (generation != _generation) return Task.FromResult<string?>(null);
+                    _proofRequests++;
+                    Report("proof");
+                    return requestProof();
+                }, proofLimit.Token);
+                try { proof = await GameProofCoordinator.WaitForProofAsync(pendingProof, proofLimit.Token); }
+                finally { _ = ClearProofAsync(pendingProof); }
             }
             if (string.IsNullOrEmpty(proof) || generation != _generation) return;
             if (verifyCurrentIdentity != null && !await verifyCurrentIdentity(stop.Token)) return;
@@ -153,17 +160,6 @@ internal sealed class BeatLeaderAuthentication : IDisposable
         try { await proof; }
         catch { }
         finally { if (ReferenceEquals(_proof, proof)) _proof = null; }
-    }
-
-    private static async Task<string?> WaitForProofAsync(Task<string?> proof, CancellationToken token)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-        timeout.CancelAfter(TimeSpan.FromSeconds(22));
-        var cancelled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var registration = timeout.Token.Register(() => cancelled.TrySetResult(true));
-        await Task.WhenAny(proof, cancelled.Task);
-        timeout.Token.ThrowIfCancellationRequested();
-        return await proof;
     }
 
     internal bool Ready => _session != null;

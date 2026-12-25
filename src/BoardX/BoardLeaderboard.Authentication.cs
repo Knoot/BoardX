@@ -13,20 +13,23 @@ namespace BoardX;
 internal sealed partial class BoardLeaderboard
 {
     private readonly BeatLeaderAuthentication _authentication;
+    private readonly ScoreSaberAuthentication _scoreSaberAuthentication;
     private readonly GamePlatform? _authPlatform;
     private CancellationTokenSource? _authMenu;
     private Task? _authStartup;
 
     private void OpenAuthenticationMenu()
     {
-        _authMenu = new CancellationTokenSource();
+        var menu = _authMenu = new CancellationTokenSource();
         StartAuthentication(recover: false);
+        OpenScoreSaberAuthenticationMenu(menu.Token);
     }
 
     private void CloseAuthenticationMenu()
     {
         var current = _authMenu;
         _authMenu = null;
+        CloseScoreSaberAuthenticationMenu();
         current?.Cancel();
         current?.Dispose();
         _authStartup = null;
@@ -52,7 +55,11 @@ internal sealed partial class BoardLeaderboard
 #endif
             token.ThrowIfCancellationRequested();
             if (!AcceptSelection || (recover && _journal.Mode != BoardRunMode.Normal)) return;
-            await _authentication.EnsureAsync(identity, RequestSteamProofAsync, recover, token,
+            await _authentication.EnsureAsync(identity, async () =>
+            {
+                if (!AcceptSelection || await ReadSteamIdentityAsync(token) != identity || !AcceptSelection) return null;
+                return await RequestSteamProofAsync();
+            }, recover, token,
                 async currentToken => AcceptSelection && await ReadSteamIdentityAsync(currentToken) == identity);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
