@@ -45,6 +45,8 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
     private bool _disposed;
     private bool _active;
     private int _revision;
+    private int _activation;
+    private Action<UserInfo>? _userInfoChanged;
     internal event Action? Changed;
     internal string? CurrentProfileId => _active ? _cached?.ProfileId : null;
 
@@ -57,10 +59,19 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
     {
         if (_disposed || _active == active) return;
         _active = active;
+        var activation = ++_activation;
         if (_model != null)
         {
-            if (active) _model.platformUserInfoDidChangeEvent += OnChanged;
-            else _model.platformUserInfoDidChangeEvent -= OnChanged;
+            if (active)
+            {
+                _userInfoChanged = info => OnChanged(info, activation);
+                _model.platformUserInfoDidChangeEvent += _userInfoChanged;
+            }
+            else
+            {
+                _model.platformUserInfoDidChangeEvent -= _userInfoChanged;
+                _userInfoChanged = null;
+            }
         }
         if (!active) { _cached = null; _known = false; ++_revision; }
     }
@@ -99,16 +110,16 @@ internal sealed class LocalPlayerSource : ILocalPlayerSource, IDisposable
         return new PlayerIdentity("Platform", info.platformUserId, "steam", info.platformUserId);
     }
 
-    private void OnChanged(UserInfo info)
+    private void OnChanged(UserInfo info, int activation)
     {
         var identity = Snapshot(info); // Copy only immutable values before a possible thread hop.
-        if (_context != null && SynchronizationContext.Current != _context) _context.Post(_ => Publish(identity), null);
-        else Publish(identity);
+        if (_context != null && SynchronizationContext.Current != _context) _context.Post(_ => Publish(identity, activation), null);
+        else Publish(identity, activation);
     }
 
-    private void Publish(PlayerIdentity? identity)
+    private void Publish(PlayerIdentity? identity, int activation)
     {
-        if (!_active) return;
+        if (!_active || activation != _activation) return;
         var changed = !_known || _cached?.ProfileId != identity?.ProfileId || _cached?.Platform != identity?.Platform;
         _cached = identity; _known = true; ++_revision;
         if (changed) { try { Changed?.Invoke(); } catch { /* Do not break the game's event dispatch chain. */ } }

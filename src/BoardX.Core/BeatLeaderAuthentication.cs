@@ -24,6 +24,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private BeatLeaderSessionTransport? _session;
     private string? _identity;
+    private string? _completedProofOwner;
     private Task? _attempt;
     private Task<string?>? _proof;
     private DateTimeOffset? _lastAttempt;
@@ -52,6 +53,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
     {
         if (_disposed || string.Equals(identity, _identity, StringComparison.Ordinal)) return;
         _identity = identity;
+        _completedProofOwner = null;
         _rejected = false;
         _lastAttempt = null;
         Invalidate("identityChanged");
@@ -59,6 +61,10 @@ internal sealed class BeatLeaderAuthentication : IDisposable
 
     internal bool CanAttempt(bool allowRecovery) => !_disposed && !_rejected && _session == null
         && (_lastAttempt is not { } last || allowRecovery && _now() - last >= RetryInterval);
+
+    // Steam readiness is independent of whether the BL HTTP exchange succeeded.
+    internal bool HasCompletedPlatformProof(string owner) =>
+        !_disposed && _completedProofOwner == owner && _identity == owner && _proof is not { IsCompleted: false };
 
     internal Task EnsureAsync(string identity, Func<Task<string?>> requestProof, bool allowRecovery, CancellationToken token,
         Func<CancellationToken, Task<bool>>? verifyCurrentIdentity = null)
@@ -86,6 +92,7 @@ internal sealed class BeatLeaderAuthentication : IDisposable
                 Journal?.Record(Journal.OperationMode, "auth", "retry", RatingProvider.BeatLeader);
             }
             _lastAttempt = _now();
+            _completedProofOwner = null;
             string? proof;
             using (var proofLimit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
             {
@@ -102,6 +109,9 @@ internal sealed class BeatLeaderAuthentication : IDisposable
             }
             if (string.IsNullOrEmpty(proof) || generation != _generation) return;
             if (verifyCurrentIdentity != null && !await verifyCurrentIdentity(stop.Token)) return;
+            stop.Token.ThrowIfCancellationRequested();
+            if (generation != _generation) return;
+            _completedProofOwner = string.IsNullOrWhiteSpace(proof) ? null : identity;
             candidate = _createTransport(Cooldown);
             candidate.Journal = () => Journal;
             var accepted = await candidate.SignInAsync(proof!, stop.Token);
@@ -121,8 +131,10 @@ internal sealed class BeatLeaderAuthentication : IDisposable
             var result = await candidate.ReadIdentityAsync(stop.Token);
             stop.Token.ThrowIfCancellationRequested();
             if (generation != _generation) return;
-            if (result.Code != 200 || !BeatLeaderSessionTransport.MatchesIdentity(result.Body, identity) || !candidate.HasCookies)
+            var matchesIdentity = result.Code == 200 && BeatLeaderSessionTransport.MatchesIdentity(result.Body, identity);
+            if (!matchesIdentity || !candidate.HasCookies)
             {
+                if (result.Code == 200 && !matchesIdentity) _completedProofOwner = null;
                 _rejected = result.Code is 200 or 401 or 403;
                 Report(result.Code == 200 ? "identityMismatch" : "identityHttp" + result.Code);
                 return;
@@ -250,5 +262,6 @@ internal sealed class BeatLeaderAuthentication : IDisposable
         _shutdown.Dispose();
         Invalidate("disposed");
         _identity = null;
+        _completedProofOwner = null;
     }
 }

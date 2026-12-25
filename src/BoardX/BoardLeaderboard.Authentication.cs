@@ -16,13 +16,13 @@ internal sealed partial class BoardLeaderboard
     private readonly ScoreSaberAuthentication _scoreSaberAuthentication;
     private readonly GamePlatform? _authPlatform;
     private CancellationTokenSource? _authMenu;
-    private Task? _authStartup;
+    private Task<string?>? _authStartup;
 
     private void OpenAuthenticationMenu()
     {
         var menu = _authMenu = new CancellationTokenSource();
         StartAuthentication(recover: false);
-        OpenScoreSaberAuthenticationMenu(menu.Token);
+        OpenScoreSaberAuthenticationMenu(menu.Token, _authStartup);
     }
 
     private void CloseAuthenticationMenu()
@@ -41,29 +41,34 @@ internal sealed partial class BoardLeaderboard
         _authStartup = AuthenticateInMenuAsync(recover, _authMenu.Token);
     }
 
-    private async Task AuthenticateInMenuAsync(bool recover, CancellationToken token)
+    private async Task<string?> AuthenticateInMenuAsync(bool recover, CancellationToken token)
     {
         try
         {
             var identity = await ReadSteamIdentityAsync(token);
             token.ThrowIfCancellationRequested();
             _authentication.SetIdentity(identity);
-            if (identity == null || !_authentication.CanAttempt(recover) || !Steamworks.SteamUser.BLoggedOn()) return;
+            if (identity == null) return null;
+            if (!_authentication.CanAttempt(recover))
+                return _authentication.HasCompletedPlatformProof(identity) ? identity : null;
+            if (!Steamworks.SteamUser.BLoggedOn()) return null;
 #if !BS_1_44_1
             // Let initial menu consumers enter their own Steam request paths first.
             await Task.Delay(TimeSpan.FromSeconds(2), token);
 #endif
             token.ThrowIfCancellationRequested();
-            if (!AcceptSelection || (recover && _journal.Mode != BoardRunMode.Normal)) return;
+            if (!AcceptSelection || (recover && _journal.Mode != BoardRunMode.Normal)) return null;
             await _authentication.EnsureAsync(identity, async () =>
             {
                 if (!AcceptSelection || await ReadSteamIdentityAsync(token) != identity || !AcceptSelection) return null;
                 return await RequestSteamProofAsync();
             }, recover, token,
                 async currentToken => AcceptSelection && await ReadSteamIdentityAsync(currentToken) == identity);
+            return !token.IsCancellationRequested && _authentication.HasCompletedPlatformProof(identity) ? identity : null;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception error) { _logger.Warn("BoardX BL auth platform " + error.GetType().Name); }
+        return null;
     }
 
     private async Task<string?> ReadSteamIdentityAsync(CancellationToken token)

@@ -109,6 +109,8 @@ Shadow открывает первую страницу Global той же `Lead
 
 В 0.27.0 события SS `auth` содержат этап, поколение, процессные счётчики proof/post/read/recovery и при наличии HTTP status. `http/ssGameAuth` и `http/ssGuardedScores` содержат request, status, elapsed, размер тела и Retry-After. `exchangeAccepted` отмечает принятие обмена, `identityVerified` — первое подтверждение viewer по независимому эталону. Консоль фиксирует этапы вне зависимости от видимости таблицы, JSONL следует обычному режиму записи Schema 5. [Контракт ScoreSaber](ss-authentication.md).
 
+На 1.40.8 `legacyReady` отмечает завершение начальной операции BL и паузы перед допуском SS. `legacyPlatformNotReady` отмечает отсутствие допуска без выдачи SS proof. События содержат те же безопасные счётчики и поколение.
+
 ### Блоки, страницы, Enrichment и кеш
 
 | kind/detail | Поля и интерпретация |

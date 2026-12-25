@@ -375,6 +375,193 @@ public sealed class ScoreSaberAuthenticationTests
         Assert.That(await auth.ReadViewerAsync(menu, Query, Reference, false, Token), Is.Not.Null);
     });
 
+    [TestCase(503, true)]
+    [TestCase(200, false)]
+    public void LegacyStartupWaitsForBeatLeaderExchangeThenSettles(int httpStatus, bool canOpenSs) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        var proofs = new GameProofCoordinator();
+        var blProof = NewSignal<string?>();
+        var exchangeSent = NewSignal<bool>();
+        var exchangeReply = NewSignal<HttpResponseMessage>();
+        using var bl = new BeatLeaderAuthentication(_ => { }, cooldown => new BeatLeaderSessionTransport(cooldown, cookies =>
+            new Handler((request, _) =>
+            {
+                if (request.RequestUri!.AbsolutePath == "/signin")
+                {
+                    cookies.Add(new Uri("https://api.beatleader.com/"), new Cookie("bl", "synthetic"));
+                    exchangeSent.SetResult(true);
+                    return exchangeReply.Task;
+                }
+                return Task.FromResult(Reply(200, OtherOwner));
+            })), proofs: proofs);
+        using var auth = server.Create(proofs);
+        var settleStarted = NewSignal<bool>();
+        var settled = NewSignal<bool>();
+        bl.SetIdentity(Owner);
+        async Task<string?> StartBeatLeaderAsync()
+        {
+            await bl.EnsureAsync(Owner, () => blProof.Task, false, Token);
+            return bl.HasCompletedPlatformProof(Owner) ? Owner : null;
+        }
+        var blStartup = StartBeatLeaderAsync();
+        var gate = new LegacyScoreSaberStartup(blStartup, bl.HasCompletedPlatformProof, async ct =>
+        {
+            settleStarted.SetResult(true);
+            await settled.Task.WaitAsync(ct);
+        });
+        var menu = server.Open(auth, legacy: gate);
+        var start = auth.StartAsync(menu);
+        Assert.That(await server.PublicPage(auth), Is.Not.Null);
+        Assert.That(server.Proofs, Is.Zero);
+        blProof.SetResult("bl-proof-marker");
+        await exchangeSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(settleStarted.Task.IsCompleted, Is.False);
+        Assert.That(server.Proofs, Is.Zero);
+        exchangeReply.SetResult(Reply(httpStatus, ""));
+        if (canOpenSs)
+        {
+            await settleStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(server.Proofs, Is.Zero);
+            settled.SetResult(true);
+        }
+        await start.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(bl.Ready, Is.False);
+        Assert.That(settleStarted.Task.IsCompleted, Is.EqualTo(canOpenSs));
+        Assert.That(server.Proofs, Is.EqualTo(canOpenSs ? 1 : 0));
+        Assert.That(server.Requests.Count(request => request.Method == "POST"), Is.EqualTo(canOpenSs ? 1 : 0));
+        Assert.That(server.Requests.All(request => request.Session == null), Is.True);
+    });
+
+    [TestCase("while-bl")]
+    [TestCase("while-settling")]
+    [TestCase("new-owner")]
+    [TestCase("unsafe-bl")]
+    public void LegacyStartupCancelsOrRejectsAnInvalidInitialContext(string change) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.Create();
+        var initial = NewSignal<string?>();
+        var duringSettle = NewSignal<bool>();
+        var settle = NewSignal<bool>();
+        var legacy = new LegacyScoreSaberStartup(initial.Task, owner => server.Identity == owner, async ct =>
+        {
+            duringSettle.SetResult(true);
+            await settle.Task.WaitAsync(ct);
+        });
+        var menu = server.Open(auth, legacy: legacy);
+        var attempt = auth.StartAsync(menu);
+        if (change == "while-bl")
+        {
+            await Task.Yield();
+            auth.CloseMenu(menu);
+        }
+        initial.SetResult(change == "unsafe-bl" ? null : Owner);
+        if (change is "while-settling" or "new-owner")
+        {
+            await duringSettle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            if (change == "while-settling") auth.CloseMenu(menu);
+            else server.Identity = OtherOwner;
+        }
+        settle.TrySetResult(true);
+        await attempt.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(server.Proofs, Is.Zero);
+        Assert.That(server.Requests, Is.Empty);
+        Assert.That(await server.PublicPage(auth), Is.Not.Null);
+    });
+
+    [Test]
+    public void LegacyStartupCannotUseACompletedWaitingTaskWhileGameProofIsUnresolved() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        var proofs = new GameProofCoordinator();
+        var underlying = NewSignal<string?>();
+        using var bl = new BeatLeaderAuthentication(_ => { }, proofs: proofs);
+        using var auth = server.Create(proofs);
+        using var menuStop = new CancellationTokenSource();
+        bl.SetIdentity(Owner);
+        async Task<string?> StartBeatLeaderAsync()
+        {
+            await bl.EnsureAsync(Owner, () => underlying.Task, false, menuStop.Token);
+            return bl.HasCompletedPlatformProof(Owner) ? Owner : null;
+        }
+        var initial = StartBeatLeaderAsync();
+        menuStop.Cancel();
+        Assert.That(await initial, Is.Null);
+        var queued = proofs.RequestAsync(() => Task.FromResult<string?>("next-proof"), Token);
+        Assert.That(queued.IsCompleted, Is.False);
+        var legacy = new LegacyScoreSaberStartup(initial, bl.HasCompletedPlatformProof, _ => Task.CompletedTask);
+        var menu = server.Open(auth, legacy: legacy);
+        await auth.StartAsync(menu);
+        Assert.That(server.Requests, Is.Empty);
+        underlying.SetResult("late-proof");
+        Assert.That(await queued, Is.EqualTo("next-proof"));
+        Assert.That(await auth.ReadViewerAsync(menu, Query, Reference, true, Token), Is.Null);
+        Assert.That(server.Proofs, Is.Zero);
+    });
+
+    [Test]
+    public void LegacyDemandSharesStartAndReadySessionSkipsTheNextMenusGate() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.Create();
+        var ready = NewSignal<bool>();
+        var entered = NewSignal<bool>();
+        var settled = 0;
+        var legacy = new LegacyScoreSaberStartup(Task.FromResult<string?>(Owner), _ => true, async ct =>
+        {
+            settled++;
+            entered.TrySetResult(true);
+            await ready.Task.WaitAsync(ct);
+        });
+        var old = server.Open(auth, legacy: legacy);
+        var start = auth.StartAsync(old);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var caller = new CancellationTokenSource();
+        var demand = auth.ReadViewerAsync(old, Query, Reference, true, caller.Token);
+        caller.Cancel();
+        Assert.That(await demand, Is.Null);
+        ready.SetResult(true);
+        await start;
+        var restarted = server.Open(auth, legacy: new LegacyScoreSaberStartup(NewSignal<string?>().Task, _ => false));
+        await auth.StartAsync(restarted).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(settled, Is.EqualTo(1));
+        Assert.That(server.Proofs, Is.EqualTo(1));
+        Assert.That(server.Requests.Select(request => request.Method), Is.EqualTo(new[] { "POST" }));
+        Assert.That(await auth.ReadViewerAsync(restarted, Query, Reference, false, Token), Is.Not.Null);
+    });
+
+    [TestCase(true)]
+    [TestCase(false)]
+    public void LegacySlotRechecksReadinessAndFriendsAfterSettling(bool staysReady) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        var coordinator = new GameProofCoordinator();
+        using var auth = server.Create(coordinator);
+        var occupied = NewSignal<string?>();
+        var previous = coordinator.RequestAsync(() => occupied.Task, Token);
+        var didSettle = NewSignal<bool>();
+        var ready = true;
+        var friendReads = 0;
+        var legacy = new LegacyScoreSaberStartup(Task.FromResult<string?>(Owner), _ => ready, _ =>
+        {
+            didSettle.SetResult(true);
+            return Task.CompletedTask;
+        });
+        var menu = server.Open(auth, friends: owner => ++friendReads == 1 ? Snapshot(owner, Friend) : Snapshot(owner, AnotherFriend),
+            legacy: legacy);
+        var startup = auth.StartAsync(menu);
+        await didSettle.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(friendReads, Is.Zero);
+        ready = staysReady;
+        occupied.SetResult("older-proof");
+        await previous;
+        await startup;
+        Assert.That(server.Proofs, Is.EqualTo(staysReady ? 1 : 0));
+        Assert.That(friendReads, Is.EqualTo(staysReady ? 2 : 0));
+        Assert.That(server.Requests, Is.Empty);
+    });
+
     [Test]
     public void BeatLeaderCookieAndScoreSaberHeadersStayInSeparateSessions() => CoreTests.OwnerThread.Run(async () =>
     {
@@ -529,9 +716,10 @@ public sealed class ScoreSaberAuthenticationTests
             new(proofs ?? new(), Logs.Add, cooldown => new(cooldown, Handler()), () => Now, timeout);
 
         internal ScoreSaberAuthentication.Menu Open(ScoreSaberAuthentication auth, Func<Task<string?>>? proof = null,
-            Func<string, ScoreSaberFriendsSnapshot?>? friends = null, DiagnosticJournal? journal = null) =>
+            Func<string, ScoreSaberFriendsSnapshot?>? friends = null, DiagnosticJournal? journal = null,
+            LegacyScoreSaberStartup? legacy = null) =>
             auth.OpenMenu(() => Identity, friends ?? (owner => Snapshot(owner, AnotherFriend, Friend)), _ => Name,
-                _ => { Proofs++; return proof?.Invoke() ?? Task.FromResult<string?>(Proof); }, journal)!;
+                _ => { Proofs++; return proof?.Invoke() ?? Task.FromResult<string?>(Proof); }, journal, legacy)!;
 
         internal HttpMessageHandler Handler() => new Handler(async (request, token) =>
         {

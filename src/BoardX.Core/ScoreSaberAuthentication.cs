@@ -40,7 +40,8 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     }
 
     internal sealed class Menu(Func<string?> owner, Func<string, ScoreSaberFriendsSnapshot?> friends,
-        Func<string, string?> name, Func<string, Task<string?>> proof, DiagnosticJournal? journal)
+        Func<string, string?> name, Func<string, Task<string?>> proof, DiagnosticJournal? journal,
+        LegacyScoreSaberStartup? legacyStartup)
     {
         internal readonly CancellationTokenSource Lifetime = new();
         internal readonly Func<string?> Owner = owner;
@@ -48,6 +49,7 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         internal readonly Func<string, string?> Name = name;
         internal readonly Func<string, Task<string?>> Proof = proof;
         internal readonly DiagnosticJournal? Journal = journal;
+        internal readonly LegacyScoreSaberStartup? LegacyStartup = legacyStartup;
         internal Task? Attempt;
         internal int AttemptGeneration;
     }
@@ -66,11 +68,11 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     internal ProviderCooldown Cooldown { get; } = new();
 
     internal Menu? OpenMenu(Func<string?> owner, Func<string, ScoreSaberFriendsSnapshot?> friends, Func<string, string?> name,
-        Func<string, Task<string?>> proof, DiagnosticJournal? journal = null)
+        Func<string, Task<string?>> proof, DiagnosticJournal? journal = null, LegacyScoreSaberStartup? legacyStartup = null)
     {
         if (_disposed) return null;
         CloseMenu(_menu);
-        return _menu = new Menu(owner, friends, name, proof, journal);
+        return _menu = new Menu(owner, friends, name, proof, journal, legacyStartup);
     }
 
     internal void CloseMenu(Menu? menu)
@@ -126,6 +128,15 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         bool Current() => !stop.IsCancellationRequested && CurrentOwner(menu) == owner && generation == _generation;
         try
         {
+            if (menu.LegacyStartup is { } legacy)
+            {
+                if (!await legacy.WaitAsync(owner, stop.Token) || !Current())
+                {
+                    if (IsCurrent(menu)) Report(menu, "legacyPlatformNotReady");
+                    return;
+                }
+                Report(menu, "legacyReady");
+            }
             ScoreSaberFriendsSnapshot? before = null;
             string? proof;
             using (var limit = CancellationTokenSource.CreateLinkedTokenSource(stop.Token))
@@ -134,6 +145,11 @@ internal sealed class ScoreSaberAuthentication : IDisposable
                 var pending = _proofs.RequestAsync(() =>
                 {
                     if (!Current()) return Task.FromResult<string?>(null);
+                    if (menu.LegacyStartup?.CanRequestProof(owner) == false)
+                    {
+                        Report(menu, "legacyPlatformNotReady");
+                        return Task.FromResult<string?>(null);
+                    }
                     Cooldown.ThrowIfCooling(RatingProvider.ScoreSaber);
                     if (policy.LastAttempt.HasValue) { _recoveries++; Report(menu, "recovery"); }
                     policy.LastAttempt = _now();

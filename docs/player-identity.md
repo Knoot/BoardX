@@ -42,6 +42,8 @@ NotFound после personal 404 не доказывает отсутствие 
 
 Для Steam используется игровая `IPlatformUserModel.GetUserInfo(CancellationToken)` и `UserInfo.platformUserId`, без рейтинговых модов. Сигнатуры и IL проверены в PlatformUserModel.dll из 1.40.8: Steam-реализация получает `SteamUser.GetSteamID()` и преобразует его UInt64 в строку. Получение UserInfo не вызывает API auth token. `userName` не используется; ID сохраняется без преобразований как ProfileId/PlatformId с Platform=steam. Это проверка DLL, не подтверждение доступности DI binding/получения текущего аккаунта в игровом запуске 0.4.0.
 
+Для SS auth 0.27.0 на 1.40.8 game ID дополнительно сверяется с текущим Steam ID при активном Steam login. Имя для допустимого обмена берётся из Steam persona API. Событие `platformUserInfoDidChangeEvent` прежней активации меню отбрасывается. Сессия подтверждает identity только через проверенный ответ viewer. [Контракт SS auth](ss-authentication.md).
+
 Остальные платформы, отсутствующая optional binding, пустой ID и ID=0 дают NoIdentity без personal REST. Нет чтения токенов, конфигураций BL/SS или статического кеша аккаунта. Запрос Global по-прежнему передаёт пустой `player`.
 
 PersonalScoreLoader сначала ищет exact ID без конфликта платформ на текущей странице. При совпадении повторно использует исходные rank/score/accuracy/PP/ScoreId/RetrievedAt без HTTP; иначе выполняет один personal GET первичного сервиса. Возвращённый профиль с другим ID или конфликтующей платформой даёт IdentityMismatch без присвоения результата игроку и без кеширования. 404, сбой и неизвестная идентичность различаются. Linked account mappings не угадываются; NotFound не означает отсутствие результата у того же человека под другим ID.

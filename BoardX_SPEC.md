@@ -364,7 +364,7 @@ IdentityMatchResult
 
 ### 8.3. ScoreSaber
 
-В 0.27.0 отдельная SS Game Session открывается в фоне на проверенном Steam provider 1.44.1. Она принадлежит процессу и переиспользуется после Soft Restart при совпадающем owner. Проверяемое чтение использует отдельный транспорт и общий с публичным SS cooldown. Публичная таблица и You используют прежние запросы. На 1.40.8 авторизация SS отключена до самостоятельного допуска Steam provider. [Контракт и игровая приёмка](docs/ss-authentication.md).
+В 0.27.0 отдельная SS Game Session открывается в фоне на поддержанных Steam provider. Она принадлежит процессу и переиспользуется после Soft Restart при совпадающем owner. Проверяемое чтение использует отдельный транспорт и общий с публичным SS cooldown. Публичная таблица и You используют прежние запросы. Для 1.40.8 кандидат ожидает завершения начальной BL auth, подтверждённого игрового proof и паузы 2 с. Игровая проверка 1.40.8 имеет собственный допуск и бюджет. [Контракт и игровая приёмка](docs/ss-authentication.md).
 
 В исследованной ветке [LeaderboardBeatmapController](https://github.com/ScoreSaber/pc-mod/blob/main/src/Features/Leaderboards/LeaderboardBeatmapController.cs) обрабатывает смену карты без проверки видимости; [LeaderboardScreenSession](https://github.com/ScoreSaber/pc-mod/blob/main/src/Features/Leaderboards/Services/LeaderboardScreenSession.cs) предоставляет внутренние `CurrentState` и `StateChanged`. Возможный read-only источник готовых данных; проверить наличие этих классов в 1.40.8 и соответствие key/page/scope.
 
