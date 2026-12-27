@@ -29,6 +29,7 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     private Menu? _menu;
     private string? _identity;
     private ScoreSaberGameSession? _session;
+    private string? _friendsFilter;
     private bool _identityConfirmed;
     private bool _disposed;
     private int _generation, _proofCalls, _posts, _reads, _recoveries;
@@ -187,6 +188,46 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         }
     }
 
+    internal int? FriendsGeneration(Menu? menu, LeaderboardQuery query) =>
+        menu != null && query.IsScoreSaberFriends && query.PlayerId != null && query.FriendsFilter != null
+        && CurrentOwner(menu) == query.PlayerId && _session != null && _friendsFilter == query.FriendsFilter
+            ? _generation : null;
+
+    internal async Task<ScoreSaberFriends.NetworkPage> ReadFriendsAsync(Menu? menu, LeaderboardQuery query,
+        int page, ISet<string> members, ScoreSaberMapMetadata map, LeaderboardHttpTransport transport, CancellationToken token)
+    {
+        if (menu == null || FriendsGeneration(menu, query) is not int generation || _session is not { } session
+            || !map.Map.Equals(query.Map) || !map.SupportsFriends || page < 1
+            || !members.SetEquals(query.FriendsFilter!.Split(',')))
+            throw new ProviderException("ScoreSaber Friends session unavailable.", unsupported: true);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Lifetime.Token, _identityLifetime.Token);
+        void CheckCurrent()
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            if (FriendsGeneration(menu, query) != generation)
+                throw new ProviderException("ScoreSaber Friends session changed.");
+        }
+        try
+        {
+            var result = await transport.WithScoreSaberScoresGateAsync(async () =>
+            {
+                CheckCurrent();
+                return await _transport.Value.ReadFriendsAsync(session, map, page, members, menu.Journal, () =>
+                {
+                    transport.CountNormalSend(menu.Journal?.OperationMode ?? BoardRunMode.Off);
+                    _reads++;
+                }, stop.Token);
+            }, stop.Token);
+            CheckCurrent();
+            return result;
+        }
+        catch (ProviderException error) when (error.StatusCode is 401 or 403)
+        {
+            if (FriendsGeneration(menu, query) == generation) Invalidate(menu, "sessionUnauthorized");
+            throw;
+        }
+    }
+
     private void RecordCombined(Menu menu, string stage, int? status = null) =>
         menu.Journal?.Record(menu.Journal.OperationMode, "youCandidate", stage, RatingProvider.ScoreSaber,
             data: new { generation = _generation, read = _reads, status });
@@ -297,6 +338,7 @@ internal sealed class ScoreSaberAuthentication : IDisposable
                 () => { _posts++; Report(menu, "exchangeSent"); }, stop.Token);
             if (!Current()) return;
             _session = session;
+            _friendsFilter = after.Filter;
             Report(menu, "exchangeAccepted");
         }
         catch (OperationCanceledException)
@@ -363,6 +405,7 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     private void Invalidate(Menu? menu, string reason)
     {
         _session = null;
+        _friendsFilter = null;
         _identityConfirmed = false;
         _generation++;
         var previous = _identityLifetime;

@@ -12,6 +12,21 @@ public sealed class RankingStatusTests
     private static string Info(string status) => Fixture("ss-info.json").Replace("RANKED", status);
 
     [Test]
+    public void DefaultRealmCanOnlySupplyUnrankedStatus()
+    {
+        var root = ScoreJson.Read(Info("RANKED"));
+        root["realm"]!["realmId"] = 1;
+        Assert.Throws<JsonException>(() => ScoreSaberRankingStatus.ParseMetadata(Map(), root));
+        root["realm"]!["leaderboardStatus"] = "UNRANKED";
+        var unranked = ScoreSaberRankingStatus.ParseMetadata(Map(), root);
+        Assert.That(unranked.Ranking, Is.EqualTo(RankingStatus.Unranked));
+        Assert.That(unranked.RealmId, Is.EqualTo(1));
+        Assert.That(unranked.Stars, Is.Null);
+        root["realm"]!["realmId"] = null;
+        Assert.Throws<JsonException>(() => ScoreSaberRankingStatus.ParseMetadata(Map(), root));
+    }
+
+    [Test]
     public async Task ConcurrentColdMetadataSharesCacheAndCancellingAWaiterDoesNotCancelOwner()
     {
         var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -79,7 +94,7 @@ public sealed class RankingStatusTests
         using var client = new HttpClient(new Handler((request, _) =>
         {
             ++calls;
-            Assert.That(request.RequestUri!.AbsoluteUri, Is.EqualTo($"https://scoresaber.com/api/v2/leaderboards/hash/{Map().Hash}/SoloStandard/9"));
+            Assert.That(request.RequestUri!.AbsoluteUri, Is.EqualTo($"https://scoresaber.com/api/v2/leaderboards/hash/{Map().Hash}/SoloStandard/9?realmId=2"));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Info("UNRANKED")) });
         }));
         using var transport = new LeaderboardHttpTransport(client);
@@ -103,7 +118,7 @@ public sealed class RankingStatusTests
     public async Task PrimaryKeepsScoresAndOrderButDoesNotShowPpWithoutRankedStatus(string status, RankingStatus expected)
     {
         using var client = new HttpClient(new Handler((request, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        { Content = new StringContent(request.RequestUri!.Query.Length > 0 ? Fixture("ss-page.json") : Info(status)) })));
+        { Content = new StringContent(request.RequestUri!.AbsolutePath.EndsWith("/scores") ? Fixture("ss-page.json") : Info(status)) })));
         using var transport = new LeaderboardHttpTransport(client);
         var page = await new ScoreSaberProvider(transport).LoadAsync(new LeaderboardQuery(RatingProvider.ScoreSaber, Map()), CancellationToken.None);
         Assert.That(page.Ranking, Is.EqualTo(expected));
@@ -115,7 +130,7 @@ public sealed class RankingStatusTests
     [Test]
     public async Task MetadataFailureDoesNotDiscardPrimaryPage()
     {
-        using var client = new HttpClient(new Handler((request, _) => Task.FromResult(request.RequestUri!.Query.Length > 0
+        using var client = new HttpClient(new Handler((request, _) => Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/scores")
             ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fixture("ss-page.json")) }
             : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))));
         using var transport = new LeaderboardHttpTransport(client);

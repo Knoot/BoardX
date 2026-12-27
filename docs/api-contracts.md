@@ -1,5 +1,13 @@
 # REST-контракты и исследовательские ограничения
 
+## ScoreSaber PPv3
+
+BoardX передаёт `realmId=2` в v2 hash metadata, Global/Country, Friends, Personal, secondary, combined/guarded и `players/{id}/basic`. У stats по Score ID нет параметра realm. Ключ метаданных `realm-2` исключает прежний `active-realm`. Профиль с несовпадающим realm сохраняет страну без рангов и PP. Для combined и подтверждения identity требуется свежий realm 2.
+
+Анонимные GET 27.12.2026 подтвердили Default (1) и PPv3 (2) в [реестре](https://scoresaber.com/api/v2/realms). На WAKE UP, SoloStandard/9, leaderboard 283461, [метаданные](https://scoresaber.com/api/v2/leaderboards/hash/8a1df046ce6737d7199676990fc19b78e067a3eb/SoloStandard/9?realmId=2) и basic вернули PPv3. Для одного Score ID при modifiedScore 1 006 723 и rank 1 таблица и Personal v2 дали 546,47071 PP. Personal realm 1 и обе проверки v1 Friends с разными realmId дали 509,687 PP. Явный Country US принял limit 12. Старый v1 не подходит для PPv3.
+
+На [нерейтинговой карте 354008](https://scoresaber.com/api/v2/leaderboards/hash/1CC0CCB40969D5BDF1631930CB3119F4F89C3722/SoloStandard/1?realmId=2) сервер вернул Default / UNRANKED. В обоих realm совпали total 937 и первый modifiedScore 169 785, PP 0. Разрешено сохранить этот статус без звёзд, PP и допуска к combined. Прочие несовпадения realm отклоняются. На 1.40.8 с BoardX 0.27.2 журнал подтвердил `identityVerified` и успешные ответы [Friends](handoff-reliability.md).
+
 ## BeatLeader Prestige и Experience 0.24.0
 
 Анонимные production GET проверены 17 декабря 2026 года. `/experience/levels` вернул массив из 11 объектов, 2517 байт JSON в одном замере. `id` идентифицирует запись каталога, `level` означает значение Prestige 0–10 и служит ключом. Остальные поля ответа — `smallIcon`, `bigIcon`, `color`, `prestigeAnimationLink`. Ссылки на анимацию присутствовали для 0–3. Оба набора значков, включая Prestige 0, вернули `image/png`, 1024 × 1024, RGBA, напрямую с `cdn.assets.beatleader.com`. С 0.24.1 BoardX выбирает `bigIcon` по уровню и допускает HTTPS PNG на CDN BeatLeader. Уровень без допустимого `bigIcon` исключается из списка значков. Дальнейшая загрузка подчиняется правилам [Image System](image-system.md).
@@ -51,7 +59,7 @@ Research IV подтвердил публичные компоненты Tech/Ac
 
 ## ScoreSaber Friends
 
-Публичные endpoint, правила формирования запроса и mapping legacy описаны в [контракте Friends](scoresaber-friends.md#контракты-и-кеш). Адаптер читает `scores/metadata.total` отдельно от v2 `data/metadata.totalItems`. Подтверждение отдельных полей и их ограничения сохранены в [исследовании legacy](research/ss-friends-legacy-compatibility.md#9-итоговый-mapping-legacy--boardx).
+BoardX использует [v2 Friends](scoresaber-friends.md#контракты-и-кеш) с игровой сессией. [Исследование legacy](research/ss-friends-legacy-compatibility.md) относится к прежнему маршруту v1.
 
 ## BeatLeader — реализованный provider (0.2.0)
 
@@ -99,7 +107,7 @@ GET https://api.beatleader.com/v3/scores/{hash}/{diff}/{mode}/general/global/pag
 
 Это защитные **локальные** бюджеты BoardX, а не объявленные лимиты BL. Численные публичные rate limits не подтверждены. 404/429/5xx проверялись mock transport, не искусственным провоцированием ошибок на сервере. Данные ошибки не отключают provider на всю сессию.
 
-Первичная Global страница = **1 HTTP GET**, cache hit = 0. В 0.3.0 после её показа добавлено обогащение (бюджет ниже); аватары не загружаются. В 0.4.0 добавлена личная строка (бюджет ниже). Один HttpClient на menu scope, общий параллелизм 1, debounce 150 ms. До 32 успешных primary pages, TTL 2 минуты. Immutable LeaderboardQuery включает provider/map hash/difficulty/mode/context/scope/page/page size/player selection. Scope=global, count=10, PlayerId=null; BL context=general, SS context=active-realm. Refresh инвалидирует текущий primary query, personal query и secondary queries видимых игроков. Cooldown раздельный по трём провайдерам; ошибка AS/SS не блокирует остальные сервисы.
+Первичная Global страница = **1 HTTP GET**, cache hit = 0. В 0.3.0 после её показа добавлено обогащение (бюджет ниже); аватары не загружаются. В 0.4.0 добавлена личная строка (бюджет ниже). Один HttpClient на menu scope, общий параллелизм 1, debounce 150 ms. До 32 успешных primary pages, TTL 2 минуты. Immutable LeaderboardQuery включает provider/map hash/difficulty/mode/context/scope/page/page size/player selection. Scope=global, count=10, PlayerId=null; BL context=general, SS context=realm-2. Refresh инвалидирует текущий primary query, personal query и secondary queries видимых игроков. Cooldown раздельный по трём провайдерам; ошибка AS/SS не блокирует остальные сервисы.
 
 Кеш принадлежит menu scope; UI дополнительно очищает его при скрытии/деактивации, чтобы возврат из gameplay не показывал старую страницу после отправки оригинальными модами. Запросы отменяются; generation guard запрещает позднюю публикацию и помещение устаревшего ответа в кеш. Ошибки не кешируются. Фоновый polling и автоматическое обновление после появления AS отсутствуют.
 
@@ -109,7 +117,7 @@ GET https://api.beatleader.com/v3/scores/{hash}/{diff}/{mode}/general/global/pag
 
 ## ScoreSaber — реализованный primary provider (0.2.0)
 
-С 0.27.0 отдельный процессный клиент может выполнить Steam Game Auth и защищённое чтение hash scores. Обычные запросы provider, Personal и Legacy Friends остаются публичными и делят cooldown с процессной сессией SS. На 1.40.8 отличается только допуск игрового Steam proof после BL. HTTP-контракт и лимиты чтения общие. [ScoreSaber Authentication](ss-authentication.md).
+С 0.27.0 отдельный процессный клиент может выполнить Steam Game Auth и защищённое чтение hash scores. Обычные запросы Global/Country и Personal остаются публичными и делят cooldown с процессной сессией SS. На 1.40.8 отличается только допуск игрового Steam proof после BL. HTTP-контракт и лимиты чтения общие. [ScoreSaber Authentication](ss-authentication.md).
 
 Источник: актуальная [официальная API documentation](https://scoresaber.com/api/docs/) со встроенной OpenAPI 3.0.0 (Scalar). `/api/swagger.json` вернул 404. [PC-mod commit 875564d](https://github.com/ScoreSaber/pc-mod/tree/875564d27c0989030c5202267ccf0ea9addcd87a) закреплён как исследовательский источник, не версия установленной DLL 3.4.2.
 
@@ -143,7 +151,7 @@ GET https://scoresaber.com/api/v2/leaderboards/hash/{hash}/SoloStandard/{difficu
 
 Ответ 404 переводится в Unsupported для map/difficulty, а не в нулевой PP или молчаливый BL fallback. 429/5xx/ошибки сети — Error; семантика timeout/Retry-After/response size общая с BL. Численные SS rate limits не подтверждены; искусственные 404/429/5xx тестируются mock transport.
 
-**Ограничение realm, подтверждённый дефект API:** `GET /api/v2/realms` вернул Default realm id=1. Однако добавление `realmId=1` к scores URL дало HTTP 400 `REQUEST_VALIDATION_ERROR`, path=`realmId`, «expected number, received string». Query-параметр заявлен в схеме, но сервер в этой проверке его не привёл к number. BoardX его не отправляет и использует документированный серверный active realm. Context маркируется `active-realm` в query/cache/status, не выдаётся за General BL или гарантированный realm=1. Устойчивый выбор произвольного realm не реализован; изменение active realm сервером в пределах TTL не обнаруживается отдельным запросом. Refresh/скрытие инвалидируют кеш; автоматического polling realms нет.
+**Историческое ограничение API до перехода на PPv3.** `GET /api/v2/realms` вернул Default realm id=1. Однако добавление `realmId=1` к scores URL дало HTTP 400 `REQUEST_VALIDATION_ERROR`, path=`realmId`, «expected number, received string». Query-параметр заявлен в схеме, но сервер в этой проверке его не привёл к number. BoardX его не отправляет и использует документированный серверный active realm. Context маркируется `active-realm` в query/cache/status, не выдаётся за General BL или гарантированный realm=1. Устойчивый выбор произвольного realm не реализован; изменение active realm сервером в пределах TTL не обнаруживается отдельным запросом. Refresh/скрытие инвалидируют кеш; автоматического polling realms нет.
 
 Анонимный персональный score для Standard проверен и реализован в 0.3.0 ниже. Поддержка иных characteristic, произвольные realms и arbitrary-player batch остаются непроверенными. Адреса из старых исследований могут отличаться от текущих `/api/v1`/`v2`.
 

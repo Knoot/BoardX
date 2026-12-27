@@ -197,9 +197,9 @@ public sealed class SecondaryTests
             }
             else
             {
-                if (url == $"https://scoresaber.com/api/v2/leaderboards/hash/{query.Map.Hash}/SoloStandard/9")
+                if (url == $"https://scoresaber.com/api/v2/leaderboards/hash/{query.Map.Hash}/SoloStandard/9?realmId=2")
                     return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fixture("ss-info.json")) });
-                Assert.That(url, Is.EqualTo($"https://scoresaber.com/api/v2/players/{query.PlayerId}/scores/hash/{query.Map.Hash}/SoloStandard/9"));
+                Assert.That(url, Is.EqualTo($"https://scoresaber.com/api/v2/players/{query.PlayerId}/scores/hash/{query.Map.Hash}/SoloStandard/9?realmId=2"));
                 json = JObject.Parse(Fixture("ss-page.json"))["data"]![0]!.ToString();
             }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json) });

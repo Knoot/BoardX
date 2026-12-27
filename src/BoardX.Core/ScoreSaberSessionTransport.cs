@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -16,15 +17,14 @@ internal sealed class ScoreSaberReadQuery
 {
     internal ScoreSaberReadQuery(MapContext map, int realm, int page, int limit, LeaderboardScope scope)
     {
-        if (realm != 1 || page < 1 || limit is not (10 or 100)
+        if (realm != ScoreSaberProvider.RealmId || page < 1 || limit is not (10 or 100)
             || scope is not (LeaderboardScope.Global or LeaderboardScope.Country))
             throw new ProviderException("Unsupported ScoreSaber session read.", unsupported: true);
-        var difficulty = ScoreSaberProvider.DifficultyValue(map);
         Map = map;
         Realm = realm;
         Page = page;
         Limit = limit;
-        Path = FormattableString.Invariant($"/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{difficulty}/scores?page={page}&limit={limit}&sort=score&sortDirection=desc&realmId={realm}&includePlayerScore=true");
+        Path = ScoreSaberProvider.ScoresPath(map, page, limit) + "&includePlayerScore=true";
         if (scope == LeaderboardScope.Country) Path += "&scope=country";
     }
 
@@ -38,16 +38,16 @@ internal sealed class ScoreSaberReadQuery
     {
         Ordinary = ordinary;
         Map = ordinary.Map;
-        Realm = 1;
+        Realm = ScoreSaberProvider.RealmId;
         Page = ordinary.PageNumber;
         Limit = ordinary.PageSize;
-        Path = ScoreSaberProvider.ScoresPath(ordinary) + "&realmId=1&includePlayerScore=true";
+        Path = ScoreSaberProvider.ScoresPath(ordinary) + "&includePlayerScore=true";
     }
 
     internal LeaderboardQuery? Ordinary { get; }
 
     internal static ScoreSaberReadQuery? ForCombined(LeaderboardQuery query, int? activeRealm) =>
-        activeRealm == 1 && query.Provider == RatingProvider.ScoreSaber && query.Map.Mode == "Standard"
+        activeRealm == ScoreSaberProvider.RealmId && query.Provider == RatingProvider.ScoreSaber && query.Map.Mode == "Standard"
         && (query.Selection == LeaderboardScope.Global || query.Selection == LeaderboardScope.Country
             && query.Country is { Length: 2 } code && code.All(c => c is >= 'A' and <= 'Z') && query.PlayerId != null)
             ? new ScoreSaberReadQuery(query) : null;
@@ -113,7 +113,7 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
     internal async Task<(bool OwnerMismatch, ScoreSaberViewerScore? Score)> ReadViewerAsync(ScoreSaberReadQuery query,
         ScoreSaberGameSession session, string owner, DiagnosticJournal? journal, Action sent, CancellationToken token)
     {
-        using var request = ScoresRequest(query, session);
+        using var request = ScoresRequest(query.Path, session);
         var root = await SendAsync(request, "ssGuardedScores", 200, journal, token, sent).ConfigureAwait(false);
         var viewer = root["playerScore"];
         if (viewer is JObject score)
@@ -141,7 +141,7 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         DiagnosticJournal? journal, Action sent, CancellationToken token)
     {
         var ordinary = query.Ordinary ?? throw new ArgumentException("Expected a combined scores route.", nameof(query));
-        using var request = ScoresRequest(query, session);
+        using var request = ScoresRequest(query.Path, session);
         const string kind = "ssCombinedScores";
         var mode = journal?.OperationMode ?? BoardRunMode.Off;
         long requestId = 0;
@@ -178,16 +178,49 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         }, token).ConfigureAwait(false);
     }
 
-    private static HttpRequestMessage ScoresRequest(ScoreSaberReadQuery query, ScoreSaberGameSession session)
+    internal async Task<ScoreSaberFriends.NetworkPage> ReadFriendsAsync(ScoreSaberGameSession session,
+        ScoreSaberMapMetadata map, int page, ISet<string> members, DiagnosticJournal? journal, Action sent, CancellationToken token)
     {
-        var request = new HttpRequestMessage(HttpMethod.Get, Origin + query.Path);
+        // Use the session's Steam snapshot. Never put the friend list in a URL.
+        const int limit = ScoreSaberFriends.NetworkPageSize;
+        var path = ScoreSaberProvider.ScoresPath(map.Map, page, limit) + "&pivot=friends";
+        using var request = ScoresRequest(path, session);
+        long requestId = 0;
+        double elapsed = 0;
+        int bytes = 0;
+        var root = await SendAsync(request, "friendsPage", 200, journal, token, sent,
+            friendsPage: page, measured: (id, size, ms) => { requestId = id; bytes = size; elapsed = ms; }).ConfigureAwait(false);
+        var started = Stopwatch.GetTimestamp();
+        ScoreSaberFriends.NetworkPage? result = null;
+        try
+        {
+            result = ScoreSaberFriends.Parse(root, page, members, map);
+            result.DiagnosticRequest = requestId;
+            result.DiagnosticBytes = bytes;
+            result.DiagnosticHttpMs = elapsed;
+            result.DiagnosticParseMs = DiagnosticJournal.Milliseconds(started);
+            return result;
+        }
+        finally
+        {
+            journal?.Record(journal.OperationMode, "deserialize", "friendsPage", RatingProvider.ScoreSaber,
+                result?.DiagnosticParseMs ?? DiagnosticJournal.Milliseconds(started),
+                data: new { request = requestId, records = result?.Rows.Count, page, pageSize = limit,
+                    outcome = result == null ? "deserializeError" : "success" });
+        }
+    }
+
+    private static HttpRequestMessage ScoresRequest(string path, ScoreSaberGameSession session)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, Origin + path);
         request.Headers.Add("x-session-id", session.Id);
         request.Headers.Add("x-session-key", session.Key);
         return request;
     }
 
     private async Task<JObject> SendAsync(HttpRequestMessage request, string kind, int expectedStatus, DiagnosticJournal? journal,
-        CancellationToken token, Action sent, LeaderboardQuery? ordinary = null, Action<long, int, double>? measured = null)
+        CancellationToken token, Action sent, LeaderboardQuery? ordinary = null, Action<long, int, double>? measured = null,
+        int? friendsPage = null)
     {
         token.ThrowIfCancellationRequested();
         _cooldown.ThrowIfCooling(RatingProvider.ScoreSaber);
@@ -261,14 +294,15 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         finally
         {
             journal?.Record(mode, "httpLifecycle", "finished", RatingProvider.ScoreSaber, data: new { request = requestId, kind });
-            if (ordinary != null && journal?.CurrentActivity is { } activity)
+            if ((ordinary != null || friendsPage != null) && journal?.CurrentActivity is { } activity)
             {
                 Interlocked.Exchange(ref activity.LastRequest, requestId);
                 activity.LastHttpOutcome = outcome;
             }
             journal?.Record(mode, "http", kind, RatingProvider.ScoreSaber, DiagnosticJournal.Milliseconds(start), bytes,
                 data: new { request = requestId, status, outcome, bodyBytesKnown = complete, retryAfterMs, sentAt, headersAt, receivedAt,
-                    page = ordinary?.PageNumber, pageSize = ordinary?.PageSize, scope = ordinary?.Scope }, outcome: outcome);
+                    page = ordinary?.PageNumber ?? friendsPage, pageSize = friendsPage != null ? ScoreSaberFriends.NetworkPageSize : ordinary?.PageSize,
+                    scope = friendsPage != null ? "friends" : ordinary?.Scope }, outcome: outcome);
         }
     }
 

@@ -1,5 +1,7 @@
 # BoardX
 
+**0.27.2 — ScoreSaber 3.5.7 и PPv3.** Обновлён [Context Handoff](docs/handoff-reliability.md). Для [Friends](docs/scoresaber-friends.md) нужна игровая сессия BoardX с актуальным списком друзей Steam.
+
 **0.27.1 — You Row Request Optimization.** BoardX использует личный результат из обычного блока ScoreSaber или BeatLeader, когда ответ покрывает контракт You. [Условия и игровая приёмка](docs/you-row-optimization-0271.md).
 
 **0.26.4 — Provider Menu Integration.** Primary в Header открывает штатное меню установленного BeatLeader или ScoreSaber. Поддерживаются External Link, подсветка всей кнопки и восстановление контекста таблицы. [Совместимость и приёмка](docs/provider-menu-integration-0264.md).
@@ -57,7 +59,7 @@ dotnet test tests/BoardX.Tests/BoardX.Tests.csproj --filter "FullyQualifiedName~
 
 Кнопки Auto/BL/SS сохраняют `PrimaryLeaderboard` через BSIPA в `UserData/BoardX.json`. Auto выбирает BL при наличии обоих плагинов или отсутствии обоих; SS, если активен только SS. Ручной выбор не зависит от состава модов. Неизвестное значение обрабатывается как Auto. Ошибка выбранного источника не вызывает скрытый fallback.
 
-BL использует General context, SS — серверный active realm (обозначен в Status Bar). В текущем SS API явный realmId в scores query возвращает 400; BoardX его не отправляет. SS пока поддерживает только Standard; другие characteristic показывают Unsupported без обращения к Standard. Число страниц и исходные ранги берутся из выбранного источника.
+BL использует General, ScoreSaber — **PPv3 (realm 2)** для Standard. [Handoff с SS 3.5.7](docs/handoff-reliability.md) переносит Global, Country и Friends. Для [Friends](docs/scoresaber-friends.md) нужна игровая сессия BoardX с совпадающим списком друзей Steam. Для других characteristic SS показывает Unsupported.
 
 `—` в PP означает отсутствие применимого/подтверждённого значения, а не ноль. SS PP отображается только для подтверждённого RANKED context; там настоящий pp=0 сохраняется, а unranked показывает `—`. Оценки PP не выполняются. Ошибка API и пустая таблица — разные состояния. Связывание аккаунтов и соответствие конкретных прохождений не определяются по имени или accuracy: [документация идентификаторов](docs/player-identity.md).
 

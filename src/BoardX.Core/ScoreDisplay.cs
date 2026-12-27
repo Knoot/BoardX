@@ -60,7 +60,7 @@ public static class ScoreDisplay
     }
 
     public static (string Text, RatingProvider? ColorProvider) Points(RatingProvider provider, double? points) =>
-        points.HasValue ? (points.Value.ToString("F1", CultureInfo.InvariantCulture), provider) : ("\u2014", null);
+        points.HasValue ? (points.Value.ToString("F2", CultureInfo.InvariantCulture), provider) : ("\u2014", null);
 
     public static (string Text, RatingProvider? ColorProvider) Points(SecondaryCell cell)
     {

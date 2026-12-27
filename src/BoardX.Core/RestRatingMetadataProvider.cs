@@ -22,8 +22,7 @@ public sealed class RestRatingMetadataProvider
         var url = key.Provider switch
         {
             RatingProvider.BeatLeader => "https://api.beatleader.com/" + BeatLeaderHashRoute + map.Hash,
-            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash +
-                "/SoloStandard/" + ScoreSaberProvider.DifficultyValue(map).ToString(CultureInfo.InvariantCulture),
+            RatingProvider.ScoreSaber => ScoreSaberProvider.MetadataUrl(map),
             _ => "https://api.accsaber.com/v1/maps/hash/" + map.Hash + "?difficulty=" + RestSecondaryProvider.AsDifficulty(map.Difficulty)
         };
         try

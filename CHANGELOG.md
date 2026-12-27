@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.27.2 — ScoreSaber 3.5.7 и PPv3
+
+- Таблица и строка You показывают PP и AP с точностью до сотых. Ширина колонок учитывает обе цифры после точки и маркер `*`.
+- Обновлён [Context Handoff](docs/handoff-reliability.md) для Global, Country и Friends в ScoreSaber 3.5.7.
+- Таблицы, профили и личные результаты SS используют [PPv3 (realm 2)](docs/api-contracts.md#scoresaber-ppv3). Старый кеш метаданных SS исключён.
+- [Friends](docs/scoresaber-friends.md) использует v2 и требует игровой сессии BoardX с актуальным списком друзей Steam.
+
 ## 0.27.1 — You Row Request Optimization
 
 - ScoreSaber Global и Country могут получить основной блок и `playerScore` одним GET при готовой сессии и подтверждённом realm 1. Первое подтверждение владельца использует независимый публичный результат из обычного кеша или штатного Personal.

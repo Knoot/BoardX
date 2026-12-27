@@ -153,7 +153,7 @@ public sealed class PersonalScoreLoader
             if (!LeaderboardBlockCache.IsFresh(score.RetrievedAt, _now())) return Unavailable(page, local);
             if (!fromCache)
             {
-                if (realm.Realm == 1 && CompatiblePublicPersonal(page, score)
+                if (realm.Realm == ScoreSaberProvider.RealmId && CompatiblePublicPersonal(page, score)
                     && page.EmbeddedPersonal is { ScoreSaber: { } read } viewer && CanConsider(page, local, viewer))
                     read.ObserveReference(viewer.Row, score.ScoreId, score.Score);
                 if (_cache.Count >= 32 && !_cache.ContainsKey(query))
@@ -230,8 +230,8 @@ public sealed class PersonalScoreLoader
     {
         if (page.EmbeddedPersonal is not { ScoreSaber: { } proof } candidate || !CanConsider(page, local, candidate)) return;
         // Authenticated envelopes are excluded from the public block reference, including their ordinary rows.
-        var row = _blocks?.FindPublicScoreSaberReference(page.Query, local.ProfileId, 1);
-        var personal = cached is { Realm.Realm: 1 } && CompatiblePublicPersonal(page, cached.Score) ? cached.Score : null;
+        var row = _blocks?.FindPublicScoreSaberReference(page.Query, local.ProfileId, ScoreSaberProvider.RealmId);
+        var personal = cached is { Realm.Realm: ScoreSaberProvider.RealmId } && CompatiblePublicPersonal(page, cached.Score) ? cached.Score : null;
         if (row != null && (row.ScoreId != candidate.Row.ScoreId || row.ModifiedScore != candidate.Row.ModifiedScore))
             proof.ObserveReference(candidate.Row, row.ScoreId, row.ModifiedScore);
         else if (personal != null)

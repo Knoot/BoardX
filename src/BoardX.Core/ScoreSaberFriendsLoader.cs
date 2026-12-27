@@ -10,22 +10,28 @@ namespace BoardX.Core;
 internal sealed class ScoreSaberFriendsLoader
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromMinutes(2);
-    private readonly Func<long, int, string, CancellationToken, Task<string>> _get;
+    internal delegate Task<ScoreSaberFriends.NetworkPage> FetchPage(LeaderboardQuery query, int page,
+        ISet<string> members, ScoreSaberMapMetadata map, CancellationToken token);
+    private readonly FetchPage _get;
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
-    private readonly LeaderboardHttpTransport? _transport;
+    private readonly Func<LeaderboardQuery, int?> _sessionGeneration;
+
     private readonly Dictionary<(Context Context, int Page), Entry> _pages = new();
     private readonly object _sync = new();
     private int _generation;
 
-    internal ScoreSaberFriendsLoader(Func<long, int, string, CancellationToken, Task<string>> get,
-        Func<DateTimeOffset>? now = null, DiagnosticJournal? journal = null, LeaderboardHttpTransport? transport = null)
+    internal ScoreSaberFriendsLoader(FetchPage get,
+        Func<LeaderboardQuery, int?> sessionGeneration, Func<DateTimeOffset>? now = null, DiagnosticJournal? journal = null)
     {
         _get = get;
+        _sessionGeneration = sessionGeneration;
         _now = now ?? (() => DateTimeOffset.UtcNow);
         _journal = journal;
-        _transport = transport;
     }
+
+    internal bool IsCurrent(LeaderboardPage page) =>
+        page.Friends is { } friends && friends.Generation == _sessionGeneration(page.Query);
 
     internal void Clear()
     {
@@ -43,14 +49,16 @@ internal sealed class ScoreSaberFriendsLoader
     {
         if (query.Provider != RatingProvider.ScoreSaber || query.Selection != LeaderboardScope.Following
             || query.PlayerId == null || query.PageSize != ScoreSaberFriends.VisualPageSize || query.Sort != "score-desc"
-            || query.Map.Mode != "Standard" || !query.Map.Equals(map.Map) || map.RealmId != 1
-            || map.LeaderboardId is not > 0 || map.MaxScore is not > 0 || string.IsNullOrEmpty(filter)
-            || filter.Length > ScoreSaberFriends.FilterLimit)
+            || query.Map.Mode != "Standard" || !query.Map.Equals(map.Map) || !map.SupportsFriends
+            || query.FriendsFilter != null && query.FriendsFilter != filter
+            || map.LeaderboardId is not > 0 || map.MaxScore is not > 0 || !ScoreSaberFriends.IsValidFilter(filter))
             throw new ProviderException("ScoreSaber Friends context unavailable.", unsupported: true);
         var members = new HashSet<string>(filter.Split(','), StringComparer.Ordinal);
         if (!members.Contains(query.PlayerId))
             throw new ProviderException("ScoreSaber Friends owner unavailable.", unsupported: true);
-        var context = new Context(query.Map, query.PlayerId, filter, hideNa, map.LeaderboardId.Value, map.MaxScore.Value, map.Ranking);
+        var session = _sessionGeneration(query)
+            ?? throw new ProviderException("ScoreSaber Friends requires a current game session and matching Steam friends.", unsupported: true);
+        var context = new Context(session, map.RealmId, query.Map, query.PlayerId, filter, hideNa, map.LeaderboardId.Value, map.MaxScore.Value, map.Ranking);
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
         _journal?.Record(mode, "friendsMembership", "available", RatingProvider.ScoreSaber,
             data: new { members = members.Count, filterLength = filter.Length });
@@ -59,7 +67,7 @@ internal sealed class ScoreSaberFriendsLoader
         int? total;
         lock (_sync)
         {
-            foreach (var key in _pages.Keys.Where(key => key.Context.Owner != context.Owner
+            foreach (var key in _pages.Keys.Where(key => key.Context.Generation != session || key.Context.Owner != context.Owner
                 || key.Context.Filter != context.Filter || (key.Context.Map.Equals(context.Map)
                     && (key.Context.Leaderboard != context.Leaderboard || key.Context.MaxScore != context.MaxScore))).ToArray())
                 Remove(key, "contextChange");
@@ -82,12 +90,11 @@ internal sealed class ScoreSaberFriendsLoader
                         return cached;
                     }
                 var started = mode != BoardRunMode.Off ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
-                var json = await _get(context.Leaderboard, number, filter, token).ConfigureAwait(false);
+                // The session owner must be checked on the menu thread for each request.
+                var page = await _get(query, number, members, map, token);
                 token.ThrowIfCancellationRequested();
-                var parseStarted = mode == BoardRunMode.Off ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-                var page = _transport == null ? ScoreSaberFriends.Parse(json, number, members, map)
-                    : _transport.Parse(RatingProvider.ScoreSaber, "friendsPage", () => ScoreSaberFriends.Parse(json, number, members, map),
-                        parsed => parsed.Rows.Count, number, ScoreSaberFriends.LegacyPageSize, json);
+                if (_sessionGeneration(query) != session)
+                    throw new ProviderException("ScoreSaber Friends session changed.");
                 var usage = started != 0 && _journal != null ? new BlockUsage(_journal.NextId(), mode) : null;
                 if (usage != null)
                 {
@@ -97,24 +104,21 @@ internal sealed class ScoreSaberFriendsLoader
                         page.Rows[i].DiagnosticFriendsIndex = i;
                     }
                     _journal!.Record(mode, "block", "created", RatingProvider.ScoreSaber, DiagnosticJournal.Milliseconds(started), value: page.Rows.Count,
-                        data: new { block = usage.Id, scope = "friends", networkPage = number, requested = ScoreSaberFriends.LegacyPageSize,
-                            first = (long)(number - 1) * ScoreSaberFriends.LegacyPageSize + 1,
-                            last = (long)number * ScoreSaberFriends.LegacyPageSize, visualPages = (int?)null,
+                        data: new { block = usage.Id, scope = "friends", networkPage = number, requested = ScoreSaberFriends.NetworkPageSize,
+                            first = (long)(number - 1) * ScoreSaberFriends.NetworkPageSize + 1,
+                            last = (long)number * ScoreSaberFriends.NetworkPageSize, visualPages = (int?)null,
                             request = page.DiagnosticRequest, bodyBytes = page.DiagnosticBytes, httpMs = page.DiagnosticHttpMs,
-                            deserializeMs = page.DiagnosticParseMs ?? DiagnosticJournal.Milliseconds(parseStarted) });
+                            deserializeMs = page.DiagnosticParseMs });
                 }
                 var entry = new Entry(page, _now()) { Usage = _journal?.NewCacheUsage(), Block = usage };
-                if (parseStarted != 0 && _transport == null)
-                    _journal?.Record(mode, "deserialize", "friendsPage", RatingProvider.ScoreSaber,
-                        DiagnosticJournal.Milliseconds(parseStarted), data: new { records = page.Rows.Count, page = number, pageSize = ScoreSaberFriends.LegacyPageSize });
                 fetched.Add(number, entry);
                 return entry;
             }
 
-            total ??= (await Read(1).ConfigureAwait(false)).Page.Total;
+            total ??= (await Read(1)).Page.Total;
             var pages = new List<Entry>();
             foreach (var number in ScoreSaberFriends.RequiredPages(query.PageNumber, total.Value, hideNa))
-                pages.Add(await Read(number).ConfigureAwait(false));
+                pages.Add(await Read(number));
             var result = ScoreSaberFriends.Select(query.PageNumber, total.Value, hideNa, pages.Select(entry => entry.Page).ToArray());
             lock (_sync)
             {
@@ -143,7 +147,7 @@ internal sealed class ScoreSaberFriendsLoader
                             var row = entry.Page.Rows[index];
                             if (row.Player.ProfileId != context.Owner) continue;
                             result = result with { CachedOwner = (row,
-                                (entry.Page.Number - 1) * ScoreSaberFriends.LegacyPageSize + index + 1, entry.ReceivedAt) };
+                                (entry.Page.Number - 1) * ScoreSaberFriends.NetworkPageSize + index + 1, entry.ReceivedAt) };
                             break;
                         }
                     }
@@ -151,7 +155,7 @@ internal sealed class ScoreSaberFriendsLoader
             }
             _journal?.Record(mode, "cache", fetched.Count == 0 ? "friends:hit" : "friends:miss", RatingProvider.ScoreSaber,
                 data: new { page = query.PageNumber, requests = fetched.Count, total = result.Total });
-            return (result, pages.Min(entry => entry.ReceivedAt), fetched.Count == 0);
+            return (result with { Generation = session }, pages.Min(entry => entry.ReceivedAt), fetched.Count == 0);
         }
         catch (Exception error) when (error is JsonException or InvalidCastException or FormatException or OverflowException)
         {
@@ -172,9 +176,9 @@ internal sealed class ScoreSaberFriendsLoader
 
     private bool IsFresh(Entry entry) => _now() - entry.ReceivedAt < Ttl;
 
-    private sealed record Context(MapContext Map, string Owner, string Filter, bool HideNa, long Leaderboard,
+    private sealed record Context(int Generation, int? RealmId, MapContext Map, string Owner, string Filter, bool HideNa, long Leaderboard,
         long MaxScore, RankingStatus Ranking);
-    private sealed record Entry(ScoreSaberFriends.LegacyPage Page, DateTimeOffset ReceivedAt) { internal DiagnosticJournal.CacheUsage? Usage { get; init; }
+    private sealed record Entry(ScoreSaberFriends.NetworkPage Page, DateTimeOffset ReceivedAt) { internal DiagnosticJournal.CacheUsage? Usage { get; init; }
         internal BlockUsage? Block { get; init; }
     }
     private void Remove((Context Context, int Page) key, string reason)

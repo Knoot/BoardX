@@ -11,6 +11,29 @@ public sealed class RatingMetadataCacheTests
     private static RatingMapMetadata Entry(RatingMapKey key, MapRanking ranking, bool intermediate = false) =>
         new(key, ranking, ranking.ToString(), ranking == MapRanking.Ranked ? 8 : null, intermediate, default, GlobalTotal: 123);
 
+    [TestCase("active-realm", 1)]
+    [TestCase("realm-2", 1)]
+    [TestCase("active-realm", 2)]
+    public async Task Ppv3SkipsPreviousOrInconsistentCacheEntries(string context, int realm)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var key = RatingMapKey.For(RatingProvider.ScoreSaber, Map);
+            var stale = Entry(key with { Context = context }, MapRanking.Ranked) with
+                { ScoreSaberRealmId = realm, ConfirmedAt = DateTimeOffset.UtcNow };
+            File.WriteAllText(path, new JArray(JObject.FromObject(stale)).ToString());
+            var seen = new List<RatingMapMetadata>();
+            var cache = new RatingMetadataCache((k, _) => Task.FromResult<RatingMapMetadata?>(
+                Entry(k, MapRanking.Ranked) with { ScoreSaberRealmId = 2, Difficulty = 9 }), path);
+            var result = await cache.ResolveAsync(key, false, seen.Add, default);
+            await cache.FlushAsync();
+            Assert.That(result?.Difficulty, Is.EqualTo(9));
+            Assert.That(seen.Any(item => item.Difficulty == stale.Difficulty), Is.False);
+        }
+        finally { File.Delete(path); }
+    }
+
     [Test]
     public async Task AccSaberMetadataMatchesExactCharacteristicAndUsesComplexity()
     {

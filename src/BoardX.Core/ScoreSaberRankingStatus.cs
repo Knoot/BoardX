@@ -40,8 +40,7 @@ public sealed class ScoreSaberRankingStatus
                 if (_cache.TryGetValue(map, out var cached) && DateTimeOffset.UtcNow - cached.Time < TimeSpan.FromMinutes(2)) return cached.Metadata;
                 generation = _generation;
             }
-            var diff = ScoreSaberProvider.DifficultyValue(map);
-            var url = "https://scoresaber.com/api/v2/leaderboards/hash/" + map.Hash + "/SoloStandard/" + diff.ToString(CultureInfo.InvariantCulture);
+            var url = ScoreSaberProvider.MetadataUrl(map);
             var json = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token).ConfigureAwait(false);
             var status = ParseMetadata(map, json);
             token.ThrowIfCancellationRequested();
@@ -79,7 +78,11 @@ public sealed class ScoreSaberRankingStatus
             && !double.IsNaN(value) && !double.IsInfinity(value) && value >= 0) stars = value;
         var realm = root["realm"] as JObject;
         var realmNumber = ReadInteger(realm?["realmId"], 0);
-        return new ScoreSaberMapMetadata(map, realm?.Value<string>("leaderboardStatus") ?? "", stars,
+        var status = realm?.Value<string>("leaderboardStatus") ?? "";
+        // The PPv3 endpoint may return Default for maps without a ranked difficulty.
+        if (realmNumber != ScoreSaberProvider.RealmId && !(realmNumber == 1 && status == "UNRANKED"))
+            throw new JsonException("ScoreSaber metadata belongs to another realm.");
+        return new ScoreSaberMapMetadata(map, status, stars,
             realmNumber is <= int.MaxValue ? (int?)realmNumber : null,
             ReadInteger(root["maxScore"], 1), ReadInteger(root["id"], 1));
     }

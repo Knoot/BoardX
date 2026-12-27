@@ -12,6 +12,7 @@ internal sealed class ScoreSaberFriendsSnapshot
     private readonly string[] _members;
     private ScoreSaberFriendsSnapshot(string owner, string[] members) { _owner = owner; _members = members; }
 
+    internal string? Filter => ScoreSaberFriends.BuildFilter(_owner, _members);
     internal string Csv => string.Join(",", _members);
     internal bool IsFor(string owner) => _owner == owner;
 

@@ -12,10 +12,6 @@ public sealed class LeaderboardHttpTransport : IDisposable
 {
     private const int MaxResponseBytes = 2 * 1024 * 1024;
     private readonly HttpClient _client;
-    private readonly Lazy<HttpClient> _friendsClient = new(() => new HttpClient(new HttpClientHandler
-    {
-        AllowAutoRedirect = false, UseCookies = false, UseDefaultCredentials = false
-    }));
     private readonly Action<string>? _diagnostic;
     private readonly DiagnosticJournal? _journal;
     private readonly SemaphoreSlim _scoreGate = new SemaphoreSlim(1, 1);
@@ -57,20 +53,11 @@ public sealed class LeaderboardHttpTransport : IDisposable
         string kind = "primary", int? page = null, int? pageSize = null, string? correlation = null,
         Func<bool>? canSend = null, Action? onSent = null, TimeSpan? queueBudget = null) =>
         GetCoreAsync(provider, url, cancellationToken, metadata, kind, page, pageSize, correlation,
-            canSend, onSent, queueBudget, false);
+            canSend, onSent, queueBudget);
 
     internal Task<string> GetAsync(RatingProvider provider, Func<string> dispatchUrl, CancellationToken token,
         string kind, int? page = null, int? pageSize = null, Func<bool>? canSend = null) =>
-        GetCoreAsync(provider, "", token, false, kind, page, pageSize, null, canSend, null, null, false, dispatchUrl);
-
-    internal Task<string> GetScoreSaberFriendsAsync(long leaderboardId, int page, string filter, CancellationToken token)
-    {
-        if (leaderboardId <= 0 || page <= 0 || !ScoreSaberFriends.IsValidFilter(filter))
-            throw new ProviderException("Invalid ScoreSaber Friends request.", unsupported: true);
-        var url = FormattableString.Invariant($"https://scoresaber.com/api/v1/leaderboard/by-id/{leaderboardId}/scores?withMetadata=true&page={page}&friends={filter}");
-        return GetCoreAsync(RatingProvider.ScoreSaber, url, token, false, "friendsPage", page,
-            ScoreSaberFriends.LegacyPageSize, null, null, null, null, true);
-    }
+        GetCoreAsync(provider, "", token, false, kind, page, pageSize, null, canSend, null, null, dispatchUrl);
 
     internal async Task<T> WithScoreSaberScoresGateAsync<T>(Func<Task<T>> load, CancellationToken token)
     {
@@ -86,7 +73,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
 
     private async Task<string> GetCoreAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata,
         string kind, int? page, int? pageSize, string? correlation, Func<bool>? canSend, Action? onSent,
-        TimeSpan? queueBudget, bool friends, Func<string>? dispatchUrl = null)
+        TimeSpan? queueBudget, Func<string>? dispatchUrl = null)
     {
         if (metadata) kind = "metadata";
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
@@ -183,8 +170,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 Transition(mode, provider, kind, requestId, "started", 0, 1);
                 CountNormalSend(mode);
                 queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;
-                var client = friends ? _friendsClient.Value : _client;
-                using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
+                using var response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);
                 status = (int)response.StatusCode;
                 if (enabled) headersAt = DateTimeOffset.UtcNow;
                 if (!response.IsSuccessStatusCode)
@@ -231,10 +217,9 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 outcome = error.StatusCode.HasValue ? "httpError" : "responseRejected";
                 throw;
             }
-            catch (Exception error) when (error is HttpRequestException or IOException || friends && error is UriFormatException)
+            catch (Exception error) when (error is HttpRequestException or IOException)
             {
                 outcome = "networkError";
-                if (friends) throw new ProviderException("ScoreSaber Friends network error.");
                 throw;
             }
             finally
@@ -282,13 +267,6 @@ public sealed class LeaderboardHttpTransport : IDisposable
                 top.DiagnosticHttpMs = metric?.Ms;
                 top.DiagnosticParseMs = DiagnosticJournal.Milliseconds(started);
             }
-            else if (result is ScoreSaberFriends.LegacyPage friends)
-            {
-                friends.DiagnosticRequest = metric?.Request ?? 0;
-                friends.DiagnosticBytes = metric?.Bytes;
-                friends.DiagnosticHttpMs = metric?.Ms;
-                friends.DiagnosticParseMs = DiagnosticJournal.Milliseconds(started);
-            }
             return result;
         }
         catch (Exception error)
@@ -310,7 +288,6 @@ public sealed class LeaderboardHttpTransport : IDisposable
 
     public void Dispose()
     {
-        if (_friendsClient.IsValueCreated) _friendsClient.Value.Dispose();
         _scoreGate.Dispose();
         if (_providerScoreGates != null)
             foreach (var gate in _providerScoreGates) gate.Dispose();

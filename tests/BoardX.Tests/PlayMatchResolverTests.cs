@@ -107,12 +107,12 @@ public sealed class PlayMatchResolverTests
             Assert.That(Resolver.Resolve(primary, other).Status, Is.EqualTo(PlayMatchStatus.Unknown));
     }
 
-    [TestCase(PlayMatchStatus.Confirmed, "0.0")]
-    [TestCase(PlayMatchStatus.Linked, "0.0")]
-    [TestCase(PlayMatchStatus.Probable, "0.0")]
-    [TestCase(PlayMatchStatus.Different, "0.0*")]
-    [TestCase(PlayMatchStatus.Unknown, "0.0*")]
-    [TestCase(PlayMatchStatus.Conflict, "0.0*")]
+    [TestCase(PlayMatchStatus.Confirmed, "0.00")]
+    [TestCase(PlayMatchStatus.Linked, "0.00")]
+    [TestCase(PlayMatchStatus.Probable, "0.00")]
+    [TestCase(PlayMatchStatus.Different, "0.00*")]
+    [TestCase(PlayMatchStatus.Unknown, "0.00*")]
+    [TestCase(PlayMatchStatus.Conflict, "0.00*")]
     public void DisplayKeepsActualZeroAndProviderColor(PlayMatchStatus match, string text)
     {
         var cell = new SecondaryCell(As, SecondaryStatus.Available, "", Score(As), matchResult: new(match, null));

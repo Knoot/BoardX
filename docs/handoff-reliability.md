@@ -1,5 +1,22 @@
 # Context Handoff
 
+## ScoreSaber 3.5.7 и PPv3
+
+27.12.2026 в обоих игровых логах BoardX 0.27.1 зарегистрировал `publication or hide contract unavailable`. В установленных ScoreSaber 3.5.7 (коммит `1a202f0b46def6d2086df80788ec0ead266fd91a`) отсутствует `LeaderboardPresentationController.ShowLoadedLeaderboard`. Это мешало подключению ещё до проверки realm.
+
+| Beat Saber | SHA-256 ScoreSaber.dll |
+|---|---|
+| 1.40.8 | `A6D5A4AD15839D1161870C4BE82AA5607A1C4B8DE16C8726AC7672032DBEAF09` |
+| 1.44.1 | `BEB0B50B6DAD0DF5657785A7F3B09840CBFD8FB177C788ACF9C6E4C973AD0C94` |
+
+По IL обеих DLL `LeaderboardScreenSession.SetState` записывает `_state` перед событием. `LeaderboardScreenCoordinator.LeaderboardStateChanged(LeaderboardScreenState)` вызывает `ApplyState`. BoardX наблюдает этот метод и прежние DidActivate/DidDeactivate. Передача требует актуальной видимой таблицы, Loaded либо Empty, совпадения карты и scope, допустимой страницы и [контекста PPv3](api-contracts.md#scoresaber-ppv3). My Plays и Around Player не передаются. Loading не публикует новую цель. Для старого интерфейса оставлен путь ShowLoadedLeaderboard с тем же ограничением realm.
+
+Если при явном выборе PPv3 нерейтинговая карта возвращает Default / Unranked, переносится только навигация без сравнения строк. Явный выбор Default в оригинальном SS не переключает BoardX на realm 1.
+
+**Игровая проверка 27.12.2026.** Владелец подтвердил Handoff и отображение PPv3. На 1.40.8 с BoardX 0.27.2 лог подтвердил подключение наблюдателя. В журнале сессии у ScoreSaber четыре `completed`, один `partiallyReused` при смене провайдера и четыре успешных ответа Friends HTTP 200. Отдельно зафиксированы пять открытий без наблюдаемого контекста. Эти наблюдения предшествуют изменению точности PP/AP. Для 1.44.1 подтверждения этой сборки пока нет.
+
+**Сценарии полной проверки.** Включить Auto, Shadow и Context Handoff. Дождаться загрузки SS PPv3, перейти из Global со страницы 2, Country и Friends в BoardX. Сравнить вкладку, страницу при совместимом Hide NA, PP и позицию You. Проверить возврат из My Plays, переключение на Default и обратно, повторный вход после Soft Restart. В логе ожидается `publication and hide hooks attached`. Сборка, проверка IL и тестовые вызовы наблюдателя не доказывают работу Harmony в игре.
+
 ## 0.21.4 — промежуточная таблица
 
 В сессии 1.44.1 от 15.12.2026 11:10:14 зафиксированы 969 записей, два успешных SS Handoff и пять отказов. В трёх случаях активация SS между BL и BoardX сбросила BL Following/Country/Following за 161/143/167 мс до открытия BoardX. В 11:11:00.144 прогнозировался SS, в .146 BL скрылся, в .147 активация SS дала Invalidate, в .290 появился independent fallback. Актуальная SS публикация между этими событиями отсутствовала.

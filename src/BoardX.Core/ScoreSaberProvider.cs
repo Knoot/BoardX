@@ -11,6 +11,13 @@ namespace BoardX.Core;
 
 public sealed class ScoreSaberProvider : ILeaderboardProvider
 {
+    internal const int RealmId = 2;
+    internal const string RealmContext = "realm-2";
+    internal static readonly string RealmParameter = "realmId=" + RealmId.ToString(CultureInfo.InvariantCulture);
+
+    internal static string MetadataUrl(MapContext map) =>
+        FormattableString.Invariant($"https://scoresaber.com/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{DifficultyValue(map)}?{RealmParameter}");
+
     private readonly LeaderboardHttpTransport _transport;
     private readonly string _blockPurpose;
     private readonly ScoreSaberRankingStatus _status;
@@ -74,10 +81,14 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }
     }
 
-    internal static string ScoresPath(LeaderboardQuery query)
+    internal static string ScoresPath(LeaderboardQuery query) =>
+        ScoresPath(query.Map, query.PageNumber, query.PageSize, query.Country);
+
+    internal static string ScoresPath(MapContext map, int page, int limit, string? country = null)
     {
-        var path = FormattableString.Invariant($"/api/v2/leaderboards/hash/{query.Map.Hash}/SoloStandard/{DifficultyValue(query.Map)}/scores?page={query.PageNumber}&limit={query.PageSize}&sort=score&sortDirection=desc");
-        return query.Selection == LeaderboardScope.Country ? path + "&scope=" + Uri.EscapeDataString(query.Country!) : path;
+        var path = FormattableString.Invariant($"/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{DifficultyValue(map)}/scores?page={page}&limit={limit}&sort=score&sortDirection=desc");
+        if (country != null) path += "&scope=" + Uri.EscapeDataString(country);
+        return path + "&" + RealmParameter;
     }
 
     internal static int DifficultyValue(MapContext map)
@@ -145,13 +156,13 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
             return (null, "candidateInvalid");
         }
     }
-    internal static ScoreRow ParseScore(JToken token, int? scopedRank = null)
+    internal static ScoreRow ParseScore(JToken token, int? scopedRank = null, bool includePp = true)
     {
         var player = token["player"] as JObject ?? throw new JsonException("Missing player.");
         var accuracy = token.Value<double?>("accuracy") ?? throw new JsonException("Missing accuracy.");
         var rank = token.Value<int?>("rank") ?? throw new JsonException("Missing rank.");
         var score = token.Value<long?>("modifiedScore") ?? throw new JsonException("Missing score.");
-        var pp = token.Value<double?>("pp");
+        var pp = includePp ? token.Value<double?>("pp") : null;
         ScoreJson.Validate(rank, score, accuracy, pp);
         return new ScoreRow(new PlayerIdentity("ScoreSaber", ScoreJson.Id(player["id"])), ScoreJson.Id(token["id"]),
             ScoreJson.ReadString(player["name"]) ?? "?", scopedRank ?? rank, score, accuracy, pp, ScoreJson.ReadString(token["createdAt"]),

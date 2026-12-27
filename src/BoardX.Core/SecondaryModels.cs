@@ -9,7 +9,7 @@ public sealed class SecondaryQuery : IEquatable<SecondaryQuery>
     public MapContext Map { get; }
     public string PlayerId { get; }
     public string Scope => "player-best";
-    public string Context => Provider == RatingProvider.BeatLeader ? "general" : Provider == RatingProvider.ScoreSaber ? "active-realm" : "active-score";
+    public string Context => Provider == RatingProvider.BeatLeader ? "general" : Provider == RatingProvider.ScoreSaber ? ScoreSaberProvider.RealmContext : "active-score";
     public SecondaryQuery(RatingProvider provider, MapContext map, string playerId)
     {
         if (provider < RatingProvider.BeatLeader || provider > RatingProvider.AccSaberReloaded) throw new ArgumentOutOfRangeException(nameof(provider));

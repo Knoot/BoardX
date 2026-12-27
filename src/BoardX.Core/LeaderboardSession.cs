@@ -107,7 +107,8 @@ public sealed class LeaderboardSession
         && State.Page is { } page && query.Equals(page.Query) && IsFresh(page);
 
     private bool HasCompatibleContext(LeaderboardPage page) => (_personal?.HasCompatibleContext(page) ?? true)
-        && (_blocks?.HasCompatibleContext(page) ?? true);
+        && (_blocks?.HasCompatibleContext(page) ?? true)
+        && (!page.Query.IsScoreSaberFriends || FriendsLoader?.IsCurrent(page) == true);
 
     internal bool CanUsePage(LeaderboardPage page) => _visible && Equals(_current, page.Query)
         && ReferenceEquals(State.Page, page) && HasCompatibleContext(page);
@@ -399,7 +400,7 @@ public sealed class LeaderboardSession
         var mode = _loadMode;
         _journal?.Record(mode, "cycle", "started", query.Provider, cycle: generation,
             data: new { scope = query.Scope, columns = (int)_pointsColumns, visualPage = query.PageNumber,
-                visualSize = query.PageSize, primaryNetworkSize = query.IsScoreSaberFriends ? ScoreSaberFriends.LegacyPageSize
+                visualSize = query.PageSize, primaryNetworkSize = query.IsScoreSaberFriends ? ScoreSaberFriends.NetworkPageSize
                     : _blocks == null ? query.PageSize : LeaderboardBlockCache.BlockSize,
                 enrichmentNetworkSize = 100,
                 strategy = query.Selection != LeaderboardScope.Global ? "cache-personal"
@@ -557,18 +558,18 @@ public sealed class LeaderboardSession
             throw new ProviderException("ScoreSaber Friends: Steam membership or map context unavailable.", unsupported: true);
         }
         if (!_ratingLoads.TryGetValue(RatingProvider.ScoreSaber, out var load)
-            || await load is not { ScoreSaberRealmId: 1, ScoreSaberMaxScore: > 0 } metadata
+            || await load is not { ScoreSaberRealmId: not null, ScoreSaberMaxScore: > 0 } metadata
             || !long.TryParse(metadata.LeaderboardId, out var leaderboardId))
         {
             FriendsLoader.Clear();
-            throw new ProviderException("ScoreSaber Friends: compatible default realm or MaxScore unavailable.", unsupported: true);
+            throw new ProviderException("ScoreSaber Friends: compatible PPv3 context or MaxScore unavailable.", unsupported: true);
         }
         token.ThrowIfCancellationRequested();
         var map = new ScoreSaberMapMetadata(query.Map, metadata.Status.ToUpperInvariant(), metadata.Difficulty,
             metadata.ScoreSaberRealmId, metadata.ScoreSaberMaxScore, leaderboardId);
         var (selection, retrievedAt, cached) = await FriendsLoader.LoadAsync(query, map, query.FriendsFilter, query.HideNa, token);
         return (new LeaderboardPage(query, new List<ScoreRow>(selection.Rows), selection.Total, retrievedAt, metadata: map)
-            { Friends = selection, FriendsContextConfirmedAt = metadata.ConfirmedAt }, cached);
+            { Friends = selection, FriendsContextConfirmedAt = metadata.ConfirmedAt, AuthenticatedScores = true }, cached);
     }
 
     private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationToken token,

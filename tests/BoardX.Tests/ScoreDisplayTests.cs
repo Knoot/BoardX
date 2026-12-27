@@ -59,14 +59,20 @@ public sealed class ScoreDisplayTests
     [TestCase(RatingProvider.BeatLeader)]
     [TestCase(RatingProvider.ScoreSaber)]
     [TestCase(RatingProvider.AccSaberReloaded)]
+    [SetCulture("ru-RU")]
     public void PointsUseValueProviderAndResetWhenCellLosesItsValue(RatingProvider provider)
     {
         var player = new PlayerIdentity(provider.ToString(), "test-player");
         var score = new SecondaryScore(new SecondaryQuery(provider, Map, player.ProfileId), player, "1", 100, .9, 0, null, null);
-        Assert.That(ScoreDisplay.Points(provider, 0), Is.EqualTo(("0.0", (RatingProvider?)provider)));
+        Assert.That(ScoreDisplay.Points(provider, 0), Is.EqualTo(("0.00", (RatingProvider?)provider)));
         Assert.That(ScoreDisplay.Points(new SecondaryCell(provider, SecondaryStatus.Available, "", score)),
-            Is.EqualTo(("0.0*", (RatingProvider?)provider)));
-        Assert.That(ScoreDisplay.Points(provider, null).ColorProvider, Is.Null);
+            Is.EqualTo(("0.00*", (RatingProvider?)provider)));
+        Assert.That(ScoreDisplay.Points(provider, 428.5).Text, Is.EqualTo("428.50"));
+        Assert.That(ScoreDisplay.Points(provider, 546.47071).Text, Is.EqualTo("546.47"));
+        var rounded = new SecondaryScore(score.Query, player, "2", 100, .9, 1234.567, null, null);
+        Assert.That(ScoreDisplay.Points(new SecondaryCell(provider, SecondaryStatus.Available, "", rounded)),
+            Is.EqualTo(("1234.57*", (RatingProvider?)provider)));
+        Assert.That(ScoreDisplay.Points(provider, null), Is.EqualTo(("—", (RatingProvider?)null)));
         foreach (var status in new[] { SecondaryStatus.Loading, SecondaryStatus.NotFound, SecondaryStatus.Error,
                      SecondaryStatus.IdentityMismatch, SecondaryStatus.Unsupported, SecondaryStatus.Hidden })
             Assert.That(ScoreDisplay.Points(new SecondaryCell(provider, status, "", score)).ColorProvider, Is.Null);

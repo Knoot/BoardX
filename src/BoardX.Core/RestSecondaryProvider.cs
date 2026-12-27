@@ -211,7 +211,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         if (query.Provider == RatingProvider.ScoreSaber)
         {
             var value = ScoreSaberProvider.DifficultyValue(query.Map);
-            return "https://scoresaber.com/api/v2/players/" + id + "/scores/hash/" + hash + "/SoloStandard/" + value.ToString(CultureInfo.InvariantCulture);
+            return "https://scoresaber.com/api/v2/players/" + id + "/scores/hash/" + hash + "/SoloStandard/" + value.ToString(CultureInfo.InvariantCulture)
+                + "?" + ScoreSaberProvider.RealmParameter;
         }
         // Validate the endpoint's Long argument, without rewriting the original ID or inferring its platform.
         if (!long.TryParse(query.PlayerId, NumberStyles.None, CultureInfo.InvariantCulture, out _))

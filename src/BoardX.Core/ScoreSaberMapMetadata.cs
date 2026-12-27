@@ -2,15 +2,16 @@ using System;
 
 namespace BoardX.Core;
 
-// Provider-specific scale and active realm. Never reuse these stars as BL or AS ratings.
+// Provider-specific scale and reported realm. Never reuse these stars as BL or AS ratings.
 public sealed class ScoreSaberMapMetadata
 {
     public RatingProvider Provider => RatingProvider.ScoreSaber;
-    public string Context => "active-realm";
+    public string Context => ScoreSaberProvider.RealmContext;
     public MapContext Map { get; }
     public string RawStatus { get; }
     public double? ReportedStars { get; }
     public int? RealmId { get; }
+    internal bool SupportsFriends => RealmId == ScoreSaberProvider.RealmId || RealmId == 1 && RawStatus == "UNRANKED";
     public long? MaxScore { get; }
     public long? LeaderboardId { get; }
     public DateTimeOffset RetrievedAt { get; }

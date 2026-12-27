@@ -303,7 +303,7 @@ public sealed class CoreTests
         {
             Assert.That(page.Query, Is.EqualTo(query));
             Assert.That(page.Provider, Is.EqualTo("ScoreSaber"));
-            Assert.That(page.Context, Is.EqualTo("active-realm"));
+            Assert.That(page.Context, Is.EqualTo("realm-2"));
             Assert.That(page.TotalPages, Is.EqualTo(2));
             Assert.That(page.Rows.Select(row => row.Rank), Is.EqualTo(new[] { 1, 2 }));
             Assert.That(page.Rows[0].Accuracy, Is.EqualTo(0.9732109946643411));
@@ -358,12 +358,12 @@ public sealed class CoreTests
         {
             Assert.That(request.Method, Is.EqualTo(HttpMethod.Get));
             Assert.That(request.Headers.Authorization, Is.Null);
-            if (request.RequestUri!.Query.Length == 0)
+            if (request.RequestUri!.Query == "?realmId=2")
             {
-                Assert.That(request.RequestUri.AbsoluteUri, Is.EqualTo($"https://scoresaber.com/api/v2/leaderboards/hash/{Map().Hash}/SoloStandard/{value}"));
+                Assert.That(request.RequestUri.AbsoluteUri, Is.EqualTo($"https://scoresaber.com/api/v2/leaderboards/hash/{Map().Hash}/SoloStandard/{value}?realmId=2"));
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fixture("ss-info.json").Replace("\"difficulty\":9", "\"difficulty\":" + value)) });
             }
-            Assert.That(request.RequestUri.AbsoluteUri, Does.EndWith($"/SoloStandard/{value}/scores?page=1&limit=10&sort=score&sortDirection=desc"));
+            Assert.That(request.RequestUri.AbsoluteUri, Does.EndWith($"/SoloStandard/{value}/scores?page=1&limit=10&sort=score&sortDirection=desc&realmId=2"));
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Fixture("ss-page.json")) });
         }));
         using var transport = new LeaderboardHttpTransport(client);

@@ -28,6 +28,7 @@ public sealed class ObserverLifecycleTests
         Set("_canObserve", (Func<bool>)(() => _board.Detail?.isActiveAndEnabled == true && _board.AcceptSelection));
         Set("_publish", (Action<BeatmapKey, int, LeaderboardScope, bool, string?, IReadOnlyList<SnapshotRow>?>)
             ((key, page, scope, hide, owner, rows) => _published.Add(scope)));
+        Set("_incompatible", (Action<string>)(reason => _skipped.Add(reason)));
         Set("_diagnostic", (Action<string>)(reason => _skipped.Add(reason)));
     }
 
@@ -43,7 +44,7 @@ public sealed class ObserverLifecycleTests
     {
         var key = new BeatmapKey(1);
         var state = new { IsLoaded = true, Leaderboard = new { LeaderboardInfo = new { BeatmapKey = key,
-            Leaderboard = new { RealmId = 1 } }, Scores = scores ?? Array.Empty<object>() } };
+            Leaderboard = new { RealmId = 2 } }, Scores = scores ?? Array.Empty<object>() } };
         var presenter = new { _leaderboardViewController = view ?? new ViewController(), _leaderboardSession = new {
             CurrentState = current ?? state, _scope = scope, _beatmapKey = key, _page = 3,
             _leaderboardLoader = new { _leaderboardQueryService = new { _settings = new {
@@ -51,6 +52,45 @@ public sealed class ObserverLifecycleTests
                 _gameSessionService = new { GameSession = new { PlayerId = owner } } } } } };
         Hook("AfterPublished", presenter, state);
         return presenter;
+    }
+
+    [TestCase("Global", LeaderboardScope.Global)]
+    [TestCase("Country", LeaderboardScope.Country)]
+    [TestCase("Friends", LeaderboardScope.Following)]
+    public void CoordinatorPublishesOnlyCurrentLoadedPpv3Leaderboard(string scope, LeaderboardScope expected)
+    {
+        var key = new BeatmapKey(1);
+        var view = new ViewController();
+        void Change(string status = "Loaded", int realm = 2, bool plays = false, bool stale = false,
+            string? selected = null, int selectedRealm = 2, string ranking = "Ranked")
+        {
+            var state = new { Status = status, Scope = scope, ViewingPlayerPlays = plays, Leaderboard = new {
+                LeaderboardInfo = new { BeatmapKey = key, Leaderboard = new { RealmId = realm, Status = ranking } },
+                Scores = Array.Empty<object>() } };
+            var coordinator = new { _leaderboardViewController = view, _leaderboardSession = new {
+                _state = stale ? new object() : state, _scope = selected ?? scope, IsViewingPlayerPlays = plays,
+                _realms = new { Id = selectedRealm },
+                _beatmapKey = key, _page = 2, _leaderboardLoader = new { _leaderboardQueryService = new {
+                    _settings = new { Current = new { hideNAScoresFromLeaderboard = false, locationFilterMode = "country" } },
+                    _gameSessionService = new { GameSession = new { PlayerId = "local" } } } } } };
+            Hook("AfterPublished", coordinator, state);
+        }
+        Change();
+        Change("Loading");
+        Selection("OnEnable", new StandardLevelDetailView());
+        Change("Error");
+        Change(plays: true);
+        Change(realm: 1);
+        Change(selectedRealm: 1);
+        Change(realm: 1, selectedRealm: 1, ranking: "Unranked");
+        Change(stale: true);
+        Change(selected: "AroundPlayer");
+        Assert.That(_published, Is.Empty);
+        Assert.That(_skipped, Does.Contain("unsupportedPlayerPlays").And.Contain("realmUnavailable"));
+        Change();
+        Change("Empty");
+        Change(realm: 1, ranking: "Unranked");
+        Assert.That(_published, Is.EqualTo(new[] { expected, expected, expected }));
     }
 
     [Test]

@@ -10,11 +10,11 @@ namespace BoardX.Core;
 internal static class ScoreSaberFriends
 {
     internal const int VisualPageSize = 10;
-    internal const int LegacyPageSize = 12;
-    internal const int FullSnapshotLimit = 2 * LegacyPageSize;
+    internal const int NetworkPageSize = 12;
+    internal const int FullSnapshotLimit = 2 * NetworkPageSize;
     internal const int FilterLimit = 6000;
 
-    internal sealed record LegacyPage(int Number, int Total, IReadOnlyList<ScoreRow> Rows)
+    internal sealed record NetworkPage(int Number, int Total, IReadOnlyList<ScoreRow> Rows)
     {
         internal long DiagnosticRequest;
         internal long? DiagnosticBytes;
@@ -23,6 +23,7 @@ internal static class ScoreSaberFriends
     internal sealed record Selection(int PageNumber, int Total, int Offset, IReadOnlyList<ScoreRow> Rows,
         bool Complete, IReadOnlyList<ScoreRow> KnownRows, int KnownOffset, IReadOnlyList<ScoreRow>? UnfilteredRows)
     {
+        internal int Generation { get; init; }
         internal (ScoreRow Row, int Position, DateTimeOffset At)? CachedOwner { get; init; }
     }
 
@@ -47,18 +48,18 @@ internal static class ScoreSaberFriends
         if (hideNa && total > FullSnapshotLimit)
             throw new ProviderException("ScoreSaber Friends: Hide NA requires at most 24 results.", unsupported: true);
         if (total <= FullSnapshotLimit)
-            return Enumerable.Range(1, Math.Max(1, PageCount(total, LegacyPageSize)));
+            return Enumerable.Range(1, Math.Max(1, PageCount(total, NetworkPageSize)));
         var page = Math.Min(visualPage, PageCount(total, VisualPageSize));
         var offset = (page - 1) * VisualPageSize;
         var count = Math.Min(VisualPageSize, total - offset);
-        var first = offset / LegacyPageSize + 1;
-        var last = (offset + (count - 1)) / LegacyPageSize + 1;
+        var first = offset / NetworkPageSize + 1;
+        var last = (offset + (count - 1)) / NetworkPageSize + 1;
         return Enumerable.Range(first, last - first + 1);
     }
 
     private static int PageCount(int total, int size) => total == 0 ? 0 : (total - 1) / size + 1;
 
-    internal static Selection Select(int visualPage, int total, bool hideNa, IReadOnlyList<LegacyPage> pages)
+    internal static Selection Select(int visualPage, int total, bool hideNa, IReadOnlyList<NetworkPage> pages)
     {
         if (!RequiredPages(visualPage, total, hideNa).SequenceEqual(pages.Select(page => page.Number))
             || pages.Any(page => page.Total != total))
@@ -77,22 +78,33 @@ internal static class ScoreSaberFriends
         var number = Math.Min(visualPage, Math.Max(1, PageCount(total, VisualPageSize)));
         var offset = (number - 1) * VisualPageSize;
         return new Selection(number, total, offset,
-            rows.Skip(offset - (pages[0].Number - 1) * LegacyPageSize).Take(VisualPageSize).ToArray(),
-            complete, rows, (pages[0].Number - 1) * LegacyPageSize, unfiltered);
+            rows.Skip(offset - (pages[0].Number - 1) * NetworkPageSize).Take(VisualPageSize).ToArray(),
+            complete, rows, (pages[0].Number - 1) * NetworkPageSize, unfiltered);
     }
 
-    internal static LegacyPage Parse(string json, int page, ISet<string> members, ScoreSaberMapMetadata map)
+    internal static NetworkPage Parse(JObject root, int page, ISet<string> members, ScoreSaberMapMetadata map)
     {
-        var root = ScoreJson.Read(json);
-        if (map.RealmId != 1 || map.MaxScore is not > 0 || root["metadata"] is not JObject metadata
-            || root["scores"] is not JArray scores || Integer(metadata["page"]) != page
-            || Integer(metadata["itemsPerPage"]) != LegacyPageSize || Integer(metadata["total"]) is not long count
-            || count > members.Count || count < 0 || page < 1 || page > Math.Max(1, PageCount((int)count, LegacyPageSize))
-            || scores.Count != Math.Min(LegacyPageSize, count - (page - 1L) * LegacyPageSize))
+        if (!map.SupportsFriends || map.MaxScore is not > 0 || root["metadata"] is not JObject metadata
+            || root["data"] is not JArray scores || Integer(metadata["page"]) != page
+            || Integer(metadata["itemsPerPage"]) != NetworkPageSize || Integer(metadata["totalItems"]) is not long count
+            || count > members.Count || count < 0 || Integer(metadata["totalPages"]) != PageCount((int)count, NetworkPageSize)
+            || page < 1 || page > Math.Max(1, PageCount((int)count, NetworkPageSize))
+            || scores.Count != Math.Min(NetworkPageSize, count - (page - 1L) * NetworkPageSize))
             throw InvalidPage();
-        var rows = scores.Select(score => ParseScore(score, members, map)).ToArray();
+        var rows = new List<ScoreRow>(scores.Count);
+        foreach (var item in scores)
+        {
+            if (item is not JObject score || Integer(score["rank"]) is not (>= 1 and <= int.MaxValue)
+                || Integer(score["modifiedScore"]) is not >= 0 || ScoreJson.FiniteNumber(score["accuracy"]) == null
+                || score["mods"] is JArray mods && mods.Any(mod => mod.Type != JTokenType.String
+                    || mod.Value<string>() is not { Length: > 0 } name || name.Trim() != name))
+                throw InvalidPage();
+            var row = ScoreSaberProvider.ParseScore(score, includePp: map.Ranking == RankingStatus.Ranked);
+            if (!members.Contains(row.Player.ProfileId) || !TryId(row.ScoreId, out _)) throw InvalidPage();
+            rows.Add(row);
+        }
         ValidateOrder(rows);
-        return new LegacyPage(page, (int)count, rows);
+        return new NetworkPage(page, (int)count, rows);
     }
 
     internal static void ValidateOrder(IEnumerable<ScoreRow> rows)
@@ -108,59 +120,8 @@ internal static class ScoreSaberFriends
         }
     }
 
-    private static ScoreRow ParseScore(JToken score, ISet<string> members, ScoreSaberMapMetadata map)
-    {
-        if (score is not JObject || score["leaderboardPlayerInfo"] is not JObject player
-            || Integer(score["rank"]) is not long rank || rank < 1 || rank > int.MaxValue
-            || Integer(score["modifiedScore"]) is not long points || points < 0)
-            throw InvalidPage();
-        var id = ScoreJson.Id(player["id"]);
-        var scoreId = ScoreJson.Id(score["id"]);
-        if (!members.Contains(id) || !TryId(scoreId, out _)) throw InvalidPage();
-        var denominator = (Number(score["multiplier"]) ?? double.NaN) * map.MaxScore!.Value;
-        if (!(denominator > 0) || double.IsInfinity(denominator))
-            throw new JsonException("Invalid ScoreSaber Friends accuracy denominator.");
-        var accuracy = points / denominator;
-        var pp = Number(score["pp"]);
-        ScoreJson.Validate((int)rank, points, accuracy, pp);
-        var timestamp = ScoreJson.ReadString(score["timeSet"]);
-        var profile = ScoreJson.Profile(new JObject
-        {
-            ["country"] = ScoreJson.ReadString(player["country"]),
-            ["name"] = ScoreJson.ReadString(player["name"]),
-            ["avatar"] = ScoreJson.ReadString(player["profilePicture"])
-        }, RatingProvider.ScoreSaber);
-        var hmd = ScoreJson.Text(score["deviceHmd"]);
-        var hmdId = Count(score["hmd"]);
-        var left = ScoreJson.Text(score["deviceControllerLeft"]);
-        var right = ScoreJson.Text(score["deviceControllerRight"]);
-        var device = hmd != null || hmdId.HasValue || left != null || right != null
-            ? new ScoreDevice(hmd, hmdId, null, null, left, right) : null;
-        return new ScoreRow(new PlayerIdentity("ScoreSaber", id), scoreId, profile?.Name ?? "?",
-            (int)rank, points, accuracy, map.Ranking == RankingStatus.Ranked ? pp : null, timestamp,
-            Modifiers(score["modifiers"]), hasScoreSaberReplay: Boolean(score["hasReplay"]),
-            playDetails: new ScorePlayDetails(Count(score["badCuts"]), Count(score["missedNotes"]), null,
-                null, null, Boolean(score["fullCombo"]), device),
-            profile: profile, matchFields: new PlayMatchFields(Integer(score["baseScore"]) is long baseScore && baseScore >= 0
-                ? baseScore : null, ScoreDisplay.IsoTimestamp(timestamp), Count(score["maxCombo"])));
-    }
-
-    private static string? Modifiers(JToken? value)
-    {
-        if (value == null || value.Type == JTokenType.Null) return null;
-        var text = ScoreJson.ReadString(value) ?? throw InvalidPage();
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        var tokens = text.Split(',').Select(token => token.Trim()).ToArray();
-        if (tokens.Any(token => token.Length == 0)) throw InvalidPage();
-        return string.Join(",", tokens);
-    }
-
     private static long? Integer(JToken? token) => token?.Type == JTokenType.Integer
         && long.TryParse(token.ToString(Formatting.None), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture,
             out var value) ? value : null;
-    private static int? Count(JToken? token) => Integer(token) is >= 0 and <= int.MaxValue ? (int?)Integer(token) : null;
-    private static double? Number(JToken? token) => token?.Type is JTokenType.Integer or JTokenType.Float
-        ? token.Value<double>() : null;
-    private static bool? Boolean(JToken? token) => token?.Type == JTokenType.Boolean ? token.Value<bool>() : null;
     private static JsonException InvalidPage() => new JsonException("Invalid ScoreSaber Friends page or row.");
 }

@@ -256,7 +256,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         var url = provider switch
         {
             RatingProvider.BeatLeader => "https://api.beatleader.com/player/" + key + "?stats=false",
-            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/players/" + key + "/basic",
+            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/players/" + key + "/basic?" + ScoreSaberProvider.RealmParameter,
             RatingProvider.AccSaberReloaded => "https://api.accsaber.com/v1/users/" + key + "?statistics=true",
             _ => null
         };
@@ -305,6 +305,8 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
 
         var ss = provider == RatingProvider.ScoreSaber;
         var metrics = ss ? root["stats"] as JObject : root;
+        if (ss && metrics != null && Identifier(metrics["realmId"]) != ScoreSaberProvider.RealmId.ToString(CultureInfo.InvariantCulture))
+            metrics = null;
         var details = ScoreJson.Profile(root, provider);
         return new(provider, id, PlayerProfileState.Available, now, details?.Name, details?.Country,
             Rank(metrics?["rank"]), Rank(metrics?["countryRank"]), Total(metrics?[ss ? "totalPP" : "pp"]),

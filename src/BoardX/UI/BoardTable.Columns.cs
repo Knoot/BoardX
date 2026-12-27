@@ -70,7 +70,7 @@ internal sealed partial class BoardTable
     };
 
     private static ColumnSpec Rating(string header, RatingProvider provider, PointsColumns flag) =>
-        new(header, "8888.8?", "88888.8?", Right, table => (table._pointsColumns & flag) != 0, hasHint: true, rating: provider);
+        new(header, "8888.88*", "88888.88*", Right, table => (table._pointsColumns & flag) != 0, hasHint: true, rating: provider);
 
     private static int PointsColumn(RatingProvider provider) => provider switch
     {

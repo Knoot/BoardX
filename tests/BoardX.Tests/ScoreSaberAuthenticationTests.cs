@@ -19,9 +19,61 @@ public sealed class ScoreSaberAuthenticationTests
     private const string ScoreId = "7001";
     private const int Points = 900;
     private static readonly MapContext Map = new(new string('a', 40), "Hard", "Standard");
-    private static readonly ScoreSaberReadQuery Query = new(Map, 1, 1, 10, LeaderboardScope.Global);
-    private static readonly ScoreSaberScoreReference Reference = new(Map, 1, Owner, ScoreId, Points);
+    private static readonly ScoreSaberReadQuery Query = new(Map, 2, 1, 10, LeaderboardScope.Global);
+    private static readonly ScoreSaberScoreReference Reference = new(Map, 2, Owner, ScoreId, Points);
     private static readonly CancellationToken Token = CancellationToken.None;
+
+    [TestCase("success")]
+    [TestCase("foreignMember")]
+    [TestCase("ownerChanged")]
+    [TestCase("unauthorized")]
+    public void FriendsUsesPpv3AndOnlyThePostedMembership(string scenario) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.Create();
+        using var client = new HttpClient(server.Handler());
+        using var transport = new LeaderboardHttpTransport(client) { ScoreSaberCooldown = auth.Cooldown };
+        var menu = server.Open(auth);
+        var filter = ScoreSaberFriends.BuildFilter(Owner, new[] { Friend, AnotherFriend })!;
+        var query = new LeaderboardQuery(RatingProvider.ScoreSaber, Map, 1, LeaderboardScope.Following,
+            playerId: Owner).WithFriends(filter, false);
+        var map = new ScoreSaberMapMetadata(Map, "RANKED", 4, 2, 1000, 42);
+        var loader = new ScoreSaberFriendsLoader((q, page, members, metadata, token) =>
+            auth.ReadFriendsAsync(menu, q, page, members, metadata, transport, token),
+            q => auth.FriendsGeneration(menu, q));
+        Assert.That(auth.FriendsGeneration(menu, query), Is.Null);
+        await auth.StartAsync(menu);
+        Assert.That(auth.FriendsGeneration(menu, query.WithFriends(Owner, false)), Is.Null);
+        server.ViewerBody = new JObject
+        {
+            ["metadata"] = new JObject { ["page"] = 1, ["itemsPerPage"] = 12, ["totalPages"] = 1, ["totalItems"] = 1 },
+            ["data"] = new JArray(new JObject
+            {
+                ["player"] = new JObject { ["id"] = scenario == "foreignMember" ? OtherOwner : Friend },
+                ["id"] = ScoreId, ["modifiedScore"] = Points, ["rank"] = 15, ["pp"] = 412.5, ["accuracy"] = .9
+            })
+        };
+        if (scenario == "ownerChanged") server.Intercept = (_, _) => { server.Identity = OtherOwner; return null; };
+        if (scenario == "unauthorized") server.ViewerStatus = 401;
+        if (scenario == "success")
+        {
+            var result = await loader.LoadAsync(query, map, filter, false, Token);
+            Assert.That(result.Selection.Rows.Single().Pp, Is.EqualTo(412.5));
+            Assert.That((await loader.LoadAsync(query, map, filter, false, Token)).FromCache, Is.True);
+            server.Identity = OtherOwner;
+            await Assert.ThatAsync(async () => await loader.LoadAsync(query, map, filter, false, Token),
+                Throws.TypeOf<ProviderException>());
+        }
+        else
+            await Assert.ThatAsync(async () => await loader.LoadAsync(query, map, filter, false, Token),
+                Throws.TypeOf<ProviderException>());
+        if (scenario != "foreignMember") Assert.That(auth.FriendsGeneration(menu, query), Is.Null);
+        Assert.That(server.Requests, Has.Count.EqualTo(2));
+        var request = server.Requests.Last();
+        Assert.That(request.Uri.AbsoluteUri, Is.EqualTo($"https://scoresaber.com/api/v2/leaderboards/hash/{Map.Hash}/SoloStandard/5/scores?page=1&limit=12&sort=score&sortDirection=desc&realmId=2&pivot=friends"));
+        Assert.That((request.Session, request.Key), Is.EqualTo((SessionId, Key)));
+        Assert.That(server.Logs.Any(log => log.Contains("identityVerified")), Is.False);
+    });
 
     [Test]
     public void BackgroundExchangeDoesNotReadScoresAndSameOwnerSurvivesRestart() => CoreTests.OwnerThread.Run(async () =>
@@ -61,7 +113,7 @@ public sealed class ScoreSaberAuthenticationTests
         }), Is.True);
         var get = server.Requests[2];
         Assert.That(get.Uri.AbsoluteUri, Is.EqualTo("https://scoresaber.com/api/v2/leaderboards/hash/" + Map.Hash
-            + "/SoloStandard/5/scores?page=1&limit=10&sort=score&sortDirection=desc&realmId=1&includePlayerScore=true"));
+            + "/SoloStandard/5/scores?page=1&limit=10&sort=score&sortDirection=desc&realmId=2&includePlayerScore=true"));
         Assert.That(get.Session, Is.EqualTo(SessionId));
         Assert.That(get.Key, Is.EqualTo(Key));
         Assert.That(server.Requests[0].Session, Is.Null);
@@ -608,7 +660,7 @@ public sealed class ScoreSaberAuthenticationTests
         await auth.StartAsync(next);
         Assert.That(await auth.ReadViewerAsync(next, Query, Reference, false, Token), Is.Null);
         Assert.That(await auth.ReadViewerAsync(next, Query, null, false, Token), Is.Null);
-        Assert.That(await auth.ReadViewerAsync(next, Query, new ScoreSaberScoreReference(Map, 1, OtherOwner, ScoreId, Points),
+        Assert.That(await auth.ReadViewerAsync(next, Query, new ScoreSaberScoreReference(Map, 2, OtherOwner, ScoreId, Points),
             false, Token), Is.Not.Null);
         Assert.That(server.Requests.Select(r => r.Method), Is.EqualTo(new[] { "POST", "GET", "POST", "GET" }));
         Assert.That(server.Requests[3].Key, Is.EqualTo(newKey));
@@ -667,13 +719,13 @@ public sealed class ScoreSaberAuthenticationTests
     {
         Assert.Throws<ArgumentException>(() => new MapContext(new string('a', 39) + "?", "Hard", "Standard"));
         Assert.Throws<ArgumentException>(() => new MapContext(Map.Hash, "5?x", "Standard"));
-        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(new MapContext(Map.Hash, "Hard", "Standard?x"), 1, 1, 10, LeaderboardScope.Global));
-        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 2, 1, 10, LeaderboardScope.Global));
-        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 1, 0, 10, LeaderboardScope.Global));
-        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 1, 1, 101, LeaderboardScope.Global));
-        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 1, 1, 10, LeaderboardScope.Following));
-        var country = new ScoreSaberReadQuery(Map, 1, 2, 100, LeaderboardScope.Country);
-        Assert.That(country.Path, Does.EndWith("page=2&limit=100&sort=score&sortDirection=desc&realmId=1&includePlayerScore=true&scope=country"));
+        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(new MapContext(Map.Hash, "Hard", "Standard?x"), 2, 1, 10, LeaderboardScope.Global));
+        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 1, 1, 10, LeaderboardScope.Global));
+        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 2, 0, 10, LeaderboardScope.Global));
+        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 2, 1, 101, LeaderboardScope.Global));
+        Assert.Throws<ProviderException>(() => new ScoreSaberReadQuery(Map, 2, 1, 10, LeaderboardScope.Following));
+        var country = new ScoreSaberReadQuery(Map, 2, 2, 100, LeaderboardScope.Country);
+        Assert.That(country.Path, Does.EndWith("page=2&limit=100&sort=score&sortDirection=desc&realmId=2&includePlayerScore=true&scope=country"));
     }
 
     private static ScoreSaberFriendsSnapshot? Snapshot(string owner, params string?[] friends) =>

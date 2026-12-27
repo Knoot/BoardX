@@ -16,7 +16,7 @@ public sealed class PlayerProfileTests
 {
     private const string Id = "76561198000000001";
     private const string Bl = """{"id":"76561198000000001","name":"Test","country":"US","rank":101,"countryRank":11,"pp":1200.25}""";
-    private const string Ss = """{"id":76561198000000001,"name":"Test","country":"GB","stats":{"rank":202,"countryRank":22,"totalPP":2300.50,"realmId":7,"realmName":"Standard"}}""";
+    private const string Ss = """{"id":76561198000000001,"name":"Test","country":"GB","stats":{"rank":202,"countryRank":22,"totalPP":2300.50,"realmId":2,"realmName":"PPv3"}}""";
     private const string OverallId = "b0000000-0000-0000-0000-000000000005";
     private const string As = """
         {"id":"76561198000000001","country":"jp","name":"Test","xpRanking":1,"xpCountryRanking":2,
@@ -28,8 +28,21 @@ public sealed class PlayerProfileTests
          ]}
         """;
 
+    [Test]
+    public void WrongRealmKeepsCountryWithoutImportingProfileMetrics()
+    {
+        var body = JObject.Parse(Ss);
+        body["stats"]!["realmId"] = 1;
+        var result = PlayerProfileService.Parse(RatingProvider.ScoreSaber, Id, body.ToString(), default);
+        Assert.That(result.Country, Is.EqualTo("GB"));
+        Assert.That(result.ContextId, Is.Null);
+        Assert.That(result.GlobalRank, Is.Null);
+        Assert.That(result.CountryRank, Is.Null);
+        Assert.That(result.Total, Is.Null);
+    }
+
     [TestCase(RatingProvider.BeatLeader, Bl, 101, 11, 1200.25, "General", null)]
-    [TestCase(RatingProvider.ScoreSaber, Ss, 202, 22, 2300.50, "Standard", "7")]
+    [TestCase(RatingProvider.ScoreSaber, Ss, 202, 22, 2300.50, "PPv3", "2")]
     [TestCase(RatingProvider.AccSaberReloaded, As, 303, 33, 3400.75, "Overall", OverallId)]
     public void ReadsProviderMetrics(RatingProvider provider, string json, int rank, int countryRank, double total,
         string context, string? contextId)
@@ -185,6 +198,7 @@ public sealed class PlayerProfileTests
         });
     }
 
+    [TestCase(RatingProvider.ScoreSaber, Ss, "?realmId=2", "GB")]
     [TestCase(RatingProvider.BeatLeader, Bl, "?stats=false", "US")]
     [TestCase(RatingProvider.AccSaberReloaded, As, "?statistics=true", "JP")]
     public async Task ExpiredProfileStillResolvesCountryAndRefreshPreservesLastGoodData(

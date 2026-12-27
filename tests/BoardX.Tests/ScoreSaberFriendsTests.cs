@@ -31,31 +31,31 @@ public sealed class ScoreSaberFriendsTests
     [TestCase(25, 1, new[] { 1 })]
     [TestCase(25, 2, new[] { 1, 2 })]
     [TestCase(25, 3, new[] { 2, 3 })]
-    public void ConvertsVisualPageToLegacyPages(int total, int visualPage, int[] expected)
+    public void ConvertsVisualPageToNetworkPages(int total, int visualPage, int[] expected)
     {
         Assert.That(ScoreSaberFriends.RequiredPages(visualPage, total, false), Is.EqualTo(expected));
     }
 
     [Test]
-    public void MetadataUsesValidatedDefaultRealmAndRootMaxScore()
+    public void MetadataUsesValidatedPpv3RealmAndRootMaxScore()
     {
         var json = new JObject
         {
             ["id"] = 42,
             ["map"] = new JObject { ["hash"] = Map.Hash },
             ["difficulty"] = new JObject { ["difficulty"] = 7, ["gameMode"] = "SoloStandard" },
-            ["realm"] = new JObject { ["realmId"] = 1, ["leaderboardStatus"] = "RANKED" },
+            ["realm"] = new JObject { ["realmId"] = 2, ["leaderboardStatus"] = "RANKED" },
             ["legacyMaxScore"] = 100,
             ["maxScore"] = 200
         };
         var parsed = ScoreSaberRankingStatus.ParseMetadata(Map, json.ToString());
-        Assert.That((parsed.RealmId, parsed.MaxScore, parsed.LeaderboardId), Is.EqualTo((1, 200L, 42L)));
+        Assert.That((parsed.RealmId, parsed.MaxScore, parsed.LeaderboardId), Is.EqualTo((2, 200L, 42L)));
         json["maxScore"] = -1;
         Assert.That(ScoreSaberRankingStatus.ParseMetadata(Map, json.ToString()).MaxScore, Is.Null);
     }
 
     [Test]
-    public void LegacyAccuracyAndRankUseThePublishedFields()
+    public void Ppv3AccuracyAndRankUseThePublishedFields()
     {
         var row = Parse(Score(), 200).Rows.Single();
         Assert.That(row.Accuracy, Is.EqualTo(.75));
@@ -66,15 +66,15 @@ public sealed class ScoreSaberFriendsTests
         Assert.That(row.PlayDetails.Pauses, Is.Null);
     }
 
-    [TestCase(0, 150, 200)]
-    [TestCase(-1, 150, 200)]
-    [TestCase(1, -150, 200)]
-    [TestCase(1, 150, 0)]
-    [TestCase(.5, 150, 200)]
-    public void InvalidAccuracyRejectsThePage(double multiplier, int score, long maximum)
+    [TestCase(null, 150, 200)]
+    [TestCase(-1d, 150, 200)]
+    [TestCase(1d, -150, 200)]
+    [TestCase(1d, 150, 0)]
+    [TestCase(1.5d, 150, 200)]
+    public void InvalidAccuracyRejectsThePage(double? accuracy, int score, long maximum)
     {
         var input = Score();
-        input["multiplier"] = multiplier;
+        input["accuracy"] = accuracy;
         input["modifiedScore"] = score;
         Assert.Throws<JsonException>(() => Parse(input, maximum));
     }
@@ -84,7 +84,7 @@ public sealed class ScoreSaberFriendsTests
     {
         var first = Parse(Score(), 200).Rows.Single();
         var next = new ScoreRow(new PlayerIdentity("ScoreSaber", "2"), "123", "Other", 1100, 150, .75, null, null, "NAX");
-        var page = new ScoreSaberFriends.LegacyPage(1, 2, new[] { first, next });
+        var page = new ScoreSaberFriends.NetworkPage(1, 2, new[] { first, next });
         var selection = ScoreSaberFriends.Select(1, 2, true, new[] { page });
         Assert.That((selection.Total, selection.Offset, selection.Rows.Single()), Is.EqualTo((1, 0, next)));
         Assert.That(ScoreSaberFriends.Select(1, 2, false, new[] { page }).Rows, Is.EqualTo(new[] { first, next }));
@@ -100,7 +100,7 @@ public sealed class ScoreSaberFriendsTests
         try
         {
             var journal = new DiagnosticJournal(dir, "0.26.2", "1.40.8") { Mode = BoardRunMode.Normal };
-            var loader = new ScoreSaberFriendsLoader((_, page, _, _) => Task.FromResult(Response(page, 37)), journal: journal);
+            var loader = Loader((_, page, _, _) => Task.FromResult(Response(page, 37)), journal: journal);
             var query = Query(2);
             var loaded = await loader.LoadAsync(query, Metadata(), Filter(), false, default);
             var page = new LeaderboardPage(query, loaded.Selection.Rows.ToArray(), loaded.Selection.Total, loaded.RetrievedAt);
@@ -122,7 +122,7 @@ public sealed class ScoreSaberFriendsTests
     {
         var now = DateTimeOffset.UtcNow;
         var calls = new List<int>();
-        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+        var loader = Loader((_, page, _, _) =>
         {
             calls.Add(page);
             return Task.FromResult(Response(page, 37));
@@ -145,7 +145,7 @@ public sealed class ScoreSaberFriendsTests
     public async Task MembershipAndOwnerChangesInvalidateCachedPagesAndGateRealm()
     {
         var calls = 0;
-        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+        var loader = Loader((_, page, _, _) =>
         {
             calls++;
             return Task.FromResult(Response(page, 0));
@@ -154,7 +154,7 @@ public sealed class ScoreSaberFriendsTests
         var changed = Filter() + ",99";
         await loader.LoadAsync(Query(1), Metadata(), changed, false, default);
         await loader.LoadAsync(Query(1, "99"), Metadata(), changed, false, default);
-        Assert.ThrowsAsync<ProviderException>(() => loader.LoadAsync(Query(1, "99"), Metadata(2), changed, false, default));
+        Assert.ThrowsAsync<ProviderException>(() => loader.LoadAsync(Query(1, "99"), Metadata(1), changed, false, default));
         Assert.That(calls, Is.EqualTo(3));
     }
 
@@ -163,7 +163,7 @@ public sealed class ScoreSaberFriendsTests
     {
         var response = new TaskCompletionSource<string>();
         var calls = 0;
-        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+        var loader = Loader((_, page, _, _) =>
             ++calls == 1 ? response.Task : Task.FromResult(Response(page, 0)));
         using var cancelled = new CancellationTokenSource();
         var pending = loader.LoadAsync(Query(1), Metadata(), Filter(), false, cancelled.Token);
@@ -178,7 +178,7 @@ public sealed class ScoreSaberFriendsTests
     public void LargeHideNaStopsAfterDiscoveryAndMalformedBodiesAreRedacted()
     {
         var pages = new List<int>();
-        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+        var loader = Loader((_, page, _, _) =>
         {
             pages.Add(page);
             return Task.FromResult(Response(page, 25));
@@ -188,7 +188,7 @@ public sealed class ScoreSaberFriendsTests
         Assert.That(pages, Is.EqualTo(new[] { 1 }));
 
         var sensitiveBody = "{\"friends\":\"" + Filter() + "\"} ignored";
-        var bad = new ScoreSaberFriendsLoader((_, _, _, _) => Task.FromResult(sensitiveBody));
+        var bad = Loader((_, _, _, _) => Task.FromResult(sensitiveBody));
         var error = Assert.ThrowsAsync<ProviderException>(() => bad.LoadAsync(Query(1), Metadata(), Filter(), false, default));
         Assert.That(error!.ToString(), Does.Not.Contain(Owner).And.Not.Contain("ignored"));
     }
@@ -202,16 +202,16 @@ public sealed class ScoreSaberFriendsTests
         var calls = new List<int>();
         var metadata = new RatingMetadataCache((key, _) => Task.FromResult<RatingMapMetadata?>(
             new RatingMapMetadata(key, MapRanking.Ranked, "ranked", 1, false, default, "42",
-                ScoreSaberRealmId: 1, ScoreSaberMaxScore: 200)));
+                ScoreSaberRealmId: 2, ScoreSaberMaxScore: 200)));
         var session = new LeaderboardSession(new UnexpectedPrimary(), personal: new PersonalScoreLoader(new Local(), new UnexpectedPersonal()),
             metadata: metadata, blocks: new LeaderboardBlockCache())
         {
-            FriendsLoader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+            FriendsLoader = Loader((_, page, _, _) =>
             {
                 calls.Add(page);
                 var json = JObject.Parse(Response(page, 13));
                 if (page == 2 && !absent)
-                    json["scores"]![0]!["leaderboardPlayerInfo"]!["id"] = Owner;
+                    json["data"]![0]!["player"]!["id"] = Owner;
                 return Task.FromResult(json.ToString());
             })
         };
@@ -231,12 +231,11 @@ public sealed class ScoreSaberFriendsTests
     }
 
     [Test]
-    public void TransportRejectsInvalidFilterWithoutEchoingIt()
+    public void LoaderRejectsInvalidFilterWithoutEchoingIt()
     {
-        using var client = new HttpClient();
-        using var transport = new LeaderboardHttpTransport(client);
-        var exception = Assert.Throws<ProviderException>(() =>
-            transport.GetScoreSaberFriendsAsync(42, 1, Owner + "&unexpected=1", default));
+        var loader = Loader((_, _, _, _) => throw new AssertionException("Unexpected HTTP request"));
+        var exception = Assert.ThrowsAsync<ProviderException>(() =>
+            loader.LoadAsync(Query(1), Metadata(), Owner + "&unexpected=1", false, default));
         Assert.That(exception!.ToString(), Does.Not.Contain(Owner));
     }
 
@@ -268,9 +267,10 @@ public sealed class ScoreSaberFriendsTests
         var session = FriendsSession(page =>
         {
             var data = JObject.Parse(Response(page, 24));
-            var rows = (JArray)data["scores"]!;
+            var rows = (JArray)data["data"]!;
             for (var i = 0; i < rows.Count; i++)
-                rows[i]["modifiers"] = tokens[((page - 1) * 12 + i) % tokens.Length];
+                rows[i]["mods"] = new JArray(tokens[((page - 1) * 12 + i) % tokens.Length]
+                    .Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
             return data.ToString();
         });
         var query = Query(1).WithFriends(Filter(), true);
@@ -290,9 +290,9 @@ public sealed class ScoreSaberFriendsTests
         var session = FriendsSession(page =>
         {
             var data = JObject.Parse(ResponseWithOwner(page, 1, 1));
-            var row = (JObject)data["scores"]![0]!;
-            if (unknown) row.Remove("modifiers");
-            else row["modifiers"] = "NA";
+            var row = (JObject)data["data"]![0]!;
+            if (unknown) row.Remove("mods");
+            else row["mods"] = new JArray("NA");
             return data.ToString();
         });
         await session.ShowAsync(Query(1).WithFriends(Filter(), true));
@@ -309,7 +309,7 @@ public sealed class ScoreSaberFriendsTests
     {
         var response = new TaskCompletionSource<string>();
         var calls = 0;
-        var loader = new ScoreSaberFriendsLoader((_, page, _, _) =>
+        var loader = Loader((_, page, _, _) =>
             ++calls == 1 ? response.Task : Task.FromResult(Response(page, 0)));
         var pending = loader.LoadAsync(Query(1), Metadata(), Filter(), false, default);
         loader.Clear();
@@ -421,9 +421,9 @@ public sealed class ScoreSaberFriendsTests
     {
         var result = JObject.Parse(Response(page, total));
         var offset = position - (page - 1) * 12 - 1;
-        var rows = (JArray)result["scores"]!;
+        var rows = (JArray)result["data"]!;
         if (offset >= 0 && offset < rows.Count)
-            rows[offset]["leaderboardPlayerInfo"]!["id"] = Owner;
+            rows[offset]["player"]!["id"] = Owner;
         return result.ToString();
     }
 
@@ -431,11 +431,11 @@ public sealed class ScoreSaberFriendsTests
     {
         var metadata = new RatingMetadataCache((key, _) => Task.FromResult<RatingMapMetadata?>(
             new RatingMapMetadata(key, MapRanking.Ranked, "ranked", 1, false, default, "42",
-                ScoreSaberRealmId: 1, ScoreSaberMaxScore: 200)));
+                ScoreSaberRealmId: 2, ScoreSaberMaxScore: 200)));
         return new LeaderboardSession(new UnexpectedPrimary(),
             personal: new PersonalScoreLoader(new Local(), new FriendsPersonal()),
             metadata: metadata, blocks: new LeaderboardBlockCache())
-        { FriendsLoader = new ScoreSaberFriendsLoader((_, page, _, _) => Task.FromResult(response(page))) };
+        { FriendsLoader = Loader((_, page, _, _) => Task.FromResult(response(page))) };
     }
 
     private sealed class FriendsPersonal : IPersonalScoreProvider
@@ -445,7 +445,15 @@ public sealed class ScoreSaberFriendsTests
                 "900", 150, .75, null, null, null, rank: 1000));
     }
 
-    private static ScoreSaberMapMetadata Metadata(int realm = 1) => new(Map, "RANKED", 1, realm, 200, 42);
+    private static ScoreSaberFriendsLoader Loader(Func<long, int, string, CancellationToken, Task<string>> get,
+        Func<DateTimeOffset>? now = null, DiagnosticJournal? journal = null) =>
+        new(async (_, page, members, map, token) =>
+        {
+            var json = await get(map.LeaderboardId!.Value, page, string.Join(",", members), token);
+            return ScoreSaberFriends.Parse(ScoreJson.Read(json), page, members, map);
+        }, _ => 1, now, journal);
+
+    private static ScoreSaberMapMetadata Metadata(int realm = 2) => new(Map, "RANKED", 1, realm, 200, 42);
 
     private static string Filter() => ScoreSaberFriends.BuildFilter(Owner, Enumerable.Range(1, 40).Select(id => id.ToString()))!;
 
@@ -455,34 +463,34 @@ public sealed class ScoreSaberFriendsTests
         for (var index = (page - 1) * 12; index < Math.Min(total, page * 12); index++)
         {
             var score = Score();
-            score["modifiers"] = index == 12 ? "NA" : "";
+            score["mods"] = index == 12 ? new JArray("NA") : new JArray();
             score["id"] = index + 100;
             score["rank"] = index * 2 + 342;
             score["modifiedScore"] = 180 - index;
-            score["leaderboardPlayerInfo"]!["id"] = (index + 1).ToString();
+            score["player"]!["id"] = (index + 1).ToString();
             scores.Add(score);
         }
         return new JObject
         {
-            ["metadata"] = new JObject { ["page"] = page, ["itemsPerPage"] = 12, ["total"] = total },
-            ["scores"] = scores
+            ["metadata"] = new JObject { ["page"] = page, ["itemsPerPage"] = 12, ["totalItems"] = total, ["totalPages"] = (total + 11) / 12 },
+            ["data"] = scores
         }.ToString();
     }
 
     private static JObject Score() => new()
     {
-        ["id"] = 122, ["rank"] = 342, ["modifiedScore"] = 150, ["baseScore"] = 152,
-        ["multiplier"] = 1, ["modifiers"] = "FS, NA", ["leaderboardPlayerInfo"] = new JObject { ["id"] = Owner }
+        ["id"] = 122, ["rank"] = 342, ["modifiedScore"] = 150, ["unmodifiedScore"] = 152,
+        ["accuracy"] = .75, ["mods"] = new JArray("FS", "NA"), ["player"] = new JObject { ["id"] = Owner }
     };
 
-    private static ScoreSaberFriends.LegacyPage Parse(JObject score, long maxScore)
+    private static ScoreSaberFriends.NetworkPage Parse(JObject score, long maxScore)
     {
-        var metadata = new ScoreSaberMapMetadata(Map, "RANKED", 1, 1, maxScore, 42);
+        var metadata = new ScoreSaberMapMetadata(Map, "RANKED", 1, 2, maxScore, 42);
         var response = new JObject
         {
-            ["metadata"] = new JObject { ["page"] = 1, ["itemsPerPage"] = 12, ["total"] = 1 },
-            ["scores"] = new JArray(score)
+            ["metadata"] = new JObject { ["page"] = 1, ["itemsPerPage"] = 12, ["totalItems"] = 1, ["totalPages"] = 1 },
+            ["data"] = new JArray(score)
         };
-        return ScoreSaberFriends.Parse(response.ToString(), 1, new HashSet<string> { Owner }, metadata);
+        return ScoreSaberFriends.Parse(response, 1, new HashSet<string> { Owner }, metadata);
     }
 }

@@ -151,7 +151,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             personal: personal, pointsColumns: _columnSettings.Selection, metadata: cache,
             journal: _journal, blocks: blocks, missing: missing)
         {
-            FriendsLoader = new ScoreSaberFriendsLoader(_transport.GetScoreSaberFriendsAsync, journal: _journal, transport: _transport),
+            FriendsLoader = new ScoreSaberFriendsLoader((query, page, members, map, token) =>
+                _scoreSaberAuthentication.ReadFriendsAsync(_scoreSaberAuthMenu, query, page, members, map, _transport, token),
+                query => _scoreSaberAuthentication.FriendsGeneration(_scoreSaberAuthMenu, query), journal: _journal),
             AuthenticatedRatings = ReadAuthenticatedRatingsAsync,
             AuthenticationNeeded = () => StartAuthentication(recover: true)
         };

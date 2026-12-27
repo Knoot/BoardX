@@ -36,7 +36,7 @@ public sealed class EmbeddedPersonalScoreTests
         Assert.That(app.Loader.CacheCount, Is.Zero);
         var request = app.Expect("combined").Single();
         var country = scope == LeaderboardScope.Country ? "&scope=US" : "";
-        Assert.That(request.Query, Is.EqualTo("?page=1&limit=100&sort=score&sortDirection=desc" + country + "&realmId=1&includePlayerScore=true"));
+        Assert.That(request.Query, Is.EqualTo("?page=1&limit=100&sort=score&sortDirection=desc" + country + "&realmId=2&includePlayerScore=true"));
         await session.ShowAsync(app.Query(2, scope));
         Assert.That(session.Personal!.Score?.ScoreId, Is.EqualTo(ScoreId));
         Assert.That(session.Personal.Page.PageNumber, Is.EqualTo(2));
@@ -170,15 +170,15 @@ public sealed class EmbeddedPersonalScoreTests
     });
 
     [TestCase(null)]
-    [TestCase(2)]
+    [TestCase(1)]
     public void UnknownOrOtherRealmUsesPublicWithoutMetadataLookup(int? realm) => OnMenu(async () =>
     {
         using var app = new Harness { Realm = realm };
         await app.Start();
         await app.LoadYou(app.Query());
         app.Expect("public", "personal");
-        Assert.That(ScoreSaberReadQuery.ForCombined(app.Query(scope: LeaderboardScope.Following), 1), Is.Null);
-        Assert.That(ScoreSaberReadQuery.ForCombined(app.Query(scope: LeaderboardScope.Country, country: "country"), 1), Is.Null);
+        Assert.That(ScoreSaberReadQuery.ForCombined(app.Query(scope: LeaderboardScope.Following), 2), Is.Null);
+        Assert.That(ScoreSaberReadQuery.ForCombined(app.Query(scope: LeaderboardScope.Country, country: "country"), 2), Is.Null);
     });
 
     [Test]
@@ -222,10 +222,10 @@ public sealed class EmbeddedPersonalScoreTests
         await app.Start();
         var pending = app.LoadYou(app.Query());
         await app.RequestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
-        app.Realm = 2;
+        app.Realm = 1;
         app.HoldCombined!.SetResult(true);
         var result = await pending;
-        Assert.That(result.Page.ScoreSaberRealm, Is.EqualTo(2));
+        Assert.That(result.Page.ScoreSaberRealm, Is.EqualTo(1));
         Assert.That(result.Page.AuthenticatedScores, Is.False);
         Assert.That(result.Page.EmbeddedPersonal, Is.Null);
         Assert.That(app.Verified, Is.False);
@@ -238,7 +238,7 @@ public sealed class EmbeddedPersonalScoreTests
         var now = DateTimeOffset.UtcNow;
         var key = RatingMapKey.For(RatingProvider.ScoreSaber, Map);
         var cache = new RatingMetadataCache((query, _) => Task.FromResult<RatingMapMetadata?>(
-            new(query, MapRanking.Ranked, "ranked", 4, false, now, ScoreSaberRealmId: 1)), now: () => now);
+            new(query, MapRanking.Ranked, "ranked", 4, false, now, ScoreSaberRealmId: 2)), now: () => now);
         await cache.ResolveAsync(key, false, _ => { }, Token);
         now += TimeSpan.FromSeconds(119);
         using var app = new Harness(activeRealm: cache.GetScoreSaberRealmContext) { HoldCombined = new() };
@@ -278,7 +278,7 @@ public sealed class EmbeddedPersonalScoreTests
         Assert.That(session.State.Page, Is.SameAs(page));
         Assert.That(session.Personal?.EmbeddedPersonal, Is.Null);
         app.Expect("personal");
-        app.Realm = 1;
+        app.Realm = 2;
         Assert.That(app.Loader.CanReuse(page!, privateYou), Is.False);
         await session.ShowAsync(app.Query());
         app.Expect();
@@ -287,7 +287,7 @@ public sealed class EmbeddedPersonalScoreTests
     [Test]
     public void RealmRoundTripThroughUnknownDoesNotRestoreAnyOldBlockOrPersonal() => OnMenu(async () =>
     {
-        int? realm = 1;
+        int? realm = 2;
         var key = RatingMapKey.For(RatingProvider.ScoreSaber, Map);
         var metadata = new RatingMetadataCache((query, _) => Task.FromResult<RatingMapMetadata?>(
             new(query, MapRanking.Ranked, "ranked", 4, false, DateTimeOffset.UtcNow, ScoreSaberRealmId: realm)));
@@ -299,7 +299,7 @@ public sealed class EmbeddedPersonalScoreTests
         var firstPage = session.State.Page;
         var firstYou = session.Personal;
         app.Expect("public", "personal");
-        realm = 2;
+        realm = 1;
         await Confirm();
         realm = null;
         await Confirm();
@@ -316,14 +316,14 @@ public sealed class EmbeddedPersonalScoreTests
 
     [TestCase(false)]
     [TestCase(true)]
-    public void UnknownRealmPublicEvidenceNeverBecomesProofOfRealmOne(bool ordinary) => OnMenu(async () =>
+    public void UnknownRealmPublicEvidenceNeverBecomesProofOfRealmTwo(bool ordinary) => OnMenu(async () =>
     {
         using var app = new Harness { Realm = null, InPublicRows = ordinary };
         var first = await app.LoadYou(app.Query());
         Assert.That(first.Score?.ScoreId, Is.EqualTo(ScoreId));
         if (ordinary) app.Expect("public");
         else app.Expect("public", "personal");
-        app.Realm = 1;
+        app.Realm = 2;
         await app.Start();
         var next = await app.LoadYou(app.Query(11));
         Assert.That(next.Score?.ScoreId, Is.EqualTo(ScoreId));
@@ -341,7 +341,7 @@ public sealed class EmbeddedPersonalScoreTests
         app.Expect("public", "personal");
         await app.LoadYou(app.Query(11));
         app.Expect("public");
-        app.Realm = 2;
+        app.Realm = 1;
         app.Realm = null;
         app.NoPersonal = false;
         result = await app.LoadYou(app.Query());
@@ -359,12 +359,12 @@ public sealed class EmbeddedPersonalScoreTests
         var cache = new RatingMetadataCache((query, _) =>
         {
             loads++;
-            return Task.FromResult<RatingMapMetadata?>(new(query, MapRanking.Ranked, "ranked", 4, false, now, ScoreSaberRealmId: 1));
+            return Task.FromResult<RatingMapMetadata?>(new(query, MapRanking.Ranked, "ranked", 4, false, now, ScoreSaberRealmId: 2));
         }, now: () => now);
         Assert.That(cache.GetRecentScoreSaberRealm(Map), Is.Null);
         Assert.That(loads, Is.Zero);
         await cache.ResolveAsync(key, false, _ => { }, Token);
-        Assert.That(cache.GetRecentScoreSaberRealm(Map), Is.EqualTo(1));
+        Assert.That(cache.GetRecentScoreSaberRealm(Map), Is.EqualTo(2));
         Assert.That(cache.GetRecentScoreSaberRealm(new MapContext(Map.Hash, "Easy", Map.Mode)), Is.Null);
         now += TimeSpan.FromMinutes(2);
         Assert.That(cache.GetRecentScoreSaberRealm(Map), Is.Null);
@@ -700,8 +700,8 @@ public sealed class EmbeddedPersonalScoreTests
         internal ScoreSaberAuthentication.Menu Menu { get; private set; } = null!;
         internal string? Identity = Owner;
         internal string? Candidate;
-        private int? _realm = 1;
-        private int? _lastRealm = 1;
+        private int? _realm = 2;
+        private int? _lastRealm = 2;
         private long _realmRevision;
         internal int? Realm
         {
@@ -721,7 +721,7 @@ public sealed class EmbeddedPersonalScoreTests
         internal TaskCompletionSource<bool>? HoldCombined, HoldPublic;
         internal readonly TaskCompletionSource<bool> RequestEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Verified => _authEvents.Any(log => log.Contains("identityVerified"));
-        internal readonly ScoreSaberReadQuery ViewerQuery = new(Map, 1, 1, 10, LeaderboardScope.Global);
+        internal readonly ScoreSaberReadQuery ViewerQuery = new(Map, 2, 1, 10, LeaderboardScope.Global);
 
         internal Harness(RatingProvider provider = RatingProvider.ScoreSaber, DiagnosticJournal? journal = null,
             Func<MapContext, ScoreSaberRealmContext>? activeRealm = null)
@@ -768,7 +768,7 @@ public sealed class EmbeddedPersonalScoreTests
         internal async Task StartVerified()
         {
             await Start();
-            var score = await Auth.ReadViewerAsync(Menu, ViewerQuery, new ScoreSaberScoreReference(Map, 1, Owner, ScoreId, 900), false, Token);
+            var score = await Auth.ReadViewerAsync(Menu, ViewerQuery, new ScoreSaberScoreReference(Map, 2, Owner, ScoreId, 900), false, Token);
             Assert.That(score?.Id, Is.EqualTo(ScoreId));
             Expect("guarded");
         }
@@ -792,11 +792,13 @@ public sealed class EmbeddedPersonalScoreTests
             _requests.Add(new Request(kind, uri.AbsolutePath, uri.Query));
             Assert.That(uri.Scheme, Is.EqualTo("https"));
             Assert.That(uri.Host, Is.EqualTo(_provider == RatingProvider.ScoreSaber ? "scoresaber.com" : "api.beatleader.com"));
+            if (_provider == RatingProvider.ScoreSaber && kind is "personal" or "public")
+                Assert.That(args["realmId"], Is.EqualTo("2"));
             if (kind is "combined" or "guarded")
             {
                 Assert.That(message.Headers.GetValues("x-session-id").Single(), Is.EqualTo(SessionId));
                 Assert.That(message.Headers.GetValues("x-session-key").Single(), Is.EqualTo(SessionKey));
-                Assert.That(args["realmId"], Is.EqualTo("1"));
+                Assert.That(args["realmId"], Is.EqualTo("2"));
                 Assert.That(args, Does.Not.ContainKey("pivot"));
             }
             else Assert.That(message.Headers.Contains("x-session-id") || message.Headers.Contains("x-session-key"), Is.False);

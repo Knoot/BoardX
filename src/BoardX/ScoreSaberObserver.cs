@@ -31,10 +31,12 @@ internal sealed class ScoreSaberObserver : IDisposable
     {
         if (_targets.Count != 0 || _disposed) return false;
         var assembly = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "ScoreSaber");
-        var controller = assembly?.GetType("ScoreSaber.Features.Leaderboards.LeaderboardPresentationController");
+        var controller = assembly?.GetType("ScoreSaber.Features.Leaderboards.LeaderboardScreenCoordinator");
+        var legacy = assembly?.GetType("ScoreSaber.Features.Leaderboards.LeaderboardPresentationController");
         var state = assembly?.GetType("ScoreSaber.Features.Leaderboards.Domain.LeaderboardScreenState");
         var view = assembly?.GetType("ScoreSaber.Features.Leaderboards.Adapters.LeaderboardCore.ScoreSaberLeaderboardCoreViewController");
-        var target = state == null ? null : controller?.GetMethod("ShowLoadedLeaderboard", Flags, null, new[] { state }, null);
+        var target = state == null ? null : controller?.GetMethod("LeaderboardStateChanged", Flags, null, new[] { state }, null)
+            ?? legacy?.GetMethod("ShowLoadedLeaderboard", Flags, null, new[] { state }, null);
         var hide = view?.GetMethod("DidDeactivate", Flags, null, new[] { typeof(bool), typeof(bool) }, null);
         var activate = view?.GetMethod("DidActivate", Flags, null, new[] { typeof(bool), typeof(bool), typeof(bool) }, null);
         if (target == null || hide == null || activate == null) return false;
@@ -103,9 +105,26 @@ internal sealed class ScoreSaberObserver : IDisposable
             if (Read(instance, "_leaderboardViewController") is not ViewController view || !view.isActiveAndEnabled || !view.isActivated)
             { _diagnostic?.Invoke("originalInactive"); return; }
             var session = Read(instance, "_leaderboardSession");
-            if (!ReferenceEquals(Read(session, "CurrentState"), state) || !Equals(Read(state, "IsLoaded"), true))
-            { _diagnostic?.Invoke("publicationSuperseded"); return; }
             var scopeName = Read(session, "_scope")?.ToString();
+            if (Read(state, "IsLoaded") is bool loaded)
+            {
+                if (!loaded || !ReferenceEquals(Read(session, "CurrentState"), state))
+                { _diagnostic?.Invoke("publicationSuperseded"); return; }
+            }
+            else
+            {
+                // 3.5.7 publishes all states, including My Plays and transient loading.
+                if (!ReferenceEquals(Read(session, "_state"), state))
+                { _diagnostic?.Invoke("publicationSuperseded"); return; }
+                if (Read(state, "ViewingPlayerPlays") is not false || Read(session, "IsViewingPlayerPlays") is not false)
+                { _incompatible?.Invoke("unsupportedPlayerPlays"); return; }
+                var status = Read(state, "Status")?.ToString();
+                if (status == "Loading") return;
+                if (status is not ("Loaded" or "Empty"))
+                { _incompatible?.Invoke("unsupportedScreenState"); return; }
+                if (Read(state, "Scope")?.ToString() != scopeName)
+                { _diagnostic?.Invoke("publicationSuperseded"); return; }
+            }
             LeaderboardScope? scope = scopeName switch
             {
                 "Global" => LeaderboardScope.Global,
@@ -123,7 +142,15 @@ internal sealed class ScoreSaberObserver : IDisposable
                 || Read(session, "_page") is not int page || page < 1)
             { _incompatible?.Invoke("invalidPublishedMapOrPage"); return; }
             if (scope == null) { _incompatible?.Invoke("unsupportedScoreSaberScope"); return; }
-            if (!Equals(Read(Read(details, "Leaderboard"), "RealmId"), 1))
+            var board = Read(details, "Leaderboard");
+            var selectedRealm = Read(Read(session, "_realms"), "Id");
+            var reportedRealm = Read(board, "RealmId");
+            // PPv3 can return Default metadata for unranked maps. Only inherit that navigation
+            // when the original UI explicitly has PPv3 selected.
+            var unranked = Equals(selectedRealm, ScoreSaberProvider.RealmId) && Equals(reportedRealm, 1)
+                && Read(board, "Status")?.ToString() == "Unranked";
+            if (selectedRealm != null && !Equals(selectedRealm, ScoreSaberProvider.RealmId)
+                || !Equals(reportedRealm, ScoreSaberProvider.RealmId) && !unranked)
             { _incompatible?.Invoke("realmUnavailable"); return; }
             if (Read(settings, "hideNAScoresFromLeaderboard") is not bool hideNa)
             { _incompatible?.Invoke("hideNaUnavailable"); return; }
@@ -140,7 +167,7 @@ internal sealed class ScoreSaberObserver : IDisposable
 
             // Navigation is established before reading optional comparator data.
             _publish?.Invoke(key, page, scope.Value, hideNa, owner, null);
-            if (scope != LeaderboardScope.Global || hideNa) return;
+            if (scope != LeaderboardScope.Global || hideNa || unranked) return;
             if (Read(leaderboard, "Scores") is not IEnumerable scores) { _diagnostic?.Invoke("scoresUnavailable"); return; }
             var rows = new List<SnapshotRow>(10);
             foreach (var item in scores)

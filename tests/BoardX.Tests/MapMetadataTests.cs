@@ -29,7 +29,7 @@ public sealed class MapMetadataTests
         var metadataCalls = 0;
         using var client = new HttpClient(new Handler(request =>
         {
-            if (request.RequestUri!.Query.Length == 0)
+            if (request.RequestUri!.Query == "?realmId=2")
             {
                 ++metadataCalls;
                 return Info(ranked ? "RANKED" : "UNRANKED");
@@ -190,7 +190,7 @@ public sealed class MapMetadataTests
     {
         var info = ScoreSaberRankingStatus.ParseMetadata(Map(), Info(stars: new JValue(7.123456)));
         Assert.That(info.Provider, Is.EqualTo(RatingProvider.ScoreSaber));
-        Assert.That(info.Context, Is.EqualTo("active-realm"));
+        Assert.That(info.Context, Is.EqualTo("realm-2"));
         Assert.That(info.Map, Is.EqualTo(Map()));
         Assert.That(info.RawStatus, Is.EqualTo("RANKED"));
         Assert.That(info.Stars, Is.EqualTo(7.123456));
@@ -249,7 +249,7 @@ public sealed class MapMetadataTests
         using var client = new HttpClient(new Handler(request =>
         {
             ++calls;
-            if (request.RequestUri!.Query.Length == 0) return Info(stars: new JValue(7.123456));
+            if (request.RequestUri!.Query == "?realmId=2") return Info(stars: new JValue(7.123456));
             var page = JObject.Parse(Fixture("ss-page.json"));
             if (request.RequestUri.Query.Contains("page=2")) page["metadata"]!["page"] = 2;
             return page.ToString();

@@ -13,7 +13,7 @@ public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
     {
         if (originalPage < 1 || map.Mode != "Standard") return null;
         var compatible = scope == LeaderboardScope.Following ? observedHideNa == configuredHideNa : !observedHideNa;
-        // Installed SS uses v2 Limit=10. Legacy Friends REST pages (12) stay inside its loader.
+        // Installed SS uses v2 Limit=10. BoardX Friends network pages (12) stay inside its loader.
         var page = compatible ? originalPage : 1;
         var query = new LeaderboardQuery(RatingProvider.ScoreSaber, map, page, scope,
             playerId: scope == LeaderboardScope.Global ? null : owner);

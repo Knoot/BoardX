@@ -40,7 +40,7 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     public MapContext Map { get; }
     public int PageNumber { get; }
     public int PageSize { get; }
-    public string Context => Provider == RatingProvider.BeatLeader ? "general" : "active-realm";
+    public string Context => Provider == RatingProvider.BeatLeader ? "general" : ScoreSaberProvider.RealmContext;
     public LeaderboardScope Selection { get; }
     public string Scope => IsScoreSaberFriends ? "friends" : Selection.ToString().ToLowerInvariant();
     public string? Country { get; }
