@@ -13,15 +13,22 @@ public sealed class LeaderboardBlockCache
     private const int Capacity = 16;
     internal static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
     private readonly Dictionary<LeaderboardQuery, Block> _blocks = new();
-    private readonly Dictionary<LeaderboardQuery, (Task<Block> Load, CancellationToken Token)> _pending = new();
+    private readonly Dictionary<LeaderboardQuery, (Task<Block> Load, CancellationToken Token, ScoreSaberRealmContext Realm)> _pending = new();
     private readonly DiagnosticJournal? _journal;
     private readonly Func<DateTimeOffset> _now;
+    internal Func<MapContext, ScoreSaberRealmContext>? ActiveScoreSaberRealm { get; init; }
 
     public LeaderboardBlockCache(DiagnosticJournal? journal = null, Func<DateTimeOffset>? now = null)
     { _journal = journal; _now = now ?? (() => DateTimeOffset.UtcNow); }
 
     public int Count => _blocks.Count;
     internal static int BlockNumber(int rank) => (rank - 1) / BlockSize + 1;
+    internal static bool IsFresh(DateTimeOffset retrievedAt, DateTimeOffset now) =>
+        retrievedAt <= now && now - retrievedAt < Lifetime;
+
+    internal bool HasCompatibleContext(LeaderboardPage page) => page.Query.Provider != RatingProvider.ScoreSaber
+        || page.Query.IsScoreSaberFriends || ActiveScoreSaberRealm == null
+        || page.ScoreSaberContext.IsCompatibleWith(ActiveScoreSaberRealm(page.Map));
 
     internal async Task<LeaderboardPage> LoadVisualAsync(LeaderboardQuery query, ILeaderboardProvider provider, CancellationToken token)
     {
@@ -49,7 +56,7 @@ public sealed class LeaderboardBlockCache
             page.Total, page.RetrievedAt, page.Ranking, page.Metadata, page.BeatLeaderStars, page.BeatLeaderStatus)
         {
             DiagnosticBlock = page.DiagnosticBlock, EmbeddedPersonal = page.EmbeddedPersonal,
-            ScoreSaberRealm = page.ScoreSaberRealm, AuthenticatedScores = page.AuthenticatedScores
+            ScoreSaberContext = page.ScoreSaberContext, AuthenticatedScores = page.AuthenticatedScores
         };
     }
 
@@ -61,10 +68,12 @@ public sealed class LeaderboardBlockCache
             RecordReuse(cached, "block:hit");
             return cached;
         }
-        if (!_pending.TryGetValue(query, out var operation) || operation.Token.IsCancellationRequested)
+        var realm = query.Provider == RatingProvider.ScoreSaber ? ActiveScoreSaberRealm?.Invoke(query.Map) ?? default : default;
+        if (!_pending.TryGetValue(query, out var operation) || operation.Token.IsCancellationRequested
+            || !operation.Realm.IsCompatibleWith(realm))
         {
             Record("cache", "block:miss", query.Provider);
-            operation = (FetchAsync(query, provider, token), token);
+            operation = (FetchAsync(query, provider, token), token, realm);
             _pending[query] = operation;
         }
         else Record("cache", "block:deduplicated", query.Provider);
@@ -72,6 +81,7 @@ public sealed class LeaderboardBlockCache
         {
             var block = await operation.Load;
             token.ThrowIfCancellationRequested();
+            if (!HasCompatibleContext(block.Page)) throw new ProviderException("ScoreSaber realm changed during the score request.");
             return block;
         }
         finally
@@ -81,7 +91,10 @@ public sealed class LeaderboardBlockCache
         }
     }
 
-    internal ScoreRow? FindPlayer(SecondaryQuery query, bool requireGlobalPosition = false, string purpose = "enrichmentCandidate")
+    internal ScoreRow? FindPlayer(SecondaryQuery query, bool requireGlobalPosition = false, string purpose = "enrichmentCandidate") =>
+        FindPlayerWithOrigin(query, requireGlobalPosition, purpose)?.Row;
+
+    internal (ScoreRow Row, LeaderboardPage Page)? FindPlayerWithOrigin(SecondaryQuery query, bool requireGlobalPosition, string purpose)
     {
         ScoreRow? row = null;
         var latest = DateTimeOffset.MinValue;
@@ -99,19 +112,19 @@ public sealed class LeaderboardBlockCache
         }
         if (selected != null && row != null) Use(selected, row, purpose);
         Record("cache", row == null ? "blockPlayer:miss" : "blockPlayer:hit", query.Provider);
-        return row;
+        return row != null && selected != null ? (row, selected.Page) : null;
     }
 
-    internal (ScoreRow Row, DateTimeOffset RetrievedAt)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
+    internal (ScoreRow Row, LeaderboardPage Page)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
     {
-        (ScoreRow Row, DateTimeOffset RetrievedAt)? match = null;
+        (ScoreRow Row, LeaderboardPage Page)? match = null;
         Block? selected = null;
         foreach (var key in _blocks.Keys.Where(selection.SameSelection).ToArray())
         {
             var block = GetFresh(key);
             if (block == null || !block.Players.TryGetValue(playerId, out var candidate)) continue;
-            if (match == null || block.Page.RetrievedAt > match.Value.RetrievedAt)
-                { match = (candidate, block.Page.RetrievedAt); selected = block; }
+            if (match == null || block.Page.RetrievedAt > match.Value.Page.RetrievedAt)
+                { match = (candidate, block.Page); selected = block; }
         }
         if (selected != null && match is { } found) Use(selected, found.Row, "youCandidate");
         return match;
@@ -154,10 +167,12 @@ public sealed class LeaderboardBlockCache
     private Block? GetFresh(LeaderboardQuery key)
     {
         if (!_blocks.TryGetValue(key, out var block)) return null;
-        if (_now() - block.Page.RetrievedAt < Lifetime) return block;
-        End(block, "ttl");
+        var context = HasCompatibleContext(block.Page);
+        if (context && IsFresh(block.Page.RetrievedAt, _now())) return block;
+        var reason = context ? "ttl" : "contextChange";
+        End(block, reason);
         _blocks.Remove(key);
-        Record("cacheEvict", "block:ttl", key.Provider);
+        Record("cacheEvict", "block:" + reason, key.Provider);
         return null;
     }
 
@@ -166,6 +181,7 @@ public sealed class LeaderboardBlockCache
         var started = _journal?.OperationMode != BoardRunMode.Off && _journal != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
         var page = await provider.LoadAsync(query, token);
         token.ThrowIfCancellationRequested();
+        if (!HasCompatibleContext(page)) throw new ProviderException("ScoreSaber realm changed during the score request.");
         if (!query.Equals(page.Query) || page.Rows.Count > BlockSize) throw new InvalidOperationException("Provider returned a different block.");
         if (_blocks.Count >= Capacity && !_blocks.ContainsKey(query))
         {

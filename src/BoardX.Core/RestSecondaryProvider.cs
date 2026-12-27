@@ -21,6 +21,10 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     private readonly bool _checkScoreSaberMetadata;
     private readonly LeaderboardBlockCache? _blocks;
     private readonly PersonalNotFoundCache? _missing;
+    internal Func<MapContext, ScoreSaberRealmContext>? ActiveScoreSaberRealm { get; init; }
+    internal ScoreSaberRealmContext Realm(RatingProvider provider, MapContext map) => provider == RatingProvider.ScoreSaber
+        ? ActiveScoreSaberRealm?.Invoke(map) ?? default : default;
+    private ScoreSaberRealmContext Realm(SecondaryQuery query) => Realm(query.Provider, query.Map);
     public RestSecondaryProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? ssStatus = null,
         bool checkScoreSaberMetadata = true, LeaderboardBlockCache? blocks = null, PersonalNotFoundCache? missing = null)
     { _transport = transport; _ssStatus = ssStatus ?? new ScoreSaberRankingStatus(transport); _checkScoreSaberMetadata = checkScoreSaberMetadata;
@@ -28,8 +32,11 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     internal SecondaryScore? FindInBlocks(SecondaryQuery query)
     {
-        if (query.Provider == RatingProvider.AccSaberReloaded || _blocks?.FindPlayer(query) is not { } row || !row.Pp.HasValue) return null;
-        var score = ConvertRow(query, row);
+        if (query.Provider == RatingProvider.AccSaberReloaded
+            || _blocks?.FindPlayerWithOrigin(query, false, "enrichmentCandidate") is not { } match || !match.Row.Pp.HasValue) return null;
+        var row = match.Row;
+        var score = ConvertRow(query, row, match.Page.RetrievedAt);
+        score.ScoreSaberContext = match.Page.ScoreSaberContext;
         _blocks.LinkScore(score, row);
         return score;
     }
@@ -37,7 +44,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     internal void ConfirmBlockScore(SecondaryScore score, string purpose) => _blocks?.ConfirmScore(score, purpose);
 
     internal bool UsesSharedBlocks => _blocks != null;
-    internal bool HasConfirmedMiss(SecondaryQuery query) => _missing?.Contains(query, recordMiss: false) == true;
+    internal bool HasConfirmedMiss(SecondaryQuery query) => _missing?.Contains(query, recordMiss: false, realm: Realm(query)) == true;
 
     internal async Task<SecondaryTopPage> LoadRelativeAsync(RatingMapMetadata metadata, string anchor, CancellationToken token)
     {
@@ -74,7 +81,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
     }
 
     public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, true, cancellationToken);
-    internal Task<SecondaryScore?> LoadPersonalAsync(SecondaryQuery query, CancellationToken cancellationToken) => LoadAsync(query, false, cancellationToken);
+    internal Task<SecondaryScore?> LoadPersonalAsync(SecondaryQuery query, CancellationToken cancellationToken, Func<bool>? current = null) =>
+        LoadAsync(query, false, cancellationToken, current);
 
     internal Task<SecondaryTopPage> LoadTopAsync(RatingMapMetadata metadata, CancellationToken token) =>
         LoadRankBlockAsync(metadata, 1, "secondaryTop100", token);
@@ -92,12 +100,13 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             return _transport.Parse(key.Provider, purpose, () => ParseAccSaberTop(key, json, scores, blockNumber), value => value.Received, blockNumber, 100, json);
         }
         ILeaderboardProvider provider = key.Provider == RatingProvider.BeatLeader
-            ? new BeatLeaderProvider(_transport, blockPurpose: purpose) : new ScoreSaberProvider(_transport, loadMetadata: false, blockPurpose: purpose);
+            ? new BeatLeaderProvider(_transport, blockPurpose: purpose)
+            : new ScoreSaberProvider(_transport, loadMetadata: false, blockPurpose: purpose) { ActiveRealm = ActiveScoreSaberRealm };
         var queryForBlock = new LeaderboardQuery(key.Provider, key.Map, blockNumber, LeaderboardBlockCache.BlockSize);
         var shared = _blocks == null ? null : await _blocks.LoadAsync(queryForBlock, provider, token);
         var page = shared?.Page ?? await provider.LoadAsync(queryForBlock, token).ConfigureAwait(false);
         if (shared != null) _blocks!.RecordIndex(shared);
-        IndexRows(key, page.Rows, scores);
+        IndexRows(key, page.Rows, scores, page.RetrievedAt, page.ScoreSaberContext);
         if (shared != null && shared.Page.DiagnosticBlock != 0)
             foreach (var row in page.Rows)
                 if (scores.TryGetValue(row.Player.ProfileId, out var score) && score.ScoreId == row.ScoreId)
@@ -105,14 +114,17 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         return new SecondaryTopPage(scores, page.Total, page.Rows.Count);
     }
 
-    private static void IndexRows(RatingMapKey key, IEnumerable<ScoreRow> rows, Dictionary<string, SecondaryScore> scores)
+    private static void IndexRows(RatingMapKey key, IEnumerable<ScoreRow> rows, Dictionary<string, SecondaryScore> scores,
+        DateTimeOffset? retrievedAt = null, ScoreSaberRealmContext realm = default)
     {
         foreach (var row in rows)
         {
             var player = row.Player.ProfileId;
             if (!row.Pp.HasValue || scores.ContainsKey(player)) continue;
             var query = new SecondaryQuery(key.Provider, key.Map, player);
-            scores.Add(player, ConvertRow(query, row));
+            var score = ConvertRow(query, row, retrievedAt);
+            score.ScoreSaberContext = realm;
+            scores.Add(player, score);
         }
     }
 
@@ -147,7 +159,8 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         if (score.Points.HasValue && !scores.ContainsKey(player)) { score.DiagnosticIndex = sourceIndex; scores.Add(player, score); }
     }
 
-    private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken)
+    private async Task<SecondaryScore?> LoadAsync(SecondaryQuery query, bool requirePoints, CancellationToken cancellationToken,
+        Func<bool>? current = null)
     {
         var url = BuildUrl(query);
         var ranking = RankingStatus.Unknown;
@@ -161,17 +174,26 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
                 if (requirePoints && ranking != RankingStatus.Ranked) throw new ProviderException("ScoreSaber ranking status is unknown; PP is unavailable.");
             }
             cancellationToken.ThrowIfCancellationRequested();
-            if (_missing?.Contains(query) == true) return null;
+            var realm = Realm(query);
+            if (current?.Invoke() == false) throw new OperationCanceledException();
+            if (_missing?.Contains(query, realm: realm) == true) return null;
             var kind = requirePoints ? "personalFallback" : "primaryPersonal";
             string json;
-            try { json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind).ConfigureAwait(false); }
+            try
+            {
+                json = await _transport.GetAsync(query.Provider, () => url, cancellationToken, kind,
+                    canSend: () => current?.Invoke() != false && realm.IsCompatibleWith(Realm(query)));
+            }
             catch (ProviderException ex) when (ex.StatusCode == 404)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                _missing?.Store(query);
+                if (current?.Invoke() != false && realm == Realm(query)) _missing?.Store(query, realm);
                 return null;
             }
-            var score = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), _ => 1, response: json), cancellationToken).ConfigureAwait(false);
+            var score = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json), _ => 1, response: json), cancellationToken);
+            var confirmed = Realm(query);
+            if (!realm.IsCompatibleWith(confirmed) || current?.Invoke() == false) throw new OperationCanceledException();
+            score.ScoreSaberContext = realm == confirmed ? realm : new(null, realm.Revision);
             return _checkScoreSaberMetadata && query.Provider == RatingProvider.ScoreSaber && ranking != RankingStatus.Ranked
                 ? score.WithPoints(null) : score;
         }

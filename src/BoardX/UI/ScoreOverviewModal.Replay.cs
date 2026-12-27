@@ -34,15 +34,15 @@ internal sealed partial class ScoreOverviewModal
         {
             var index = i;
             _options[i] = Button(_replayContent, OptionLabels[i], ReplayIcon(i), 17 + i * 12, 22, 8, Color.white);
-            _options[i].Button.onClick.AddListener(() => replay?.Toggle(index));
+            _options[i].Button.onClick.AddListener(() => { if (VerifyAction()) replay?.Toggle(index); });
         }
         _watch = Button(_replayContent, "Watch replay", null, 26, 32, 22, Color.white);
         BoardTable.Place((RectTransform)_watch.Button.transform, 26, 32, 22, 7);
         _watchLabel = Label((RectTransform)_watch.Button.transform, "replay watch", "Watch replay", 0, 0, 22, 7, 3);
         _watchLabel.alignment = TextAlignmentOptions.Center;
-        _watch.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, false); });
+        _watch.Button.onClick.AddListener(() => { if (VerifyAction() && replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, false); });
         _save = Button(_replayContent, "Save replay", ReplayIcon(4), 51, 32, 7, Color.white);
-        _save.Button.onClick.AddListener(() => { if (replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, true); });
+        _save.Button.onClick.AddListener(() => { if (VerifyAction() && replay != null) _ = replay.Act(ReplayOwner.ScoreDetails, true); });
         _replayStatus = Label(_replayContent, "replay status", "", 4, 41, 70, 6, 2.8f);
         _replayStatus.alignment = TextAlignmentOptions.Center;
         _replayStatus.raycastTarget = true;

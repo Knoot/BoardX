@@ -325,7 +325,13 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     internal void RenderPersonal(PersonalScoreSnapshot snapshot)
     {
-        if (!ReferenceEquals(snapshot.Page, _page) || ReferenceEquals(_personal, snapshot) && !_myReplayInvalidated) return;
+        if (!ReferenceEquals(snapshot.Page, _page)) return;
+        if (snapshot.Status == PersonalStatus.Available && CanUsePersonal?.Invoke(snapshot) == false)
+        {
+            ClearPersonal();
+            return;
+        }
+        if (ReferenceEquals(_personal, snapshot) && !_myReplayInvalidated) return;
         var close = _overviewRow == -1 && (snapshot.Status != PersonalStatus.Available || !ReferenceEquals(snapshot.Score, _personal?.Score));
         _personal = snapshot;
         _myReplayInvalidated = false;
@@ -334,6 +340,30 @@ internal sealed partial class BoardTable : MonoBehaviour
         UpdateOwnRow();
         UpdateStatus();
         UpdateHints();
+    }
+
+    internal Func<PersonalScoreSnapshot, bool>? CanUsePersonal;
+    internal Action? CheckPersonal;
+
+    internal void ClearPersonal()
+    {
+        if (_personal == null) return;
+        _personal = null;
+        if (_overviewRow == -1) CloseOverview();
+        HideHint();
+        UpdateMyReplay();
+        UpdateOwnRow();
+        UpdateStatus();
+        UpdateHints();
+    }
+
+    private bool CanUseCurrentPersonal() => _personal is { Status: PersonalStatus.Available } snapshot
+        && CanUsePersonal?.Invoke(snapshot) != false;
+
+    internal void CheckPersonalInteraction()
+    {
+        CheckPersonal?.Invoke();
+        if (_personal is { Status: PersonalStatus.Available } && !CanUseCurrentPersonal()) ClearPersonal();
     }
 
     private void UpdateOwnRow()
@@ -453,17 +483,21 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     internal void OpenOverview(int index)
     {
+        if (index == -1) CheckPersonalInteraction();
         if (_page == null || OverviewParent == null || CanOpenOverview?.Invoke(_page) != true || _overview?.IsShown == true
+            || index == -1 && !CanUseCurrentPersonal()
             || ScoreOverview.Select(_page, _personal, index) is not { } score) return;
         try
         {
             HideHint();
             var page = _page;
+            var personal = index == -1 ? _personal : null;
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
             (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images, UpdateMyReplay))
                 .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
-                    () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true, Prestige, PrestigeOptions,
+                    () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true
+                        && (personal == null || CanUsePersonal?.Invoke(personal) != false), Prestige, PrestigeOptions,
                     () => VerifiedBeatLeaderProfile, () => ContextualPrestige(index));
             _overviewRow = index;
             UpdateMyReplay();
@@ -578,10 +612,14 @@ internal sealed partial class BoardTable : MonoBehaviour
     }
 }
 
-internal sealed class ScoreRowClick : MonoBehaviour, IPointerClickHandler
+internal sealed class ScoreRowClick : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler
 {
     internal BoardTable Table = null!;
     internal int Row;
+    public void OnPointerEnter(PointerEventData eventData)
+    {
+        if (Row == -1) Table.CheckPersonalInteraction();
+    }
     public void OnPointerClick(PointerEventData eventData)
     {
         if (eventData.button == PointerEventData.InputButton.Left) Table.OpenOverview(Row);

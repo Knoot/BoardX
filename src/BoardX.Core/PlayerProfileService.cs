@@ -108,6 +108,20 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         }
     }
 
+    internal bool CanUseBeatLeaderGlobalPlayer(string id)
+    {
+        lock (_gate)
+        {
+            var entry = _entries[(int)RatingProvider.BeatLeader];
+            if (_account != id || entry.Active != null || entry.PendingPlay != 0 || entry.Snapshot is not
+                { Provider: RatingProvider.BeatLeader, Context: "General", State: PlayerProfileState.Available,
+                    BeatLeaderShowBots: false } snapshot || snapshot.PlayerId != id
+                || snapshot.Details?.Platform is not (null or "steam")) return false;
+            var age = Now - snapshot.RetrievedAt;
+            return age >= TimeSpan.Zero && age < PositiveTtl;
+        }
+    }
+
     public async Task<PlayerProfileSnapshot> GetAsync(RatingProvider provider, string id, PlayerProfileRequest request,
         CancellationToken token)
     {

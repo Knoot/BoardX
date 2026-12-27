@@ -21,7 +21,7 @@ public sealed class SecondaryEnricher
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CacheEntry> _cache = new Dictionary<SecondaryQuery, CacheEntry>();
     private readonly Dictionary<(RatingMapKey Map, int Block, string Purpose), (DateTimeOffset Time, Task<SecondaryTopPage> Page,
-        CancellationToken Token, DiagnosticJournal.CacheUsage? Usage)> _top = new();
+        CancellationToken Token, DiagnosticJournal.CacheUsage? Usage, ScoreSaberRealmContext Realm)> _top = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly TimeSpan _budget;
     private readonly Action<SecondaryQuery, SecondaryCell>? _diagnostic;
@@ -52,6 +52,18 @@ public sealed class SecondaryEnricher
     {
         foreach (var key in _cache.Keys.Where(key => key.Provider == RatingProvider.ScoreSaber && key.Map.Equals(map)).ToArray())
             RemoveSecondary(key, "refresh");
+    }
+
+    private ScoreSaberRealmContext Realm(RatingProvider provider, MapContext map) =>
+        _provider is RestSecondaryProvider rest ? rest.Realm(provider, map) : default;
+
+    internal SecondaryRow CurrentRow(MapContext map, SecondaryRow row)
+    {
+        var cell = row.OtherRating;
+        if (cell.Provider != RatingProvider.ScoreSaber || cell.Status is SecondaryStatus.Hidden or SecondaryStatus.Loading
+            || cell.ScoreSaberContext.IsCompatibleWith(Realm(cell.Provider, map))) return row;
+        return new SecondaryRow(new SecondaryCell(cell.Provider, SecondaryStatus.Error, "ScoreSaber realm changed. Refresh to retry.")
+            { ScoreSaberContext = Realm(cell.Provider, map) }, row.AccSaber.WithPlayMatch(default));
     }
 
     public Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
@@ -86,7 +98,7 @@ public sealed class SecondaryEnricher
 
         SecondaryRow RefreshPlayMatches(int i)
         {
-            var input = rows[i];
+            var input = CurrentRow(page.Map, rows[i]);
             if (ReferenceEquals(publishedInputs[i], input)) return matchedRows[i];
             var primary = page.Rows[i];
             var otherScore = EvidenceScore(input.OtherRating);
@@ -119,7 +131,9 @@ public sealed class SecondaryEnricher
         for (var i = 0; i < rows.Length; ++i)
         {
             var retained = retainedRows?[i];
-            rows[i] = new SecondaryRow(RetainCompleted(otherCell, retained?.OtherRating),
+            var compatible = retained?.OtherRating is not { Provider: RatingProvider.ScoreSaber } retainedSs
+                || retainedSs.ScoreSaberContext.IsCompatibleWith(Realm(other, page.Map));
+            rows[i] = new SecondaryRow(RetainCompleted(otherCell, compatible ? retained?.OtherRating : null),
                 RetainCompleted(asCell, retained?.AccSaber));
         }
         cancellationToken.ThrowIfCancellationRequested();
@@ -153,12 +167,13 @@ public sealed class SecondaryEnricher
             {
                 if (metadata?.Ranking is MapRanking.Unranked or MapRanking.Unavailable)
                     _journal?.Record(mode, "rankExcluded", metadata.Ranking.ToString(), provider, count: rows.Length);
-                var cell = metadata?.Ranking switch
+                var reason = metadata?.Ranking switch
                 {
-                    MapRanking.Unranked => new SecondaryCell(provider, SecondaryStatus.Unranked, "This map does not award PP/AP."),
-                    MapRanking.Unavailable => new SecondaryCell(provider, SecondaryStatus.Unsupported, "Map unavailable from this provider."),
-                    _ => new SecondaryCell(provider, SecondaryStatus.UnknownMetric, "Ranking status unknown. Refresh to retry.")
+                    MapRanking.Unranked => (SecondaryStatus.Unranked, "This map does not award PP/AP."),
+                    MapRanking.Unavailable => (SecondaryStatus.Unsupported, "Map unavailable from this provider."),
+                    _ => (SecondaryStatus.UnknownMetric, "Ranking status unknown. Refresh to retry.")
                 };
+                var cell = new SecondaryCell(provider, reason.Item1, reason.Item2) { ScoreSaberContext = Realm(provider, page.Map) };
                 for (var i = 0; i < rows.Length; ++i)
                     rows[i] = first ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
                 changed(MatchedSnapshot());
@@ -206,12 +221,14 @@ public sealed class SecondaryEnricher
                     var provider = column == 0 ? other : RatingProvider.AccSaberReloaded;
                     var primary = page.Rows[i];
                     var query = new SecondaryQuery(provider, page.Map, primary.Player.ProfileId);
+                    var realm = Realm(provider, page.Map);
                     var lookedUp = false;
                     Outcome result;
                     if (!completed.TryGetValue(query, out result!))
                     {
                         if (refresh) RemoveSecondary(query, "refresh");
-                        if (_cache.TryGetValue(query, out var cached) && _now() - cached.CachedAt < TimeSpan.FromMinutes(2))
+                        if (_cache.TryGetValue(query, out var cached) && _now() - cached.CachedAt < TimeSpan.FromMinutes(2)
+                            && cached.Score.ScoreSaberContext.IsCompatibleWith(realm))
                         {
                             _journal?.Record(mode, "cache", "secondary:hit", provider, value: _cache.Count,
                                 data: mode != BoardRunMode.Off ? cached.Usage?.Hit() : null);
@@ -246,6 +263,7 @@ public sealed class SecondaryEnricher
                                     _journal?.Record(mode, "lookup", windowKind + ":missingTotals", provider);
                             }
                             if (top != null && top.Scores.TryGetValue(query.PlayerId, out var candidate)
+                                && candidate.ScoreSaberContext.IsCompatibleWith(Realm(provider, page.Map))
                                 && _identity.Match(primary.Player, candidate.Player).Status == IdentityMatch.ExactMatch)
                             {
                                 _journal?.Record(mode, "lookup", windowKind + ":hit", provider);
@@ -276,7 +294,7 @@ public sealed class SecondaryEnricher
                                 _journal?.Record(mode, "lookup", result.Score == null ? "personal:noScore" : "personal:score", provider);
                             }
                             budget.Token.ThrowIfCancellationRequested();
-                            if (result.Score != null)
+                            if (result.Score != null && result.Score.ScoreSaberContext.IsCompatibleWith(Realm(provider, page.Map)))
                             {
                                 if (!query.Equals(result.Score.Query)) throw new InvalidOperationException("Secondary provider returned a different query.");
                                 Store(query, result.Score);
@@ -287,7 +305,7 @@ public sealed class SecondaryEnricher
                     }
                     else _journal?.Record(mode, "cache", "secondary:deduplicated", provider, value: _cache.Count);
                     budget.Token.ThrowIfCancellationRequested();
-                    var cell = Match(provider, primary, result);
+                    var cell = Match(provider, primary, result, realm);
                     _journal?.Record(mode, "secondaryResult", cell.Status.ToString(), provider);
                     rows[i] = column == 0 ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
                     if (_diagnostic != null)
@@ -327,7 +345,9 @@ public sealed class SecondaryEnricher
         RatingMapMetadata metadata, int block, string kind, CancellationToken token, BoardRunMode mode)
     {
         var key = (metadata.Key, block, kind);
-        if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2))
+        var realm = Realm(metadata.Key.Provider, metadata.Key.Map);
+        if (!_top.TryGetValue(key, out var entry) || entry.Token.IsCancellationRequested || _now() - entry.Time >= TimeSpan.FromMinutes(2)
+            || !entry.Realm.IsCompatibleWith(realm))
         {
             _journal?.Record(mode, "cache", kind + ":miss", metadata.Key.Provider, value: _top.Count);
             if (_top.Count >= 12 && !_top.ContainsKey(key))
@@ -336,7 +356,7 @@ public sealed class SecondaryEnricher
                 RemoveTop(oldest, "capacity");
             }
             if (_top.ContainsKey(key)) RemoveTop(key, entry.Token.IsCancellationRequested ? "cancelled" : "ttl");
-            entry = (_now(), FetchTopAsync(provider, metadata, block, kind, token), token, _journal?.NewCacheUsage());
+            entry = (_now(), FetchTopAsync(provider, metadata, block, kind, token), token, _journal?.NewCacheUsage(), realm);
             _top[key] = entry;
         }
         else _journal?.Record(mode, "cache", kind + (entry.Page.IsCompleted ? ":hit" : ":deduplicated"), metadata.Key.Provider, value: _top.Count, data: mode != BoardRunMode.Off && entry.Page.IsCompleted ? entry.Usage?.Hit() : null);
@@ -344,7 +364,7 @@ public sealed class SecondaryEnricher
         {
             var page = await entry.Page;
             token.ThrowIfCancellationRequested();
-            return page;
+            return entry.Realm.IsCompatibleWith(Realm(metadata.Key.Provider, metadata.Key.Map)) ? page : null;
         }
         catch (Exception error) when (error is ProviderException || error is HttpRequestException
             || error is Newtonsoft.Json.JsonException || error is FormatException || error is InvalidCastException || error is OverflowException)
@@ -413,16 +433,17 @@ public sealed class SecondaryEnricher
     private static SecondaryScore? EvidenceScore(SecondaryCell cell) =>
         cell.Status is SecondaryStatus.Available or SecondaryStatus.UnknownMetric ? cell.Score : null;
 
-    private SecondaryCell Match(RatingProvider provider, ScoreRow primary, Outcome outcome)
+    private SecondaryCell Match(RatingProvider provider, ScoreRow primary, Outcome outcome, ScoreSaberRealmContext realm)
     {
-        if (outcome.Score == null) return new SecondaryCell(provider, outcome.Status, outcome.Reason);
+        if (outcome.Score == null) return new SecondaryCell(provider, outcome.Status, outcome.Reason) { ScoreSaberContext = realm };
         var match = _identity.Match(primary.Player, outcome.Score.Player);
         var status = match.Status == IdentityMatch.ExactMatch
             ? (outcome.Score.Points.HasValue ? SecondaryStatus.Available : SecondaryStatus.UnknownMetric) : SecondaryStatus.IdentityMismatch;
         var reason = status == SecondaryStatus.IdentityMismatch ? match.Reason : outcome.Score.Points.HasValue
             ? "Actual " + (provider == RatingProvider.AccSaberReloaded ? "AP" : "PP") + "; account ID matches."
             : "Score returned, but the API did not supply its points value.";
-        return new SecondaryCell(provider, status, reason, outcome.Score, match, outcome.FromCache);
+        return new SecondaryCell(provider, status, reason, outcome.Score, match, outcome.FromCache)
+            { ScoreSaberContext = outcome.Score.ScoreSaberContext };
     }
 
     private void Store(SecondaryQuery query, SecondaryScore score)

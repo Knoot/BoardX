@@ -15,7 +15,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     private readonly string _blockPurpose;
     private readonly ScoreSaberRankingStatus _status;
     private readonly bool _loadMetadata;
-    internal Func<MapContext, int?>? ActiveRealm { get; init; }
+    internal Func<MapContext, ScoreSaberRealmContext>? ActiveRealm { get; init; }
     internal Func<ScoreSaberReadQuery, CancellationToken, Task<LeaderboardPage?>>? CombinedScores { get; init; }
     public ScoreSaberProvider(LeaderboardHttpTransport transport, ScoreSaberRankingStatus? status = null, bool loadMetadata = true, string blockPurpose = "primaryBlock")
     { _transport = transport; _status = status ?? new ScoreSaberRankingStatus(transport); _loadMetadata = loadMetadata; _blockPurpose = blockPurpose; }
@@ -29,25 +29,32 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
         if (query.Selection == LeaderboardScope.Country && query.Country == null)
             throw new ProviderException("ScoreSaber: local profile country unavailable.", unsupported: true);
         var path = ScoresPath(query);
+        ScoreSaberRealmContext Realm() => ActiveRealm?.Invoke(query.Map) ?? default;
         try
         {
             var kind = query.PageSize == 100 ? _blockPurpose : "primary";
             LeaderboardPage? page = null;
             if (CombinedScores != null)
             {
-                if (ScoreSaberReadQuery.ForCombined(query, ActiveRealm?.Invoke(query.Map)) is { } route)
+                if (ScoreSaberReadQuery.ForCombined(query, Realm().Realm) is { } route)
                     page = await CombinedScores(route, cancellationToken);
                 else _transport.RecordEmbedded(query, "combinedContextUnavailable");
             }
             if (page == null)
             {
-                var realm = ActiveRealm?.Invoke(query.Map);
-                var json = await _transport.GetAsync(query.Provider, "https://scoresaber.com" + path, cancellationToken,
-                    kind: kind, page: query.PageNumber, pageSize: query.PageSize);
+                ScoreSaberRealmContext realm = default;
+                var json = await _transport.GetAsync(query.Provider, () =>
+                {
+                    realm = Realm();
+                    return "https://scoresaber.com" + path;
+                }, cancellationToken, kind, query.PageNumber, query.PageSize);
                 page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json),
                     value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken);
-                if (realm == ActiveRealm?.Invoke(query.Map)) page.ScoreSaberRealm = realm;
+                page.ScoreSaberContext = realm;
             }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!page.ScoreSaberContext.IsCompatibleWith(Realm()))
+                throw new ProviderException("ScoreSaber realm changed during the score request. Reopen the leaderboard.");
             if (!_loadMetadata) return page;
             ScoreSaberMapMetadata? metadata;
             try { metadata = await _status.LoadMetadataAsync(query.Map, cancellationToken).ConfigureAwait(false); }
@@ -61,7 +68,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
                     hasScoreSaberReplay: row.HasScoreSaberReplay, playDetails: row.PlayDetails, profile: row.Profile, matchFields: row.MatchFields));
             return new LeaderboardPage(query, rows, page.Total, page.RetrievedAt, status, metadata) { DiagnosticRequest = page.DiagnosticRequest,
                 DiagnosticBytes = page.DiagnosticBytes, DiagnosticHttpMs = page.DiagnosticHttpMs, DiagnosticParseMs = page.DiagnosticParseMs,
-                ScoreSaberRealm = page.ScoreSaberRealm, AuthenticatedScores = page.AuthenticatedScores, EmbeddedPersonal = page.EmbeddedPersonal };
+                ScoreSaberContext = page.ScoreSaberContext, AuthenticatedScores = page.AuthenticatedScores, EmbeddedPersonal = page.EmbeddedPersonal };
         }
         catch (ProviderException ex) when (ex.StatusCode == 404)
         { throw new ProviderException("No ScoreSaber leaderboard available for this map/difficulty.", 404, unsupported: true); }

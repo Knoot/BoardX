@@ -106,13 +106,13 @@ public sealed class BoardView : BSMLResourceViewController
     internal void SetPointsColumns(PointsColumns columns)
     {
         _pointsColumns = columns;
-        _table?.SetPointsColumns(columns);
         if (_session != null)
         {
             var load = _session.SetPointsColumnsAsync(columns);
-            if (_visible && !load.IsCompleted) LoadStarted?.Invoke(load);
+            if (_visible && !_session.TableLoad.IsCompleted) LoadStarted?.Invoke(_session.TableLoad);
             _ = ObserveAsync(load);
         }
+        _table?.SetPointsColumns(columns);
     }
 
     internal void SetScoreVisible(bool visible)
@@ -169,7 +169,12 @@ public sealed class BoardView : BSMLResourceViewController
             _table.LocalCover = LocalCover;
             _table.ResolveCoverLevel = () => ResolveCoverLevel?.Invoke();
             _table.CanOpenOverview = page => _visible && SettingsShown?.Invoke() != true
-                && Equals(page.Query, _query) && CanLoad?.Invoke() != false;
+                && Equals(page.Query, _query) && CanLoad?.Invoke() != false && _session?.CanUsePage(page) == true;
+            _table.CanUsePersonal = snapshot => _session?.CanUsePersonal(snapshot) == true;
+            _table.CheckPersonal = () =>
+            {
+                if (_visible && _session != null && CanLoad?.Invoke() != false) _ = ObserveAsync(_session.CheckDisplayedPersonal());
+            };
             _table.ScoreAnalytics = ScoreAnalytics;
             _table.Images = Images;
             _table.Prestige = Prestige;
@@ -392,13 +397,14 @@ public sealed class BoardView : BSMLResourceViewController
     {
         if (_session == null || !_parsed || CanLoad?.Invoke() == false) return;
         var load = _session.ShowAsync(_query, refresh);
-        LoadStarted?.Invoke(load);
+        LoadStarted?.Invoke(_session.TableLoad);
         _ = ObserveAsync(load);
         // Re-enabling after a parent toggle may preserve the same query/state.
         _table?.Render(_session.State, _provider);
         RenderRatings();
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
-        if (_session.Personal != null) _table?.RenderPersonal(_session.Personal);
+        if (_session.Personal is { } personal) _table?.RenderPersonal(personal);
+        else _table?.ClearPersonal();
         _table?.SetAvatarsVisible(true);
         _table?.SetMyReplayActive(true);
         QueueRenderingSnapshot();

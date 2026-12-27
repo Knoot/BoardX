@@ -75,13 +75,23 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         return _menu = new Menu(owner, friends, name, proof, journal, legacyStartup);
     }
 
-    internal sealed class CombinedRead(ScoreSaberAuthentication authentication, Menu menu, int generation, string owner)
+    internal sealed class CombinedRead(ScoreSaberAuthentication authentication, Menu menu, int generation, string owner,
+        ScoreSaberRealmContext context, Func<ScoreSaberRealmContext> activeRealm)
     {
         private bool _rejected;
 
-        internal bool CanUse => !_rejected && Current && authentication._identityConfirmed;
-        private bool Current => authentication.CurrentOwner(menu) == owner && authentication._generation == generation
-            && authentication._session != null;
+        internal bool CanUse => Current && authentication._identityConfirmed;
+        internal bool Current
+        {
+            get
+            {
+                // Once confirmation is lost, this particular private response cannot be restored.
+                if (_rejected) return false;
+                if (context != activeRealm() || authentication.CurrentOwner(menu) != owner
+                    || authentication._generation != generation || authentication._session == null) _rejected = true;
+                return !_rejected;
+            }
+        }
 
         internal void ObserveReference(ScoreRow candidate, string scoreId, long modifiedScore)
         {
@@ -100,10 +110,12 @@ internal sealed class ScoreSaberAuthentication : IDisposable
     }
 
     internal async Task<LeaderboardPage?> ReadCombinedAsync(Menu menu, ScoreSaberReadQuery query,
-        LeaderboardHttpTransport publicTransport, Func<int?> activeRealm, CancellationToken token)
+        LeaderboardHttpTransport publicTransport, Func<ScoreSaberRealmContext> activeRealm, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        var context = activeRealm();
         if (query.Ordinary is not { } ordinary || CurrentOwner(menu) is not { } owner || _session is not { } session
+            || context.Realm != query.Realm
             || (ordinary.Selection == LeaderboardScope.Country && ordinary.PlayerId != owner))
         {
             RecordCombined(menu, "combinedUnavailable");
@@ -116,20 +128,26 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         {
             var result = await publicTransport.WithScoreSaberScoresGateAsync<(LeaderboardPage Page, ScoreRow? Score, string Outcome)?>(async () =>
             {
-                if (!Current() || activeRealm() != query.Realm) return null;
+                if (!Current() || activeRealm() != context) return null;
                 return await _transport.Value.ReadCombinedAsync(query, session, owner, menu.Journal,
-                    () => { _reads++; RecordCombined(menu, "combinedSent"); }, stop.Token);
+                    () =>
+                    {
+                        publicTransport.CountNormalSend(menu.Journal?.OperationMode ?? BoardRunMode.Off);
+                        _reads++;
+                        RecordCombined(menu, "combinedSent");
+                    }, stop.Token);
             }, stop.Token);
             token.ThrowIfCancellationRequested();
-            if (result == null || activeRealm() is { } confirmed && confirmed != query.Realm)
+            var confirmed = activeRealm();
+            if (result == null || !context.IsCompatibleWith(confirmed))
             {
                 RecordCombined(menu, "combinedContextChanged");
                 return null;
             }
             var (page, score, outcome) = result.Value;
             page.AuthenticatedScores = true;
-            page.ScoreSaberRealm = query.Realm;
-            if (Current())
+            page.ScoreSaberContext = context;
+            if (Current() && confirmed == context)
             {
                 if (outcome == "ownerMismatch")
                 {
@@ -138,12 +156,13 @@ internal sealed class ScoreSaberAuthentication : IDisposable
                 }
                 else if (score != null)
                 {
-                    page.EmbeddedPersonal = new(ordinary, score, page.RetrievedAt, new CombinedRead(this, menu, generation, owner));
+                    page.EmbeddedPersonal = new(ordinary, score, page.RetrievedAt,
+                        new CombinedRead(this, menu, generation, owner, context, activeRealm));
                     RecordCombined(menu, _identityConfirmed ? "candidateReady" : "candidateQuarantined");
                 }
                 else RecordCombined(menu, outcome);
             }
-            else RecordCombined(menu, "candidateStale");
+            else RecordCombined(menu, confirmed != context ? "candidateRealmExpired" : "candidateStale");
             return page;
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)

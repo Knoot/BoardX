@@ -27,6 +27,7 @@ public sealed class SecondaryScore
     internal DiagnosticJournal.CacheUsage? DiagnosticCacheUsage { get; set; }
     internal long DiagnosticBlock { get; set; }
     internal int DiagnosticIndex { get; set; }
+    internal ScoreSaberRealmContext ScoreSaberContext { get; set; }
     public SecondaryQuery Query { get; }
     public PlayerIdentity Player { get; }
     public string ScoreId { get; }
@@ -61,7 +62,9 @@ public sealed class SecondaryScore
 
     internal SecondaryScore WithPoints(double? points) => new SecondaryScore(Query, Player, ScoreId, Score, Accuracy,
         points, Timeset, Modifiers, BeatLeaderScoreId, ScoreSaberScoreId, Rank, RetrievedAt, HasScoreSaberReplay,
-        PlayDetails, Profile, MatchFields, BeatLeaderReplayUri, ReplayLinkError);
+        PlayDetails, Profile, MatchFields, BeatLeaderReplayUri, ReplayLinkError)
+        { ScoreSaberContext = ScoreSaberContext, DiagnosticCacheUsage = DiagnosticCacheUsage,
+            DiagnosticBlock = DiagnosticBlock, DiagnosticIndex = DiagnosticIndex };
 }
 
 [Flags]
@@ -80,6 +83,7 @@ public readonly record struct PlayMatchResult(PlayMatchStatus Status, string? Re
 
 public sealed class SecondaryCell
 {
+    internal ScoreSaberRealmContext ScoreSaberContext { get; init; }
     public RatingProvider Provider { get; }
     public SecondaryStatus Status { get; }
     public SecondaryScore? Score { get; }
@@ -93,7 +97,7 @@ public sealed class SecondaryCell
     { Provider = provider; Status = status; Reason = reason; Score = score; IdentityMatch = identityMatch; FromCache = fromCache; MatchResult = matchResult; }
 
     internal SecondaryCell WithPlayMatch(PlayMatchResult match) => match.Equals(MatchResult) ? this
-        : new SecondaryCell(Provider, Status, Reason, Score, IdentityMatch, FromCache, match);
+        : new SecondaryCell(Provider, Status, Reason, Score, IdentityMatch, FromCache, match) { ScoreSaberContext = ScoreSaberContext };
 }
 
 public sealed class SecondaryRow

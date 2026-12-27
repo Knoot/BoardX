@@ -32,6 +32,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
     private int _metadataGeneration;
     internal Func<string?>? CurrentOwner { get; init; }
     internal Func<string, bool>? BotsHidden { get; init; }
+    internal Func<long>? AccountRevision { get; init; }
 
     internal void ClearMetadata(MapContext map)
     {
@@ -56,15 +57,21 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         var scope = query.Selection == LeaderboardScope.Following ? "friends" : query.Scope;
         var owner = CurrentOwner?.Invoke();
         // For Global, a nonempty player can change the bot filter. Only opt in with the same filter as player="".
-        var player = query.PlayerId ?? (query.Selection == LeaderboardScope.Global && owner != null
-            && BotsHidden?.Invoke(owner) == true ? owner : null);
-        var url = "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
-            + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/" + scope + "/page?player="
-            + Uri.EscapeDataString(player ?? "") + "&page="
-            + query.PageNumber.ToString(CultureInfo.InvariantCulture) + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
+        var global = query.Selection == LeaderboardScope.Global;
+        var revision = AccountRevision?.Invoke();
+        var player = global ? owner != null && BotsHidden?.Invoke(owner) == true ? owner : null : query.PlayerId;
+        string DispatchUrl()
+        {
+            if (global && player != null && (CurrentOwner?.Invoke() != player || AccountRevision?.Invoke() != revision
+                || BotsHidden?.Invoke(player) != true)) player = null;
+            return "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
+                + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/" + scope + "/page?player="
+                + Uri.EscapeDataString(player ?? "") + "&page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
+                + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
+        }
         var kind = query.PageSize == 100 ? _blockPurpose : "primary";
-        var json = await _transport.GetAsync(query.Provider, url, cancellationToken, kind: kind, page: query.PageNumber, pageSize: query.PageSize).ConfigureAwait(false);
-        var candidateOwner = owner == player ? owner : null;
+        var json = await _transport.GetAsync(query.Provider, DispatchUrl, cancellationToken, kind, query.PageNumber, query.PageSize);
+        var candidateOwner = owner == player && CurrentOwner?.Invoke() == owner && AccountRevision?.Invoke() == revision ? owner : null;
         var page = await Task.Run(() => _transport.Parse(query.Provider, kind, () => Parse(query, json, candidateOwner),
             value => value.Rows.Count, query.PageNumber, query.PageSize, json), cancellationToken).ConfigureAwait(false);
         if (!_loadStars) return page;
@@ -149,7 +156,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
     private LeaderboardPage Parse(LeaderboardQuery query, string json, string? owner)
     {
         var page = Parse(query, json, owner, out var outcome);
-        if (owner != null) _transport.RecordEmbedded(query, outcome);
+        if (CurrentOwner != null) _transport.RecordEmbedded(query, outcome);
         return page;
     }
 
@@ -206,32 +213,39 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         if (selection is not JObject score) return (null, "candidateInvalid");
         try
         {
-            if (ScoreJson.Id(score["playerId"]) != owner) return (null, "candidateOwnerMismatch");
-            var row = ParseScore(score);
-            if (page.Query.Selection == LeaderboardScope.Country && row.Profile?.Country != page.Query.Country
+            if (score["player"] is not JObject player || ScoreJson.Id(score["playerId"]) != owner
+                || ScoreJson.Id(player["id"]) != owner || ScoreJson.ReadString(player["platform"]) != "steam")
+                return (null, "candidateOwnerMismatch");
+            if (page.Query.Selection == LeaderboardScope.Country && ScoreJson.Country(player["country"]) != page.Query.Country
                 || page.Query.Selection != LeaderboardScope.Global && page.Query.PlayerId != owner
-                || score.Value<bool?>("validForGeneral") == false || score.Value<bool?>("banned") == true
-                || score["player"]?.Value<bool?>("bot") == true
-                || score["leaderboard"] is JObject leaderboard && FindDifficulty(page.Map, leaderboard) == null)
+                || !AllowsGeneral(score) || !AllowsGeneral(player))
                 return (null, "candidateScopeMismatch");
             var leaderboardId = ScoreJson.Text(score["leaderboardId"]);
-            if (leaderboardId == null || !ScoreSaberFriendsSnapshot.IsId(row.ScoreId) || row.ModifiedScore <= 0
+            if (leaderboardId == null || !MatchesSelection(page, data, score, leaderboardId, owner))
+                return (null, "candidateScopeMismatch");
+            var withPp = score["withPp"];
+            if (withPp?.Type != JTokenType.Boolean || withPp.Value<bool>() && ScoreJson.FiniteNumber(score["pp"]) == null)
+                return (null, "candidatePp");
+            foreach (var item in data)
+                if (item["withPp"] is { Type: JTokenType.Boolean } flag && flag.Value<bool>() != withPp.Value<bool>())
+                    return (null, "candidatePp");
+            var row = ParseScore(score);
+            if (ScoreDisplay.UnixSeconds(row.Timeset) == null) return (null, "candidateTime");
+            if (score["replay"] is not { Type: JTokenType.String or JTokenType.Null }
+                || score["replay"]!.Type == JTokenType.String && row.ReplayLinkError != null)
+                return (null, "candidateReplay");
+            if (row.Profile is not { Name: not null, Platform: not null, Country: not null,
+                    GlobalRank: not null, CountryRank: not null, TotalPp: not null, Prestige: not null }
+                || AvatarSource.From(row.Profile) == null) return (null, "candidateProfile");
+            if (!ScoreSaberFriendsSnapshot.IsId(row.ScoreId) || row.ModifiedScore <= 0
                 || score["rank"]?.Type != JTokenType.Integer || score["modifiedScore"]?.Type != JTokenType.Integer
-                || ScoreJson.FiniteNumber(score["accuracy"]) == null || score["withPp"]?.Type != JTokenType.Boolean
-                || score.Value<bool>("withPp") && ScoreJson.FiniteNumber(score["pp"]) == null
+                || ScoreJson.FiniteNumber(score["accuracy"]) == null
                 || row.MatchFields is not { BaseScore: > 0, PublishedAt: not null, MaxCombo: not null }
-                || row.Timeset == null || row.Modifiers == null
-                || score["replay"] is not { Type: JTokenType.String or JTokenType.Null }
+                || row.Modifiers == null
                 || row.PlayDetails is not { FullCombo: not null, BadCuts: not null, MissedNotes: not null,
                     BombCuts: not null, WallsHit: not null, Pauses: not null, Device: { HeadsetId: not null, ControllerId: not null },
-                    Analytics: { Platform: not null, FcAccuracy: not null, FcPp: not null } }
-                // The v3 projection may default these to zero even when Personal has real progression.
-                || row.Profile is not { Name: not null, AvatarUrl: not null, Platform: not null, Country: not null,
-                    GlobalRank: not null, CountryRank: not null, TotalPp: not null, Prestige: not null, Level: > 0, Experience: not null })
+                    Analytics: { Platform: not null, GameVersion: not null, ModVersion: not null, FcAccuracy: not null, FcPp: not null } })
                 return (null, "candidateIncomplete");
-            foreach (var item in data)
-                if (ScoreJson.Text(item["leaderboardId"]) is { } expected && expected != leaderboardId)
-                    return (null, "candidateScopeMismatch");
             return (row, "candidateReady");
         }
         catch (Exception error) when (error is JsonException or FormatException or OverflowException or ArgumentException
@@ -240,6 +254,52 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             return (null, "candidateInvalid");
         }
     }
+
+    private static bool AllowsGeneral(JObject value) => FlagAllows(value["validForGeneral"], true)
+        && FlagAllows(value["banned"], false) && FlagAllows(value["bot"], false);
+
+    private static bool FlagAllows(JToken? value, bool allowed) =>
+        value == null || value.Type == JTokenType.Boolean && value.Value<bool>() == allowed;
+
+    private static bool MatchesSelection(LeaderboardPage page, JArray data, JObject score, string id, string owner)
+    {
+        if (!MatchesMapFields(score, page.Map) || !MatchesLeaderboard(score, page.Map, id, out var bound)) return false;
+        for (var index = 0; index < data.Count; index++)
+        {
+            var item = (JObject)data[index];
+            var row = page.Rows[index];
+            if (row.Player.ProfileId == owner && row.ScoreId != ScoreJson.Id(score["id"])) return false;
+            if (item["leaderboardId"] is { Type: not JTokenType.Null } ordinaryId)
+            {
+                if (ScoreJson.Id(ordinaryId) != id) return false;
+                bound = true;
+            }
+            if (!MatchesMapFields(item, page.Map) || !MatchesLeaderboard(item, page.Map, id, out var ordinaryBound)) return false;
+            bound |= ordinaryBound;
+        }
+        return bound;
+    }
+
+    private static bool MatchesLeaderboard(JObject score, MapContext map, string id, out bool bound)
+    {
+        bound = false;
+        if (score["leaderboard"] is not { Type: not JTokenType.Null } token) return true;
+        if (token is not JObject leaderboard || !MatchesMapFields(leaderboard, map)) return false;
+        if (leaderboard["id"] is { Type: not JTokenType.Null } nestedId && ScoreJson.Id(nestedId) != id) return false;
+        if (leaderboard["song"] is { Type: not JTokenType.Null } song && (song is not JObject songObject
+            || !MatchesMapFields(songObject, map))) return false;
+        if (leaderboard["difficulty"] is { Type: not JTokenType.Null } difficulty && (difficulty is not JObject difficultyObject
+            || !MatchesMapFields(difficultyObject, map))) return false;
+        bound = leaderboard["id"] is { Type: not JTokenType.Null } && FindDifficulty(map, leaderboard) != null;
+        return true;
+    }
+
+    private static bool MatchesMapFields(JObject value, MapContext map) =>
+        MatchesField(value["hash"], map.Hash, StringComparison.OrdinalIgnoreCase)
+        && MatchesField(value["difficultyName"], map.Difficulty) && MatchesField(value["modeName"], map.Mode);
+
+    private static bool MatchesField(JToken? value, string expected, StringComparison comparison = StringComparison.Ordinal) =>
+        value == null || value.Type == JTokenType.Null || string.Equals(ScoreJson.ReadString(value), expected, comparison);
 
     internal static Uri? ReplayUri(JToken? token, out string? error)
     {

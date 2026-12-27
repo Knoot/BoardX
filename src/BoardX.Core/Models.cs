@@ -196,7 +196,8 @@ public sealed class ScoreRow
 public sealed class LeaderboardPage
 {
     internal EmbeddedPersonalScore? EmbeddedPersonal { get; set; }
-    internal int? ScoreSaberRealm { get; set; }
+    internal ScoreSaberRealmContext ScoreSaberContext { get; set; }
+    internal int? ScoreSaberRealm => ScoreSaberContext.Realm;
     internal bool AuthenticatedScores { get; set; }
     internal DiagnosticJournal.CacheUsage? DiagnosticCacheUsage { get; set; }
     internal long DiagnosticBlock { get; set; }

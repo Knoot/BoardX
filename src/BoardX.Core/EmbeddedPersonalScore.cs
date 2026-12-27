@@ -8,5 +8,5 @@ internal sealed record EmbeddedPersonalScore(LeaderboardQuery Selection, ScoreRo
 {
     internal bool AppliesTo(LeaderboardPage page, string owner, DateTimeOffset now) =>
         owner == Row.Player.ProfileId && Selection.SameSelection(page.Query)
-        && now - RetrievedAt < LeaderboardBlockCache.Lifetime;
+        && LeaderboardBlockCache.IsFresh(RetrievedAt, now);
 }

@@ -15,12 +15,10 @@ internal sealed partial class BoardLeaderboard
 #if BS_1_44_1
     private static readonly Guid SteamProviderModule = new("567f213d-f172-4441-be1d-cceff1e439ec");
     private static readonly Guid PlatformCoreModule = new("646c1b72-258d-4459-8872-c8b792a4decf");
-    private static readonly Guid ScoreSaberBaselineModule = new("491ba943-15a3-41bb-8ad8-49c01531fc6d");
 #else
     private static readonly Guid SteamProviderModule = new("7d33950a-aa13-46e8-9304-afb7c65b5739");
     private static readonly Guid PlatformModelModule = new("3bc255cf-ecf3-49b8-a487-3c9bd46e03d6");
     private static readonly Guid SteamworksModule = new("e61669c9-62e0-476b-b151-5c88c69ed38b");
-    private static readonly Guid ScoreSaberBaselineModule = new("7a9ca17f-a351-415a-8dfd-45b421c8dbe4");
 #endif
 
     private ScoreSaberAuthentication.Menu? _scoreSaberAuthMenu;
@@ -47,8 +45,7 @@ internal sealed partial class BoardLeaderboard
 #if BS_1_44_1
         if (_authPlatform == null || _authPlatform.vendor != Vendor.Valve) return;
         if (typeof(IPlatform).Module.ModuleVersionId != PlatformCoreModule
-            || _authPlatform.GetType().Module.ModuleVersionId != SteamProviderModule
-            || !ScoreSaberBaselineMatches())
+            || _authPlatform.GetType().Module.ModuleVersionId != SteamProviderModule)
         {
             ReportUnsupportedScoreSaberPlatform();
             return;
@@ -79,7 +76,7 @@ internal sealed partial class BoardLeaderboard
         if (_authPlatform?.GetType() != typeof(SteamPlatformUserModel) || initialBeatLeader == null) return;
         if (typeof(SteamPlatformUserModel).Module.ModuleVersionId != PlatformModelModule
             || typeof(SteamUser).Module.ModuleVersionId != SteamworksModule
-            || !HasSupportedLegacySteamProvider() || !ScoreSaberBaselineMatches())
+            || !HasSupportedLegacySteamProvider())
         {
             ReportUnsupportedScoreSaberPlatform();
             return;
@@ -132,14 +129,6 @@ internal sealed partial class BoardLeaderboard
         return false;
     }
 #endif
-
-    private static bool ScoreSaberBaselineMatches()
-    {
-        foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
-            if (assembly.GetName().Name == "ScoreSaber" && assembly.ManifestModule.ModuleVersionId != ScoreSaberBaselineModule)
-                return false;
-        return true;
-    }
 
     private void CloseScoreSaberAuthenticationMenu()
     {

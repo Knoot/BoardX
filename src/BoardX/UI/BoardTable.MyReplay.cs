@@ -51,6 +51,7 @@ internal sealed partial class BoardTable
         _myReplayButton.onClick.AddListener(() =>
         {
             if (!_myReplayActive || Replay is not { } replay) return;
+            CheckPersonalInteraction();
             UpdateMyReplay();
             if (_myReplayButton.interactable) _ = replay.Act(MyReplay, false);
         });
@@ -116,7 +117,7 @@ internal sealed partial class BoardTable
         && ReferenceEquals(page, _page) && _overview?.IsShown != true && CanOpenOverview?.Invoke(page) == true;
 
     private ScoreOverview? CurrentPersonalReplay() =>
-        PersonalReplay.Select(MyReplayQuery?.Invoke(), _page, _personal, LocalReplayPlayer?.Invoke());
+        CanUseCurrentPersonal() ? PersonalReplay.Select(MyReplayQuery?.Invoke(), _page, _personal, LocalReplayPlayer?.Invoke()) : null;
 
     internal void UpdateMyReplay()
     {
@@ -188,6 +189,7 @@ internal sealed partial class BoardTable
     internal void SetMyReplayPointerInside(bool inside)
     {
         inside = inside && _myReplayActive;
+        if (inside && !_myReplayPointerInside) CheckPersonalInteraction();
         if (_myReplayPointerInside == inside) return;
         _myReplayPointerInside = inside;
         PaintMyReplayHover();

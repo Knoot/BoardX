@@ -233,6 +233,124 @@ public sealed class EmbeddedPersonalScoreTests
     });
 
     [Test]
+    public void ExpiredRealmDuringCombinedKeepsDataAndCannotVerifySession() => OnMenu(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var key = RatingMapKey.For(RatingProvider.ScoreSaber, Map);
+        var cache = new RatingMetadataCache((query, _) => Task.FromResult<RatingMapMetadata?>(
+            new(query, MapRanking.Ranked, "ranked", 4, false, now, ScoreSaberRealmId: 1)), now: () => now);
+        await cache.ResolveAsync(key, false, _ => { }, Token);
+        now += TimeSpan.FromSeconds(119);
+        using var app = new Harness(activeRealm: cache.GetScoreSaberRealmContext) { HoldCombined = new() };
+        await app.Start();
+        var load = app.LoadYou(app.Query());
+        await app.RequestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        now += TimeSpan.FromSeconds(1);
+        app.HoldCombined.SetResult(true);
+        var result = await load;
+        Assert.That(result.Page.AuthenticatedScores, Is.True);
+        Assert.That(result.Page.EmbeddedPersonal, Is.Null);
+        Assert.That(result.Page.Rows.Single().Player.ProfileId, Is.EqualTo(Other));
+        Assert.That(result.Status, Is.EqualTo(PersonalStatus.Available));
+        Assert.That(app.Verified, Is.False);
+        app.Expect("combined", "personal");
+        await cache.ResolveAsync(key, true, _ => { }, Token);
+        result = await app.LoadYou(app.Query());
+        Assert.That(result.FromCache, Is.True);
+        Assert.That(result.EmbeddedPersonal, Is.Null);
+        app.Expect();
+    });
+
+    [Test]
+    public void RealmExpiryDetachesPrivateYouWhileKeepingFreshOrdinaryPage() => OnMenu(async () =>
+    {
+        using var app = new Harness();
+        await app.StartVerified();
+        var session = app.Session();
+        await session.ShowAsync(app.Query());
+        var page = session.State.Page;
+        var privateYou = session.Personal!;
+        app.Expect("combined");
+        app.Realm = null;
+        Assert.That(session.HasFreshPage(app.Query()), Is.True);
+        Assert.That(session.CanUsePersonal(privateYou), Is.False);
+        await session.CheckDisplayedPersonal();
+        Assert.That(session.State.Page, Is.SameAs(page));
+        Assert.That(session.Personal?.EmbeddedPersonal, Is.Null);
+        app.Expect("personal");
+        app.Realm = 1;
+        Assert.That(app.Loader.CanReuse(page!, privateYou), Is.False);
+        await session.ShowAsync(app.Query());
+        app.Expect();
+    });
+
+    [Test]
+    public void RealmRoundTripThroughUnknownDoesNotRestoreAnyOldBlockOrPersonal() => OnMenu(async () =>
+    {
+        int? realm = 1;
+        var key = RatingMapKey.For(RatingProvider.ScoreSaber, Map);
+        var metadata = new RatingMetadataCache((query, _) => Task.FromResult<RatingMapMetadata?>(
+            new(query, MapRanking.Ranked, "ranked", 4, false, DateTimeOffset.UtcNow, ScoreSaberRealmId: realm)));
+        Task<RatingMapMetadata?> Confirm() => metadata.ResolveAsync(key, true, _ => { }, Token);
+        await Confirm();
+        using var app = new Harness(activeRealm: metadata.GetScoreSaberRealmContext);
+        var session = app.Session();
+        await session.ShowAsync(app.Query());
+        var firstPage = session.State.Page;
+        var firstYou = session.Personal;
+        app.Expect("public", "personal");
+        realm = 2;
+        await Confirm();
+        realm = null;
+        await Confirm();
+        Assert.That(session.HasFreshPage(app.Query()), Is.False);
+        realm = 1;
+        await Confirm();
+        Assert.That(session.HasFreshPage(app.Query()), Is.False);
+        Assert.That(session.CanUsePersonal(firstYou!), Is.False);
+        await session.ShowAsync(app.Query());
+        Assert.That(session.State.Page, Is.Not.SameAs(firstPage));
+        Assert.That(session.Personal?.FromCache, Is.False);
+        app.Expect("public", "personal");
+    });
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void UnknownRealmPublicEvidenceNeverBecomesProofOfRealmOne(bool ordinary) => OnMenu(async () =>
+    {
+        using var app = new Harness { Realm = null, InPublicRows = ordinary };
+        var first = await app.LoadYou(app.Query());
+        Assert.That(first.Score?.ScoreId, Is.EqualTo(ScoreId));
+        if (ordinary) app.Expect("public");
+        else app.Expect("public", "personal");
+        app.Realm = 1;
+        await app.Start();
+        var next = await app.LoadYou(app.Query(11));
+        Assert.That(next.Score?.ScoreId, Is.EqualTo(ScoreId));
+        Assert.That(next.EmbeddedPersonal, Is.Null);
+        Assert.That(app.Verified, Is.False);
+        app.Expect("combined");
+    });
+
+    [Test]
+    public void ConfirmedPersonalAbsenceDoesNotCrossAnObservedRealmChange() => OnMenu(async () =>
+    {
+        using var app = new Harness { NoPersonal = true };
+        var result = await app.LoadYou(app.Query());
+        Assert.That(result.Status, Is.EqualTo(PersonalStatus.NotFound));
+        app.Expect("public", "personal");
+        await app.LoadYou(app.Query(11));
+        app.Expect("public");
+        app.Realm = 2;
+        app.Realm = null;
+        app.NoPersonal = false;
+        result = await app.LoadYou(app.Query());
+        Assert.That(result.Status, Is.EqualTo(PersonalStatus.Available));
+        Assert.That(result.Page.ScoreSaberRealm, Is.Null);
+        app.Expect("public", "personal");
+    });
+
+    [Test]
     public void RealmAdmissionUsesOnlyAlreadyLoadedFreshMetadata() => OnMenu(async () =>
     {
         var now = DateTimeOffset.UtcNow;
@@ -295,7 +413,7 @@ public sealed class EmbeddedPersonalScoreTests
     [TestCase(LeaderboardScope.Following, null)]
     public void CompleteBeatLeaderSelectionSuppliesYouWithOneRequest(LeaderboardScope scope, int? rank) => OnMenu(async () =>
     {
-        using var app = new Harness(RatingProvider.BeatLeader);
+        using var app = new Harness(RatingProvider.BeatLeader) { ShowBots = scope == LeaderboardScope.Global ? false : null };
         var result = await app.LoadYou(app.Query(scope: scope));
         Assert.That(result.EmbeddedPersonal, Is.Not.Null);
         Assert.That(result.Score!.Profile!.Level, Is.EqualTo(30));
@@ -316,6 +434,19 @@ public sealed class EmbeddedPersonalScoreTests
     [TestCase("wrongOwner")]
     [TestCase("wrongMap")]
     [TestCase("unknownPp")]
+    [TestCase("rootBot")]
+    [TestCase("invalidFlag")]
+    [TestCase("invalidTimeset")]
+    [TestCase("invalidReplay")]
+    [TestCase("missingReplay")]
+    [TestCase("invalidAvatar")]
+    [TestCase("wrongPlatform")]
+    [TestCase("conflictingPp")]
+    [TestCase("invalidPrestige")]
+    [TestCase("foreignNestedId")]
+    [TestCase("invalidRankType")]
+    [TestCase("invalidBaseScoreType")]
+    [TestCase("invalidControllerType")]
     public void BeatLeaderInsufficientSelectionLeavesPublicBlockAndFallsBack(string failure) => OnMenu(async () =>
     {
         using var app = new Harness(RatingProvider.BeatLeader) { Candidate = failure };
@@ -324,6 +455,194 @@ public sealed class EmbeddedPersonalScoreTests
         Assert.That(result.EmbeddedPersonal, Is.Null);
         Assert.That(result.Page.Total, Is.EqualTo(220));
         app.Expect("public", "personal");
+    });
+
+    [Test]
+    public void BeatLeaderConflictWithOrdinaryOwnerPreservesTheOrdinaryScore() => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader) { Candidate = "changedScore", InPublicRows = true };
+        var result = await app.LoadYou(app.Query());
+        Assert.That(result.Page.EmbeddedPersonal, Is.Null);
+        Assert.That(result.FromPage, Is.True);
+        Assert.That(result.Score?.ScoreId, Is.EqualTo(ScoreId));
+        app.Expect("public");
+    });
+
+    [TestCase("zeroProgress", 0, 0)]
+    [TestCase("missingProgress", null, null)]
+    [TestCase("partialProgress", 100, null)]
+    [TestCase("invalidProgress", null, null)]
+    public void BeatLeaderSelectionDoesNotRequireAccountProgress(string candidate, int? level, int? experience) => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader) { Candidate = candidate };
+        var result = await app.LoadYou(app.Query());
+        Assert.That(result.EmbeddedPersonal, Is.Not.Null);
+        Assert.That(result.Score!.Profile!.Prestige, Is.Zero);
+        Assert.That(result.Score.Profile.Level, Is.EqualTo(level));
+        Assert.That(result.Score.Profile.Experience, Is.EqualTo(experience));
+        app.Expect("public");
+    });
+
+    [TestCase(false, false, 0d)]
+    [TestCase(false, true, null)]
+    [TestCase(true, false, 0d)]
+    public void BeatLeaderSelectionPreservesZeroFalseAndExplicitNullReplay(bool replayNull, bool unranked, double? points) => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader) { ReplayNull = replayNull, Unranked = unranked, ZeroValues = true };
+        var result = await app.LoadYou(app.Query(2));
+        Assert.That(result.Page.Rows, Is.Empty);
+        Assert.That(result.EmbeddedPersonal, Is.Not.Null);
+        Assert.That(result.Score!.Points, Is.EqualTo(points));
+        Assert.That(result.Score.Modifiers, Is.Empty);
+        Assert.That(result.Score.PlayDetails.FullCombo, Is.False);
+        Assert.That(result.Score.PlayDetails.Device!.HeadsetId, Is.Zero);
+        Assert.That(result.Score.PlayDetails.Device.ControllerId, Is.Zero);
+        var score = PersonalReplay.Select(result.Page.Query, result.Page, result, Owner)!;
+        Assert.That(PersonalReplay.Unavailable(score, true), Is.Null);
+        Assert.That(score.ReplayUri == null, Is.EqualTo(replayNull));
+        Assert.That(ReplayRules.MatchesLocalBeatLeader(score, Owner, Map.Hash, Map.Difficulty, Map.Mode, () => 1767225600), Is.True);
+        app.Expect("public");
+    });
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void EmptyBeatLeaderBlockRequiresIndependentMapBinding(bool bound) => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader) { EmptyBlock = true, Candidate = bound ? "boundMap" : null };
+        var result = await app.LoadYou(app.Query());
+        Assert.That(result.Page.Rows, Is.Empty);
+        Assert.That(result.EmbeddedPersonal != null, Is.EqualTo(bound));
+        if (bound) app.Expect("public");
+        else app.Expect("public", "personal");
+    });
+
+    [Test]
+    public void BeatLeaderDetailsReplayAndMatchingHavePersonalParityWithoutProfileGet() => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader) { Candidate = "missingProgress" };
+        var embedded = await app.LoadYou(app.Query());
+        app.Expect("public");
+        app.Candidate = "absent";
+        var personal = await app.LoadYou(app.Query(11));
+        app.Expect("public", "personal");
+        var selected = ScoreOverview.Select(embedded.Page, embedded, -1)!;
+        var fallback = ScoreOverview.Select(personal.Page, personal, -1)!;
+        Assert.That(selected, Is.EqualTo(fallback with { Profile = fallback.Profile! with { Level = null, Experience = null } }));
+        Assert.That(PersonalReplay.SameResult(selected, fallback), Is.True);
+        Assert.That(ReplayRules.MatchesRemoteBeatLeader(selected, Map.Hash, Map.Difficulty, Map.Mode, selected.Timeset, () => 1767225600), Is.True);
+        var ss = JObject.Parse(ScoreSaberScore);
+        ss["id"] = "701";
+        ss["player"]!["id"] = Owner;
+        var other = RestSecondaryProvider.Parse(new(RatingProvider.ScoreSaber, Map, Owner), ss.ToString(Formatting.None));
+        var third = new SecondaryScore(new(RatingProvider.AccSaberReloaded, Map, Owner), other.Player, "702", 900, 0.91,
+            42, null, "FS", ScoreId, other.ScoreId, playDetails: other.PlayDetails, matchFields: other.MatchFields);
+        var match = new PlayMatchResolver();
+        Assert.That(match.Resolve(embedded.Score!, other, third).Status, Is.EqualTo(PlayMatchStatus.Linked));
+        Assert.That(match.Resolve(embedded.Score!, other, third), Is.EqualTo(match.Resolve(personal.Score!, other, third)));
+        var service = new PrestigeService(app.Transport);
+        var account = new PlayerProfileSnapshot(RatingProvider.BeatLeader, Owner, PlayerProfileState.Stale, DateTimeOffset.UtcNow,
+            Details: new ScoreProfile("US", []) { Prestige = 7, Level = 100, Experience = 0 });
+        Assert.That(PrestigeProgress.From(account.Details)?.Fill, Is.EqualTo(1));
+        Assert.That(await service.GetDetailsAsync(selected, account, null, new(true, true, true), Token), Is.Zero);
+        app.Expect();
+    });
+
+    [Test]
+    public void BeatLeaderGlobalRechecksPlayerAfterWaitingForTheTransport() => OnMenu(async () =>
+    {
+        using var app = new Harness(RatingProvider.BeatLeader);
+        var release = new TaskCompletionSource<bool>();
+        var occupy = app.Transport.WithScoreSaberScoresGateAsync(() => release.Task, Token);
+        var load = app.LoadYou(app.Query());
+        app.Expect();
+        app.ShowBots = true;
+        release.SetResult(true);
+        await occupy;
+        Assert.That((await load).EmbeddedPersonal, Is.Null);
+        Assert.That(app.Expect("public", "personal")[0].Query, Does.StartWith("?player=&"));
+    });
+
+    [TestCase(200, BoardRunMode.Normal, 1)]
+    [TestCase(500, BoardRunMode.Normal, 2)]
+    [TestCase(429, BoardRunMode.Normal, 1)]
+    [TestCase(200, BoardRunMode.Shadow, 0)]
+    [TestCase(200, BoardRunMode.Off, 0)]
+    public void CombinedDispatchCountAndJournalFollowActualSends(int status, BoardRunMode mode, int delta) => OnMenu(async () =>
+    {
+        var directory = Directory.CreateTempSubdirectory("boardx-combined-");
+        try
+        {
+            var journal = new DiagnosticJournal(directory.FullName, "0.27.1", "1.40.8") { Mode = mode };
+            using var app = new Harness(journal: journal) { CombinedStatus = status, HoldCombined = new() };
+            await app.StartVerified();
+            var query = app.Query();
+            var before = app.Transport.NormalRequestsSent;
+            var pending = app.Blocks.LoadVisualAsync(query, app.Primary, Token);
+            await app.RequestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            var during = app.Transport.NormalRequestsSent;
+            Assert.That(during - before, Is.EqualTo(mode == BoardRunMode.Normal ? 1 : 0));
+            app.Expect("combined");
+            app.HoldCombined.SetResult(true);
+            if (status == 429)
+            {
+                await Assert.ThatAsync(async () => await pending, Throws.TypeOf<ProviderException>());
+                await Assert.ThatAsync(async () => await app.Blocks.LoadVisualAsync(query, app.Primary, Token), Throws.TypeOf<ProviderException>());
+                app.Expect();
+            }
+            else
+            {
+                await pending;
+                if (status == 500) app.Expect("public");
+                else app.Expect();
+                await app.Blocks.LoadVisualAsync(query.WithPage(2), app.Primary, Token);
+                app.Expect();
+            }
+            Assert.That(app.Transport.NormalRequestsSent - before, Is.EqualTo(delta));
+            Assert.That(app.Transport.NormalRequestsSent - during, Is.EqualTo(status == 500 ? 1 : 0));
+            await journal.FinishAsync();
+            var raw = string.Join("\n", directory.GetFiles("*.jsonl").SelectMany(file => File.ReadLines(file.FullName)));
+            Assert.That(raw, Does.Not.Contain(Owner).And.Not.Contain(SessionKey).And.Not.Contain("includePlayerScore="));
+            var lines = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(JObject.Parse).ToArray();
+            var sends = lines.Where(row => row.Value<string>("kind") == "http" && row.Value<string>("detail") == "ssCombinedScores").ToArray();
+            Assert.That(sends, Has.Length.EqualTo(mode == BoardRunMode.Off ? 0 : 1));
+            if (status != 200 || mode == BoardRunMode.Off) return;
+            var request = sends.Single()["data"]!.Value<long>("request");
+            var block = lines.Single(row => row.Value<string>("kind") == "block" && row.Value<string>("detail") == "created");
+            Assert.That(block["data"]!.Value<long>("request"), Is.EqualTo(request));
+            Assert.That(block["data"]!.Value<long>("bodyBytes"), Is.EqualTo(sends.Single().Value<long>("value")));
+            Assert.That(block["data"]!.Value<double>("deserializeMs"), Is.GreaterThan(0));
+            Assert.That(lines.Where(row => row.Value<string>("kind") == "httpLifecycle" && row["data"]!.Value<long>("request") == request)
+                .Select(row => row.Value<string>("detail")), Is.EqualTo(new[] { "started", "finished" }));
+        }
+        finally { directory.Delete(recursive: true); }
+    });
+
+    [TestCase(false, 0)]
+    [TestCase(true, 1)]
+    public void CombinedCancellationCountsOnlyIfDispatched(bool afterSend, int delta) => OnMenu(async () =>
+    {
+        var directory = Directory.CreateTempSubdirectory("boardx-cancel-");
+        try
+        {
+            var journal = new DiagnosticJournal(directory.FullName, "0.27.1", "1.40.8") { Mode = BoardRunMode.Normal };
+            using var app = new Harness(journal: journal) { HoldCombined = new() };
+            await app.StartVerified();
+            using var stop = new CancellationTokenSource();
+            var release = new TaskCompletionSource<bool>();
+            var gate = afterSend ? Task.CompletedTask : app.Transport.WithScoreSaberScoresGateAsync(() => release.Task, Token);
+            var before = app.Transport.NormalRequestsSent;
+            var pending = app.LoadYou(app.Query(), stop.Token);
+            if (afterSend) await app.RequestEntered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            stop.Cancel();
+            release.SetResult(true);
+            await gate;
+            await Assert.ThatAsync(async () => await pending, Throws.InstanceOf<OperationCanceledException>());
+            if (afterSend) app.Expect("combined");
+            else app.Expect();
+            Assert.That(app.Transport.NormalRequestsSent - before, Is.EqualTo(delta));
+            await journal.FinishAsync();
+        }
+        finally { directory.Delete(recursive: true); }
     });
 
     [TestCase(null, false)]
@@ -369,42 +688,62 @@ public sealed class EmbeddedPersonalScoreTests
     {
         private readonly RatingProvider _provider;
         private readonly HttpClient _client;
+        private readonly DiagnosticJournal? _journal;
         private readonly GameProofCoordinator _proofs = new();
         private readonly List<Request> _requests = new();
         private readonly List<string> _authEvents = new();
         internal readonly LeaderboardHttpTransport Transport;
         internal readonly ScoreSaberAuthentication Auth;
-        internal readonly LeaderboardBlockCache Blocks = new();
+        internal readonly LeaderboardBlockCache Blocks;
         internal readonly PrimaryLeaderboardProvider Primary;
         internal readonly PersonalScoreLoader Loader;
         internal ScoreSaberAuthentication.Menu Menu { get; private set; } = null!;
         internal string? Identity = Owner;
         internal string? Candidate;
-        internal int? Realm = 1;
+        private int? _realm = 1;
+        private int? _lastRealm = 1;
+        private long _realmRevision;
+        internal int? Realm
+        {
+            get => _realm;
+            set
+            {
+                if (value is int realm && realm != _lastRealm) { _lastRealm = realm; _realmRevision++; }
+                _realm = value;
+            }
+        }
+
+        private ScoreSaberRealmContext RealmContext => new(_realm, _realmRevision);
         internal bool? ShowBots = false;
         internal int CombinedStatus = 200;
         internal int Proofs;
-        internal bool BadOrdinary, InPublicRows, InCombinedRows, NoPersonal;
+        internal bool BadOrdinary, InPublicRows, InCombinedRows, NoPersonal, EmptyBlock, ReplayNull, Unranked, ZeroValues;
         internal TaskCompletionSource<bool>? HoldCombined, HoldPublic;
         internal readonly TaskCompletionSource<bool> RequestEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal bool Verified => _authEvents.Any(log => log.Contains("identityVerified"));
         internal readonly ScoreSaberReadQuery ViewerQuery = new(Map, 1, 1, 10, LeaderboardScope.Global);
 
-        internal Harness(RatingProvider provider = RatingProvider.ScoreSaber)
+        internal Harness(RatingProvider provider = RatingProvider.ScoreSaber, DiagnosticJournal? journal = null,
+            Func<MapContext, ScoreSaberRealmContext>? activeRealm = null)
         {
             _provider = provider;
+            _journal = journal;
+            activeRealm ??= _ => RealmContext;
+            Blocks = new(journal) { ActiveScoreSaberRealm = activeRealm };
             Auth = new(_proofs, _authEvents.Add, cooldown => new(cooldown, new Handler(Reply)));
             _client = new(new Handler(Reply));
-            Transport = new(_client) { ScoreSaberCooldown = Auth.Cooldown };
+            Transport = new(_client, journal: journal) { ScoreSaberCooldown = Auth.Cooldown };
             Primary = new(new BeatLeaderProvider(Transport) { CurrentOwner = () => Identity, BotsHidden = _ => ShowBots == false },
                 new ScoreSaberProvider(Transport, loadMetadata: false)
                 {
-                    ActiveRealm = _ => Realm,
+                    ActiveRealm = activeRealm,
                     CombinedScores = (query, token) => Menu == null ? Task.FromResult<LeaderboardPage?>(null)
-                        : Auth.ReadCombinedAsync(Menu, query, Transport, () => Realm, token)
+                        : Auth.ReadCombinedAsync(Menu, query, Transport, () => activeRealm(query.Map), token)
                 });
-            Loader = new(this, new PersonalScoreProvider(new RestSecondaryProvider(Transport, checkScoreSaberMetadata: false)), blocks: Blocks)
-                { ActiveScoreSaberRealm = _ => Realm, CurrentOwner = () => Identity };
+            var rest = new RestSecondaryProvider(Transport, checkScoreSaberMetadata: false, missing: new PersonalNotFoundCache())
+                { ActiveScoreSaberRealm = activeRealm };
+            Loader = new(this, new PersonalScoreProvider(rest), blocks: Blocks)
+                { ActiveScoreSaberRealm = activeRealm, CurrentOwner = () => Identity };
         }
 
         internal LeaderboardQuery Query(int page = 1, LeaderboardScope scope = LeaderboardScope.Global, string country = "US") =>
@@ -421,7 +760,7 @@ public sealed class EmbeddedPersonalScoreTests
         internal async Task Start()
         {
             Menu = Auth.OpenMenu(() => Identity, owner => ScoreSaberFriendsSnapshot.Read(owner, () => 0, _ => null),
-                _ => "Synthetic player", _ => { Proofs++; return Task.FromResult<string?>("synthetic-proof"); })!;
+                _ => "Synthetic player", _ => { Proofs++; return Task.FromResult<string?>("synthetic-proof"); }, _journal)!;
             await Auth.StartAsync(Menu);
             if (Proofs == 1 && _requests.Any(request => request.Kind == "exchange")) Expect("exchange");
         }
@@ -481,7 +820,8 @@ public sealed class EmbeddedPersonalScoreTests
                     ["page"] = int.Parse(args["page"]), ["itemsPerPage"] = size, ["totalItems"] = 220,
                     ["totalPages"] = (220 + size - 1) / size, ["total"] = 220
                 },
-                ["data"] = kind == "combined" && BadOrdinary ? new JObject() : new JArray(Score(ordinary ? Owner : Other))
+                ["data"] = kind == "combined" && BadOrdinary ? new JObject()
+                    : EmptyBlock ? new JArray() : new JArray(Score(ordinary ? Owner : Other))
             };
             if (kind is "combined" or "guarded" || _provider == RatingProvider.BeatLeader)
                 envelope[_provider == RatingProvider.ScoreSaber ? "playerScore" : "selection"] = kind == "guarded" ? Score(Owner) : Viewer();
@@ -496,14 +836,34 @@ public sealed class EmbeddedPersonalScoreTests
             switch (Candidate)
             {
                 case "incomplete" when _provider == RatingProvider.BeatLeader:
-                    viewer["player"]!["level"] = 0;
-                    viewer["player"]!["experience"] = 0;
-                    break;
+                    viewer.Remove("maxCombo"); break;
+                case "zeroProgress": viewer["player"]!["level"] = 0; viewer["player"]!["experience"] = 0; break;
+                case "missingProgress": ((JObject)viewer["player"]!).Remove("level"); ((JObject)viewer["player"]!).Remove("experience"); break;
+                case "partialProgress": viewer["player"]!["level"] = 100; viewer["player"]!["experience"] = JValue.CreateNull(); break;
+                case "invalidProgress": viewer["player"]!["level"] = 101; viewer["player"]!["experience"] = "0"; break;
                 case "incomplete": viewer.Remove("hasReplay"); break;
                 case "changedScore": viewer["id"] = "999"; break;
                 case "wrongCountry": viewer["player"]!["country"] = "GB"; break;
                 case "wrongMap": viewer["leaderboard"] = new JObject { ["song"] = new JObject { ["hash"] = new string('b', 40) } }; break;
+                case "boundMap": viewer["leaderboard"] = new JObject
+                    {
+                        ["id"] = viewer["leaderboardId"]!.DeepClone(), ["song"] = new JObject { ["hash"] = Map.Hash },
+                        ["difficulty"] = new JObject { ["difficultyName"] = Map.Difficulty, ["modeName"] = Map.Mode }
+                    }; break;
                 case "unknownPp": viewer.Remove("withPp"); break;
+                case "rootBot": viewer["bot"] = true; break;
+                case "invalidFlag": viewer["banned"] = "false"; break;
+                case "invalidTimeset": viewer["timeset"] = ""; break;
+                case "invalidReplay": viewer["replay"] = "http://example.org/replays/synthetic.bsor"; break;
+                case "missingReplay": viewer.Remove("replay"); break;
+                case "invalidAvatar": viewer["player"]!["avatar"] = ""; break;
+                case "wrongPlatform": viewer["player"]!["platform"] = "oculus"; break;
+                case "conflictingPp": viewer["withPp"] = false; break;
+                case "invalidPrestige": viewer["player"]!["prestige"] = 11; break;
+                case "foreignNestedId": viewer["leaderboard"] = new JObject { ["id"] = "foreign" }; break;
+                case "invalidRankType": viewer["rank"] = "158"; break;
+                case "invalidBaseScoreType": viewer["baseScore"] = "880"; break;
+                case "invalidControllerType": viewer["controller"] = "64"; break;
             }
             return viewer;
         }
@@ -514,6 +874,15 @@ public sealed class EmbeddedPersonalScoreTests
             score["id"] = owner == Owner ? ScoreId : "502";
             score["player"]!["id"] = owner;
             if (_provider == RatingProvider.BeatLeader) score["playerId"] = owner;
+            if (ReplayNull) score["replay"] = JValue.CreateNull();
+            if (Unranked) score["withPp"] = false;
+            if (ZeroValues)
+            {
+                score["pp"] = 0;
+                score["hmd"] = 0;
+                score["controller"] = 0;
+                score["modifiers"] = "";
+            }
             if (owner != Owner) score["rank"] = 1;
             return score;
         }

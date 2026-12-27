@@ -73,7 +73,7 @@ internal sealed partial class ScoreOverviewModal
         var hover = input.gameObject.AddComponent<ScoreMetricHover>();
         hover.Changed = over =>
         {
-            if (!IsShown || _tab != 0 || _current == null) return;
+            if (!IsShown || _tab != 0 || _current == null || over && !VerifyAction()) return;
             if (index == 4)
             {
                 _accuracyHover = over;

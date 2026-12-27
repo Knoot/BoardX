@@ -22,8 +22,8 @@ public sealed class PersonalScoreTests
         public Func<SecondaryQuery, CancellationToken, Task<SecondaryScore?>> Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q));
         public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken token) { ++Calls; return Load(query, token); }
     }
-    private static SecondaryScore Score(SecondaryQuery q, string id = Id, string platform = "steam") =>
-        new(q, new PlayerIdentity("BeatLeader", id, platform), "personal", 96000, .96, 124, "time", "", rank: 43);
+    private static SecondaryScore Score(SecondaryQuery q, string id = Id, string platform = "steam", DateTimeOffset? at = null) =>
+        new(q, new PlayerIdentity("BeatLeader", id, platform), "personal", 96000, .96, 124, "time", "", rank: 43, retrievedAt: at);
 
     [Test]
     public async Task MissingIdentityMakesNoRequest()
@@ -74,7 +74,7 @@ public sealed class PersonalScoreTests
     public async Task PositiveCacheExpiresRefreshesAndSeparatesPlayers()
     {
         var local = new Local(); var provider = new Provider(); var now = DateTimeOffset.UtcNow;
-        provider.Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q, q.PlayerId));
+        provider.Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q, q.PlayerId, at: now));
         var loader = new PersonalScoreLoader(local, provider, () => now);
         await loader.LoadAsync(Page(), false, CancellationToken.None);
         Assert.That((await loader.LoadAsync(Page(), false, CancellationToken.None)).FromCache, Is.True);
@@ -230,7 +230,12 @@ public sealed class PersonalScoreTests
             LeaderboardScope.Country, changed == "country" ? "GB" : "US", changed == "owner" ? "other" : Id);
         var result = await loader.LoadAsync(ScopedPage(selection, now), false, CancellationToken.None);
         Assert.That(result.ScopeRank, Is.Null);
-        Assert.That(result.Status, Is.EqualTo(PersonalStatus.Available));
+        Assert.That(result.Status, Is.EqualTo(changed == "owner" ? PersonalStatus.IdentityMismatch : PersonalStatus.Available));
+        if (changed == "owner")
+        {
+            Assert.That(result.Score, Is.Null);
+            Assert.That(provider.Calls, Is.Zero);
+        }
     }
 
     [Test]

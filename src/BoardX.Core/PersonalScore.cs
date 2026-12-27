@@ -21,6 +21,8 @@ public sealed class PersonalScoreProvider : IPersonalScoreProvider
     private readonly RestSecondaryProvider _provider;
     public PersonalScoreProvider(RestSecondaryProvider provider) => _provider = provider;
     public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken token) => _provider.LoadPersonalAsync(query, token);
+    internal Task<SecondaryScore?> LoadAsync(SecondaryQuery query, Func<bool> current, CancellationToken token) =>
+        _provider.LoadPersonalAsync(query, token, current);
 }
 
 public enum PersonalStatus { Loading, Available, NoIdentity, NotFound, IdentityMismatch, Unsupported, Error }
@@ -39,6 +41,7 @@ public sealed class ScopeRank
 public sealed class PersonalScoreSnapshot
 {
     internal EmbeddedPersonalScore? EmbeddedPersonal { get; init; }
+    internal ScoreSaberRealmContext SourceRealm { get; init; }
     public LeaderboardPage Page { get; }
     public PersonalStatus Status { get; }
     public PlayerIdentity? LocalPlayer { get; }
@@ -50,14 +53,16 @@ public sealed class PersonalScoreSnapshot
     public ScopeRank? ScopeRank { get; }
     public PersonalScoreSnapshot(LeaderboardPage page, PersonalStatus status, string reason, PlayerIdentity? localPlayer = null,
         SecondaryScore? score = null, bool fromPage = false, bool fromCache = false, SecondaryRow? secondary = null, ScopeRank? scopeRank = null)
-    { Page = page; Status = status; Reason = reason; LocalPlayer = localPlayer; Score = score; FromPage = fromPage; FromCache = fromCache; Secondary = secondary; ScopeRank = scopeRank; }
+    { Page = page; Status = status; Reason = reason; LocalPlayer = localPlayer; Score = score; FromPage = fromPage; FromCache = fromCache; Secondary = secondary; ScopeRank = scopeRank;
+      SourceRealm = page.ScoreSaberContext; }
 
-    internal PersonalScoreSnapshot WithSecondary(SecondaryRow secondary) => new PersonalScoreSnapshot(
-        Page, Status, Reason, LocalPlayer, Score, FromPage, FromCache, secondary, ScopeRank) { EmbeddedPersonal = EmbeddedPersonal };
+    internal PersonalScoreSnapshot WithSecondary(SecondaryRow? secondary) => new PersonalScoreSnapshot(
+        Page, Status, Reason, LocalPlayer, Score, FromPage, FromCache, secondary, ScopeRank)
+        { EmbeddedPersonal = EmbeddedPersonal, SourceRealm = SourceRealm };
 
     internal PersonalScoreSnapshot ForPage(LeaderboardPage page, bool fromPage, ScopeRank? scopeRank) => new(
         page, Status, fromPage ? "Your result is on this page." : FromPage ? "Your result is in the leaderboard cache." : Reason,
-        LocalPlayer, Score, fromPage, FromCache, Secondary, scopeRank) { EmbeddedPersonal = EmbeddedPersonal };
+        LocalPlayer, Score, fromPage, FromCache, Secondary, scopeRank) { EmbeddedPersonal = EmbeddedPersonal, SourceRealm = SourceRealm };
 }
 
 // Same owner-thread contract as LeaderboardSession. No polling, and no account-link heuristics.
@@ -67,13 +72,14 @@ public sealed class PersonalScoreLoader
     private readonly IPersonalScoreProvider _provider;
     private readonly PlayerIdentityResolver _identity = new PlayerIdentityResolver();
     private readonly Dictionary<SecondaryQuery, CachedPersonal> _cache = new();
-    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform), ScopeRank> _ranks = new();
+    private readonly Dictionary<(LeaderboardQuery Selection, string Player, string? Platform, long RealmRevision), ScopeRank> _ranks = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
     private readonly LeaderboardBlockCache? _blocks;
-    private sealed record CachedPersonal(SecondaryScore Score, int? Realm);
-    internal Func<MapContext, int?>? ActiveScoreSaberRealm { get; init; }
+    private sealed record CachedPersonal(SecondaryScore Score, ScoreSaberRealmContext Realm);
+    internal Func<MapContext, ScoreSaberRealmContext>? ActiveScoreSaberRealm { get; init; }
     internal Func<string?>? CurrentOwner { get; init; }
+    internal string? Owner => CurrentOwner?.Invoke();
     public int CacheCount => _cache.Count;
     public PersonalScoreLoader(ILocalPlayerSource local, IPersonalScoreProvider provider, Func<DateTimeOffset>? now = null,
         DiagnosticJournal? journal = null, LeaderboardBlockCache? blocks = null)
@@ -110,14 +116,17 @@ public sealed class PersonalScoreLoader
         {
             local = await _local.GetAsync(token);
             token.ThrowIfCancellationRequested();
+            if (!HasCompatibleContext(page) || !IsCurrent(local)) return Unavailable(page, local);
             if (local == null || string.IsNullOrEmpty(local.ProfileId))
                 return new PersonalScoreSnapshot(page, PersonalStatus.NoIdentity, "A reliable local player ID is unavailable.");
+            if (page.Query.PlayerId is { } owner && owner != local.ProfileId)
+                return new PersonalScoreSnapshot(page, PersonalStatus.IdentityMismatch, "Leaderboard owner changed.", local);
             var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
             if (refresh) ClearRanks(page.Map);
             var known = FindScore(page, local);
             if (refresh) RemovePersonal(query, "refresh");
             var realm = PublicRealm(page);
-            var cached = GetCached(query, realm);
+            var cached = GetCached(query, page, realm);
             CheckCachedReference(page, local, cached);
             if (known != null) return known;
             var fromCache = cached != null;
@@ -126,18 +135,25 @@ public sealed class PersonalScoreLoader
             if (!fromCache)
             {
                 if (FromEmbedded(page, local) is { } embedded) return embedded;
-                score = await _provider.LoadAsync(query, token);
+                score = _provider is PersonalScoreProvider rest
+                    ? await rest.LoadAsync(query, () => IsCurrent(local) && HasCompatibleContext(page)
+                        && realm.IsCompatibleWith(PublicRealm(page)), token)
+                    : await _provider.LoadAsync(query, token);
             }
             token.ThrowIfCancellationRequested();
+            var current = PublicRealm(page);
+            if (!IsCurrent(local) || !HasCompatibleContext(page) || !realm.IsCompatibleWith(current)) return Unavailable(page, local);
+            if (fromCache) realm = cached!.Realm;
+            else if (realm != current) realm = new(null, realm.Revision);
             if (score == null) return new PersonalScoreSnapshot(page, PersonalStatus.NotFound,
-                "No result returned for your platform ID. Linked provider IDs may differ.", local);
+                "No result returned for your platform ID. Linked provider IDs may differ.", local) { SourceRealm = realm };
             if (!query.Equals(score.Query)) throw new InvalidOperationException("Personal provider returned a different query.");
             if (_identity.Match(local, score.Player).Status != IdentityMatch.ExactMatch)
                 return new PersonalScoreSnapshot(page, PersonalStatus.IdentityMismatch, "Provider profile ID does not match your platform ID.", local);
+            if (!LeaderboardBlockCache.IsFresh(score.RetrievedAt, _now())) return Unavailable(page, local);
             if (!fromCache)
             {
-                if (realm != PublicRealm(page)) realm = null;
-                if (realm == 1 && CompatiblePublicPersonal(page, score)
+                if (realm.Realm == 1 && CompatiblePublicPersonal(page, score)
                     && page.EmbeddedPersonal is { ScoreSaber: { } read } viewer && CanConsider(page, local, viewer))
                     read.ObserveReference(viewer.Row, score.ScoreId, score.Score);
                 if (_cache.Count >= 32 && !_cache.ContainsKey(query))
@@ -159,7 +175,7 @@ public sealed class PersonalScoreLoader
             }
             var rank = RememberRank(page, local, null, GlobalApiRank(page, score));
             return new PersonalScoreSnapshot(page, PersonalStatus.Available, "Actual personal result.", local, score,
-                fromCache: fromCache, scopeRank: rank);
+                fromCache: fromCache, scopeRank: rank) { SourceRealm = realm };
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (ProviderException error)
@@ -174,7 +190,7 @@ public sealed class PersonalScoreLoader
             return new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
         var known = FindScore(page, local);
         if (page.EmbeddedPersonal?.ScoreSaber != null)
-            CheckCachedReference(page, local, GetCached(new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId), PublicRealm(page)));
+            CheckCachedReference(page, local, GetCached(new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId), page, PublicRealm(page)));
         if (known != null) return known;
         if (!CanReuse(page, current))
             return new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
@@ -185,23 +201,37 @@ public sealed class PersonalScoreLoader
     }
 
     internal bool CanReuse(LeaderboardPage page, PersonalScoreSnapshot snapshot) =>
-        (CurrentOwner == null || snapshot.LocalPlayer?.ProfileId == CurrentOwner())
+        (snapshot.EmbeddedPersonal?.ScoreSaber?.Current ?? true)
+        && snapshot.Page.Query.SameSelection(page.Query) && HasCompatibleContext(page) && IsCurrent(snapshot.LocalPlayer)
+        && (page.Query.Provider != RatingProvider.ScoreSaber || page.Query.IsScoreSaberFriends
+            || snapshot.SourceRealm.IsCompatibleWith(PublicRealm(page)) && snapshot.SourceRealm.IsCompatibleWith(page.ScoreSaberContext))
+        && (snapshot.Status != PersonalStatus.Available || snapshot.Score is { } score
+            && LeaderboardBlockCache.IsFresh(score.RetrievedAt, _now()))
         && (snapshot.EmbeddedPersonal is not { } candidate || snapshot.LocalPlayer is { } local
             && CanConsider(page, local, candidate) && candidate.ScoreSaber?.CanUse != false);
 
-    private int? PublicRealm(LeaderboardPage page) =>
-        page.Query.Provider == RatingProvider.ScoreSaber ? ActiveScoreSaberRealm?.Invoke(page.Map) : null;
+    internal bool IsCurrent(PlayerIdentity? player) => CurrentOwner == null || player?.ProfileId == CurrentOwner();
 
-    private CachedPersonal? GetCached(SecondaryQuery query, int? realm) =>
-        _cache.TryGetValue(query, out var saved) && _now() - saved.Score.RetrievedAt < LeaderboardBlockCache.Lifetime
-        && (realm == null || saved.Realm == null || saved.Realm == realm) ? saved : null;
+    internal bool HasCompatibleContext(LeaderboardPage page) => page.Query.Provider != RatingProvider.ScoreSaber
+        || page.Query.IsScoreSaberFriends || ActiveScoreSaberRealm == null || page.ScoreSaberContext.IsCompatibleWith(PublicRealm(page));
+
+    internal PersonalScoreSnapshot Unavailable(LeaderboardPage page, PlayerIdentity? player = null) =>
+        new(page, PersonalStatus.Error, "Personal result is unavailable. Refresh to retry.", player);
+
+    private ScoreSaberRealmContext PublicRealm(LeaderboardPage page) =>
+        page.Query.Provider == RatingProvider.ScoreSaber ? ActiveScoreSaberRealm?.Invoke(page.Map) ?? default : default;
+
+    private CachedPersonal? GetCached(SecondaryQuery query, LeaderboardPage page, ScoreSaberRealmContext realm) =>
+        _cache.TryGetValue(query, out var saved) && LeaderboardBlockCache.IsFresh(saved.Score.RetrievedAt, _now())
+        && saved.Realm.IsCompatibleWith(realm) && (page.Query.IsScoreSaberFriends
+            || saved.Realm.IsCompatibleWith(page.ScoreSaberContext)) ? saved : null;
 
     private void CheckCachedReference(LeaderboardPage page, PlayerIdentity local, CachedPersonal? cached)
     {
         if (page.EmbeddedPersonal is not { ScoreSaber: { } proof } candidate || !CanConsider(page, local, candidate)) return;
         // Authenticated envelopes are excluded from the public block reference, including their ordinary rows.
         var row = _blocks?.FindPublicScoreSaberReference(page.Query, local.ProfileId, 1);
-        var personal = cached is { Realm: 1 } && CompatiblePublicPersonal(page, cached.Score) ? cached.Score : null;
+        var personal = cached is { Realm.Realm: 1 } && CompatiblePublicPersonal(page, cached.Score) ? cached.Score : null;
         if (row != null && (row.ScoreId != candidate.Row.ScoreId || row.ModifiedScore != candidate.Row.ModifiedScore))
             proof.ObserveReference(candidate.Row, row.ScoreId, row.ModifiedScore);
         else if (personal != null)
@@ -211,9 +241,9 @@ public sealed class PersonalScoreLoader
     }
 
     private bool CanConsider(LeaderboardPage page, PlayerIdentity local, EmbeddedPersonalScore candidate) =>
-        candidate.AppliesTo(page, local.ProfileId, _now()) && (CurrentOwner == null || CurrentOwner() == local.ProfileId)
+        (candidate.ScoreSaber?.Current ?? true) && candidate.AppliesTo(page, local.ProfileId, _now()) && IsCurrent(local)
         && _identity.Match(local, candidate.Row.Player).Status == IdentityMatch.ExactMatch
-        && (candidate.ScoreSaber == null || ActiveScoreSaberRealm?.Invoke(page.Map) is null or 1);
+        && HasCompatibleContext(page);
 
     private static bool CompatiblePublicPersonal(LeaderboardPage page, SecondaryScore score) =>
         page.Query.Selection == LeaderboardScope.Global
@@ -250,14 +280,14 @@ public sealed class PersonalScoreLoader
                 if (_identity.Match(local, row.Player).Status != IdentityMatch.ExactMatch) continue;
                 var position = friends.KnownOffset + index + 1;
                 var visible = position > friends.Offset && position <= friends.Offset + page.Rows.Count;
-                var rank = _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime
+                var rank = LeaderboardBlockCache.IsFresh(page.RetrievedAt, _now())
                     ? new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock, page.RetrievedAt)
                     : null;
                 ScoreSaberFriendsLoader.RecordYou(_journal, row);
                 return CreateFromRow(page, local, row, visible, page.RetrievedAt,
                     rank);
             }
-            if (friends.CachedOwner is { } cached && _now() - cached.At < LeaderboardBlockCache.Lifetime)
+            if (friends.CachedOwner is { } cached && LeaderboardBlockCache.IsFresh(cached.At, _now()))
             {
                 ScoreSaberFriendsLoader.RecordYou(_journal, cached.Row);
                 return CreateFromRow(page, local, cached.Row, false, cached.At,
@@ -274,7 +304,7 @@ public sealed class PersonalScoreLoader
         }
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
         foreach (var row in page.Rows)
-            if (_identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
+            if (LeaderboardBlockCache.IsFresh(page.RetrievedAt, _now()) && _identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
             {
                 _journal?.Record(_journal.OperationMode, "cache", "personal:primaryPage", query.Provider, value: _cache.Count);
                 _blocks?.ConfirmRow(row, "youMatch");
@@ -282,35 +312,40 @@ public sealed class PersonalScoreLoader
             }
 
         if (_blocks?.FindPlayerInSelection(page.Query, local.ProfileId) is { } compatible
-            && _identity.Match(local, compatible.Row.Player).Status == IdentityMatch.ExactMatch)
+            && _identity.Match(local, compatible.Row.Player).Status == IdentityMatch.ExactMatch
+            && compatible.Page.ScoreSaberContext.IsCompatibleWith(page.ScoreSaberContext))
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
             _blocks?.ConfirmRow(compatible.Row, "youMatch");
-            return FromRow(page, local, compatible.Row, ScopeRankSource.CachedBlock, compatible.RetrievedAt);
+            return FromRow(page, local, compatible.Row, ScopeRankSource.CachedBlock, compatible.Page.RetrievedAt,
+                compatible.Page.ScoreSaberContext);
         }
 
-        if (_blocks?.FindPlayer(query, page.Query.Selection == LeaderboardScope.Global, "youCandidate") is { } indexed
-            && _identity.Match(local, indexed.Player).Status == IdentityMatch.ExactMatch)
+        if (_blocks?.FindPlayerWithOrigin(query, page.Query.Selection == LeaderboardScope.Global, "youCandidate") is { } indexed
+            && _identity.Match(local, indexed.Row.Player).Status == IdentityMatch.ExactMatch
+            && indexed.Page.ScoreSaberContext.IsCompatibleWith(page.ScoreSaberContext))
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
-            _blocks?.ConfirmRow(indexed, "youMatch");
-            return CreateFromRow(page, local, indexed, false, null, RememberRank(page, local, null, null));
+            _blocks?.ConfirmRow(indexed.Row, "youMatch");
+            return CreateFromRow(page, local, indexed.Row, false, indexed.Page.RetrievedAt,
+                RememberRank(page, local, null, null), indexed.Page.ScoreSaberContext);
         }
         return null;
     }
 
     private PersonalScoreSnapshot FromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row,
-        ScopeRankSource source, DateTimeOffset retrievedAt)
+        ScopeRankSource source, DateTimeOffset retrievedAt, ScoreSaberRealmContext? sourceRealm = null)
     {
         var rank = row.Rank > 0 ? new ScopeRank(row.Rank, source, retrievedAt) : null;
-        return CreateFromRow(page, local, row, source == ScopeRankSource.VisualPage, retrievedAt, RememberRank(page, local, rank, null));
+        return CreateFromRow(page, local, row, source == ScopeRankSource.VisualPage, retrievedAt,
+            RememberRank(page, local, rank, null), sourceRealm);
     }
 
     private ScopeRank? RememberRank(LeaderboardPage page, PlayerIdentity local, ScopeRank? rowRank, ScopeRank? apiRank)
     {
         var selection = page.Query;
         if (selection.IsScoreSaberFriends) return null;
-        var key = (selection.WithPage(1), local.ProfileId, local.Platform);
+        var key = (selection.WithPage(1), local.ProfileId, local.Platform, page.ScoreSaberContext.Revision);
         _ranks.TryGetValue(key, out var saved);
         if (saved != null && !IsFresh(saved)) { _ranks.Remove(key); saved = null; }
         if (rowRank != null && !IsFresh(rowRank)) rowRank = null;
@@ -325,18 +360,19 @@ public sealed class PersonalScoreLoader
         return latest;
     }
 
-    private bool IsFresh(ScopeRank rank) => _now() - rank.RetrievedAt < LeaderboardBlockCache.Lifetime;
+    internal bool IsFresh(ScopeRank rank) => LeaderboardBlockCache.IsFresh(rank.RetrievedAt, _now());
 
     private static ScopeRank? GlobalApiRank(LeaderboardPage page, SecondaryScore score) =>
         page.Query.Selection == LeaderboardScope.Global && score.Rank is > 0
             ? new ScopeRank(score.Rank.Value, ScopeRankSource.PersonalApi, score.RetrievedAt) : null;
 
     private static PersonalScoreSnapshot CreateFromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row,
-        bool fromPage, DateTimeOffset? retrievedAt, ScopeRank? scopeRank)
+        bool fromPage, DateTimeOffset retrievedAt, ScopeRank? scopeRank, ScoreSaberRealmContext? sourceRealm = null)
     {
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
-        var score = RestSecondaryProvider.ConvertRow(query, row, retrievedAt ?? page.RetrievedAt);
+        var score = RestSecondaryProvider.ConvertRow(query, row, retrievedAt);
         return new PersonalScoreSnapshot(page, PersonalStatus.Available,
-            fromPage ? "Your result is on this page." : "Your result is in the leaderboard cache.", local, score, fromPage, scopeRank: scopeRank);
+            fromPage ? "Your result is on this page." : "Your result is in the leaderboard cache.", local, score, fromPage, scopeRank: scopeRank)
+            { SourceRealm = sourceRealm ?? page.ScoreSaberContext };
     }
 }

@@ -41,6 +41,10 @@ public sealed class LeaderboardHttpTransport : IDisposable
         }
     }
     public long NormalRequestsSent => Interlocked.Read(ref _normalRequests);
+    internal void CountNormalSend(BoardRunMode mode)
+    {
+        if (mode == BoardRunMode.Normal) Interlocked.Increment(ref _normalRequests);
+    }
     // The caller owns the client; one client is reused for the entire menu scope.
     public LeaderboardHttpTransport(HttpClient client, Action<string>? diagnostic = null, DiagnosticJournal? journal = null,
         bool parallelProviders = false)
@@ -54,6 +58,10 @@ public sealed class LeaderboardHttpTransport : IDisposable
         Func<bool>? canSend = null, Action? onSent = null, TimeSpan? queueBudget = null) =>
         GetCoreAsync(provider, url, cancellationToken, metadata, kind, page, pageSize, correlation,
             canSend, onSent, queueBudget, false);
+
+    internal Task<string> GetAsync(RatingProvider provider, Func<string> dispatchUrl, CancellationToken token,
+        string kind, int? page = null, int? pageSize = null, Func<bool>? canSend = null) =>
+        GetCoreAsync(provider, "", token, false, kind, page, pageSize, null, canSend, null, null, false, dispatchUrl);
 
     internal Task<string> GetScoreSaberFriendsAsync(long leaderboardId, int page, string filter, CancellationToken token)
     {
@@ -78,7 +86,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
 
     private async Task<string> GetCoreAsync(RatingProvider provider, string url, CancellationToken cancellationToken, bool metadata,
         string kind, int? page, int? pageSize, string? correlation, Func<bool>? canSend, Action? onSent,
-        TimeSpan? queueBudget, bool friends)
+        TimeSpan? queueBudget, bool friends, Func<string>? dispatchUrl = null)
     {
         if (metadata) kind = "metadata";
         var mode = _journal?.OperationMode ?? BoardRunMode.Off;
@@ -123,7 +131,7 @@ public sealed class LeaderboardHttpTransport : IDisposable
         {
             if (queueBudget is { } budget)
                 entered = await gate.WaitAsync(budget < TimeSpan.Zero ? TimeSpan.Zero : budget, cancellationToken).ConfigureAwait(false);
-            else await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            else await gate.WaitAsync(cancellationToken).ConfigureAwait(dispatchUrl != null);
         }
         catch (OperationCanceledException)
         {
@@ -165,14 +173,15 @@ public sealed class LeaderboardHttpTransport : IDisposable
             double? retryAfterMs = null;
             try
             {
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                cancellationToken.ThrowIfCancellationRequested();
+                using var request = new HttpRequestMessage(HttpMethod.Get, dispatchUrl?.Invoke() ?? url);
                 request.Headers.UserAgent.ParseAdd(UserAgent);
                 cancellationToken.ThrowIfCancellationRequested();
                 onSent?.Invoke();
                 sent = Stopwatch.GetTimestamp();
                 if (enabled) sentAt = DateTimeOffset.UtcNow;
                 Transition(mode, provider, kind, requestId, "started", 0, 1);
-                if (mode == BoardRunMode.Normal) Interlocked.Increment(ref _normalRequests);
+                CountNormalSend(mode);
                 queueMs = (sent - queued) * 1000d / Stopwatch.Frequency;
                 var client = friends ? _friendsClient.Value : _client;
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token).ConfigureAwait(false);

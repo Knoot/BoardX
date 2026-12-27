@@ -9,20 +9,20 @@ public sealed class PersonalNotFoundCache
 {
     private const int Capacity = 256;
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(2);
-    private readonly Dictionary<SecondaryQuery, (DateTimeOffset At, DiagnosticJournal.CacheUsage? Usage)> _entries = new();
+    private readonly Dictionary<SecondaryQuery, (DateTimeOffset At, DiagnosticJournal.CacheUsage? Usage, ScoreSaberRealmContext Realm)> _entries = new();
     private readonly Func<DateTimeOffset> _now;
     private readonly DiagnosticJournal? _journal;
 
     public PersonalNotFoundCache(DiagnosticJournal? journal = null, Func<DateTimeOffset>? now = null)
     { _journal = journal; _now = now ?? (() => DateTimeOffset.UtcNow); }
 
-    internal bool Contains(SecondaryQuery key, bool recordMiss = true)
+    internal bool Contains(SecondaryQuery key, bool recordMiss = true, ScoreSaberRealmContext realm = default)
     {
         lock (_entries)
         {
             if (_entries.TryGetValue(key, out var entry))
             {
-                if (_now() - entry.At < Lifetime)
+                if (entry.At <= _now() && _now() - entry.At < Lifetime && entry.Realm.IsCompatibleWith(realm))
                 {
                     if (_journal != null && _journal.OperationMode != BoardRunMode.Off)
                     {
@@ -38,7 +38,7 @@ public sealed class PersonalNotFoundCache
         }
     }
 
-    internal void Store(SecondaryQuery key)
+    internal void Store(SecondaryQuery key, ScoreSaberRealmContext realm = default)
     {
         lock (_entries)
         {
@@ -48,7 +48,7 @@ public sealed class PersonalNotFoundCache
                 Remove(oldest, "capacity");
             }
             if (_entries.ContainsKey(key)) Remove(key, "replaced");
-            _entries[key] = (_now(), _journal?.NewCacheUsage());
+            _entries[key] = (_now(), _journal?.NewCacheUsage(), realm);
         }
     }
 

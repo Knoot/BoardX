@@ -131,7 +131,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _follow = Button(root, "Follow / unfollow", ActionIcon(0), 57, 3, 5, Color.white);
         _hide = Button(root, "Hide player", ActionIcon(2), 63, 3, 5, Color.white);
         _profile = Button(root, "Open profile", ActionIcon(3), 69, 3, 5, Color.white);
-        _profile.Button.onClick.AddListener(() => Open(_current?.ProfileLink()));
+        _profile.Button.onClick.AddListener(() => { if (VerifyAction()) Open(_current?.ProfileLink()); });
         var brands = new[] { new Color32(29, 161, 242, 255), new Color32(145, 70, 255, 255), new Color32(255, 0, 0, 255) };
         _socials = new IconButton[3];
         var services = new[] { "Twitter", "Twitch", "YouTube" };
@@ -139,7 +139,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         {
             var index = i;
             _socials[i] = Button(root, services[i], ActionIcon(i + 4), 57 + 6 * i, 10, 5, brands[i]);
-            _socials[i].Button.onClick.AddListener(() => Open(Social(_current?.Profile?.Socials, index)));
+            _socials[i].Button.onClick.AddListener(() => { if (VerifyAction()) Open(Social(_current?.Profile?.Socials, index)); });
         }
         var overview = _overviewContent = Content(root, "Overview content");
         CreateReplayContent(root);
@@ -165,7 +165,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             var tab = Button(root, Tabs[i], TabIcon(i), 4 + i * 12.4f, 51, 8, Color.white);
             _tabs[i] = tab;
             tab.SetAvailable(true);
-            tab.Button.onClick.AddListener(() => SelectTab(index));
+            tab.Button.onClick.AddListener(() => { if (VerifyAction()) SelectTab(index); });
         }
     }
 
@@ -293,6 +293,14 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _hints.Clear();
         _labels.Clear();
         _pendingTypography.Clear();
+    }
+
+    private bool VerifyAction()
+    {
+        if (_isCurrent?.Invoke() == true) return true;
+        Hide();
+        if (owner is BoardTable table) table.CheckPersonalInteraction();
+        return false;
     }
 
     private static void Open(Uri? uri) { if (uri != null) Application.OpenURL(uri.AbsoluteUri); }

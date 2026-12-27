@@ -441,8 +441,9 @@ internal sealed partial class BoardLeaderboard
                         targetProvider = target.ProviderName });
             var ready = _session.HasFreshPage(target);
             var inFlight = _session.HasActiveLoad(target);
-            var reusedYou = (ready || inFlight) && _session.Personal?.Status == PersonalStatus.Available;
-            var reusedSecondary = (ready || inFlight) && _session.Enrichment != null;
+            var previousYou = _session.Personal;
+            var reusedYou = (ready || inFlight) && previousYou != null && _session.CanUsePersonal(previousYou);
+            var reusedSecondary = (ready || inFlight) && _session.Enrichment is { } enrichment && _session.CanUsePage(enrichment.Page);
             var reusedImages = _shadowAvatars.Count > 0 && compatible;
             var age = ready ? Math.Max(0, (DateTimeOffset.UtcNow - _session.State.Page!.RetrievedAt).TotalMilliseconds) : (double?)null;
             _runtimeProvider = target.Provider;
@@ -479,7 +480,8 @@ internal sealed partial class BoardLeaderboard
                 await _session.ShowAsync(target);
                 if (!StillHandoff(handoff, token) || !_query!.Equals(target)) return;
             }
-            var published = _session.State.Page?.Query.Equals(target) == true;
+            var published = _session.State.Page is { } visible && visible.Query.Equals(target) && _session.CanUsePage(visible);
+            reusedYou = reusedYou && _session.CanUsePersonal(previousYou!);
             _journal.Record(BoardRunMode.Normal, "dataHandoff", !published ? "loadFailed"
                 : ready || inFlight ? "reused" : "loaded", target.Provider);
             _journal.Record(BoardRunMode.Normal, "handoff", !published ? "rejected" : compatible ? "completed" : "partiallyReused",

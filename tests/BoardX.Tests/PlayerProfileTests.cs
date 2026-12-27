@@ -111,6 +111,58 @@ public sealed class PlayerProfileTests
         Assert.That(profile.PassPp, Is.Null);
     }
 
+    [TestCase("false", true)]
+    [TestCase("true", false)]
+    [TestCase("null", false)]
+    [TestCase("\"false\"", false)]
+    public async Task BeatLeaderGlobalAdmissionUsesOnlyReadyCurrentProfile(string flag, bool allowed)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var at = now;
+        var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var body = JObject.Parse(Bl);
+        body["profileSettings"] = new JObject { ["showBots"] = JToken.Parse(flag) };
+        var calls = 0;
+        using var client = new HttpClient(new Handler(async (_, token) =>
+        {
+            if (++calls > 1)
+            {
+                entered.SetResult(true);
+                await release.Task.WaitAsync(token);
+            }
+            return Response(body.ToString());
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        var profiles = new PlayerProfileService(transport, clock: () => now);
+        profiles.SetAccount(Id);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        Assert.That(calls, Is.Zero);
+        await profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Open, default);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.EqualTo(allowed));
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer("wrong"), Is.False);
+        now = at.AddTicks(-1);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        now = at.AddSeconds(299);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.EqualTo(allowed));
+        now = at.AddSeconds(300);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        now = at.AddSeconds(15);
+        var refresh = profiles.GetAsync(RatingProvider.BeatLeader, Id, PlayerProfileRequest.Refresh, default);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.That(profiles.Peek(RatingProvider.BeatLeader, Id)?.State, Is.EqualTo(PlayerProfileState.Available));
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        release.SetResult(true);
+        await refresh;
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.EqualTo(allowed));
+        profiles.MarkAfterPlay(Id);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        profiles.SetAccount("other");
+        profiles.SetAccount(Id);
+        Assert.That(profiles.CanUseBeatLeaderGlobalPlayer(Id), Is.False);
+        Assert.That(calls, Is.EqualTo(2));
+    }
+
     [Test]
     public void ExactIdentityAndNullableMetrics()
     {

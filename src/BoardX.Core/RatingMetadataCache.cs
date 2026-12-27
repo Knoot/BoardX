@@ -23,7 +23,18 @@ public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, str
     bool Intermediate, DateTimeOffset ConfirmedAt, string? LeaderboardId = null,
     [property: JsonIgnore] int? GlobalTotal = null, string? RelativeLeaderboardId = null,
     int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null, BeatLeaderMapRatings? BeatLeader = null,
-    [property: JsonIgnore] bool Authenticated = false, int? BeatLeaderDifficultyId = null);
+    [property: JsonIgnore] bool Authenticated = false, int? BeatLeaderDifficultyId = null)
+{
+    internal int? LastScoreSaberRealm { get; init; }
+    internal long ScoreSaberRealmRevision { get; init; }
+    internal long ScoreSaberConfirmationRevision { get; init; }
+}
+
+internal readonly record struct ScoreSaberRealmContext(int? Realm, long Revision, long ConfirmationRevision = 0)
+{
+    internal bool IsCompatibleWith(ScoreSaberRealmContext current) => Revision == current.Revision
+        && (Realm == null || current.Realm == null || Realm == current.Realm);
+}
 
 public enum BeatLeaderRatingFieldState { Missing, Null, Invalid }
 public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double? Acc, double? Pass,
@@ -58,6 +69,7 @@ public sealed class RatingMetadataCache
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<RatingMapMetadata, DiagnosticJournal.CacheUsage> _usage = new();
     private Task _save = Task.CompletedTask;
     private bool _restored;
+    private long _realmRevision;
 
     public RatingMetadataCache(Func<RatingMapKey, CancellationToken, Task<RatingMapMetadata?>> load,
         string? path = null, Func<DateTimeOffset>? now = null, DiagnosticJournal? journal = null)
@@ -109,10 +121,15 @@ public sealed class RatingMetadataCache
         return _entries.TryGetValue(key, out var entry) && IsFresh(entry) ? entry : null;
     }
 
-    internal int? GetRecentScoreSaberRealm(MapContext map) =>
-        _entries.TryGetValue(RatingMapKey.For(RatingProvider.ScoreSaber, map), out var entry)
-        && entry.ConfirmedAt <= _now() && _now() - entry.ConfirmedAt < RatingMetadataPolicy.Count
-            ? entry.ScoreSaberRealmId : null;
+    internal int? GetRecentScoreSaberRealm(MapContext map) => GetScoreSaberRealmContext(map).Realm;
+
+    internal ScoreSaberRealmContext GetScoreSaberRealmContext(MapContext map)
+    {
+        if (!_entries.TryGetValue(RatingMapKey.For(RatingProvider.ScoreSaber, map), out var entry)) return default;
+        var age = _now() - entry.ConfirmedAt;
+        return new(age >= TimeSpan.Zero && age < RatingMetadataPolicy.Count ? entry.ScoreSaberRealmId : null,
+            entry.ScoreSaberRealmRevision, entry.ScoreSaberConfirmationRevision);
+    }
 
     private async Task RestoreAsync(CancellationToken token)
     {
@@ -123,8 +140,9 @@ public sealed class RatingMetadataCache
         if (_restored) return;
         foreach (var entry in saved)
         {
-            _entries[entry.Key] = entry;
-            _ = Usage(entry);
+            var restored = entry with { LastScoreSaberRealm = entry.ScoreSaberRealmId };
+            _entries[entry.Key] = restored;
+            _ = Usage(restored);
             _restoredKeys.Add(entry.Key);
         }
         _restored = true;
@@ -158,7 +176,6 @@ public sealed class RatingMetadataCache
             var result = await _load(key, token);
             token.ThrowIfCancellationRequested();
             if (result == null || result.Key != key || result.Authenticated || result.Ranking == MapRanking.Unknown) return null;
-            if (result.GlobalTotal is int total) RecordGlobalTotal(key, total);
             result = result with { ConfirmedAt = _now() };
             if (_entries.Count >= RatingMetadataPolicy.Capacity && !_entries.ContainsKey(key))
             {
@@ -171,9 +188,23 @@ public sealed class RatingMetadataCache
             }
             if (_entries.TryGetValue(key, out var previous))
             {
+                if (key.Provider == RatingProvider.ScoreSaber)
+                    result = result with
+                    {
+                        LastScoreSaberRealm = result.ScoreSaberRealmId ?? previous.LastScoreSaberRealm,
+                        ScoreSaberRealmRevision = result.ScoreSaberRealmId is int realm && previous.LastScoreSaberRealm is int last && realm != last
+                            ? ++_realmRevision : previous.ScoreSaberRealmRevision,
+                        ScoreSaberConfirmationRevision = previous.ScoreSaberRealmId == result.ScoreSaberRealmId
+                            && _now() >= previous.ConfirmedAt && _now() - previous.ConfirmedAt < RatingMetadataPolicy.Count
+                                ? previous.ScoreSaberConfirmationRevision : ++_realmRevision
+                    };
                 _usage.TryGetValue(previous, out var observed);
                 _journal?.CacheRemoved("metadata", "refresh", key.Provider, observed, _entries.Count);
             }
+            else if (key.Provider == RatingProvider.ScoreSaber)
+                result = result with { LastScoreSaberRealm = result.ScoreSaberRealmId };
+            if (previous != null && result.ScoreSaberRealmRevision != previous.ScoreSaberRealmRevision) _totals.Remove(key);
+            if (result.GlobalTotal is int total) RecordGlobalTotal(key, total);
             _entries[key] = result;
             _ = Usage(result);
             _restoredKeys.Remove(key);

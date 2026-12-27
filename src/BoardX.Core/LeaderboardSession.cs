@@ -22,6 +22,9 @@ public sealed class LeaderboardSession
     private Task<PersonalScoreSnapshot>? _personalLoad;
     private DiagnosticJournal.Activity? _personalActivity;
     private DateTimeOffset _personalStarted;
+    private string? _publishedPersonalOwner;
+    private CancellationTokenSource? _personalRenewal;
+    private Task _personalRenewalTask = Task.CompletedTask;
     private PersonalScoreSnapshot? _enrichedPersonal;
     private long _loadStarted;
     private BoardRunMode _loadMode;
@@ -55,6 +58,7 @@ public sealed class LeaderboardSession
     public event Action<PersonalScoreSnapshot>? PersonalChanged;
     public event Action? RatingsChanged;
     public IReadOnlyDictionary<RatingProvider, RatingMapMetadata> Ratings => _ratings;
+    internal Task TableLoad => _load;
 
     public LeaderboardSession(ILeaderboardProvider provider, Func<DateTimeOffset>? now = null, SecondaryEnricher? enricher = null,
         PersonalScoreLoader? personal = null, PointsColumns pointsColumns = PointsColumns.All, RatingMetadataCache? metadata = null,
@@ -64,26 +68,31 @@ public sealed class LeaderboardSession
 
     public Task SetPointsColumnsAsync(PointsColumns columns)
     {
-        if (_pointsColumns == columns) return _load;
+        if (_pointsColumns == columns) return CheckDisplayedPersonal();
         _pointsColumns = columns;
         var query = _current;
         if (!_visible || query == null) return Task.CompletedTask;
         // An unfinished primary load will use the new selection when it starts enrichment.
         if (State.MapMetadataPending || !query.Equals(State.Page?.Query)) return _load;
+        if (!HasCompatibleContext(State.Page!)) return StartLoad(query, false);
+        DiscardInvalidPersonal(State.Page!);
         return StartLoad(query, false, State.Page, Enrichment, Personal);
     }
 
     public Task ShowAsync(LeaderboardQuery? query, bool refresh = false)
     {
-        if (_visible && Equals(_current, query) && !refresh
-            && (!_load.IsCompleted || State.Page is not { } page || IsFresh(page)))
-            return _load;
+        if (_visible && Equals(_current, query) && !refresh)
+        {
+            if (State.Page is not { } page || !Equals(page.Query, query)) return _load;
+            if (IsFresh(page) || !_load.IsCompleted && HasCompatibleContext(page)) return CheckDisplayedPersonal();
+        }
         return StartLoad(query, refresh);
     }
 
     public bool CanRetainDuringScopeResolution(LeaderboardQuery query) =>
         _visible && _current is { } current && current.Provider == query.Provider && current.Map.Equals(query.Map)
-        && current.Selection == query.Selection && current.Context == query.Context && current.Sort == query.Sort;
+        && current.Selection == query.Selection && current.Context == query.Context && current.Sort == query.Sort
+        && (State.Page is not { } page || HasCompatibleContext(page));
 
     internal void RecordHandoffDisplay(LeaderboardPage page)
     {
@@ -91,12 +100,95 @@ public sealed class LeaderboardSession
         else _blocks?.RecordVisual(page, true, handoff: true);
     }
 
-    public bool HasActiveLoad(LeaderboardQuery query) => _visible && query.Equals(_current) && !_load.IsCompleted;
+    public bool HasActiveLoad(LeaderboardQuery query) => _visible && query.Equals(_current) && !_load.IsCompleted
+        && (State.Page is not { } page || !page.Query.Equals(query) || HasCompatibleContext(page));
 
     public bool HasFreshPage(LeaderboardQuery query) => _visible && query.Equals(_current)
         && State.Page is { } page && query.Equals(page.Query) && IsFresh(page);
 
-    private bool IsFresh(LeaderboardPage page) => _now() - page.RetrievedAt < LeaderboardBlockCache.Lifetime
+    private bool HasCompatibleContext(LeaderboardPage page) => (_personal?.HasCompatibleContext(page) ?? true)
+        && (_blocks?.HasCompatibleContext(page) ?? true);
+
+    internal bool CanUsePage(LeaderboardPage page) => _visible && Equals(_current, page.Query)
+        && ReferenceEquals(State.Page, page) && HasCompatibleContext(page);
+
+    internal bool CanUsePersonal(PersonalScoreSnapshot snapshot) => snapshot.Status == PersonalStatus.Available
+        && CanUsePage(snapshot.Page) && ReferenceEquals(Personal?.Score, snapshot.Score)
+        && _personal?.CanReuse(snapshot.Page, snapshot) == true;
+
+    internal Task CheckDisplayedPersonal()
+    {
+        if (!_visible || _current == null || State.Page is not { } page || !_current.Equals(page.Query)) return _load;
+        if (!HasCompatibleContext(page)) return StartLoad(_current, false);
+        if (!DiscardInvalidPersonal(page)) return _personalRenewalTask.IsCompleted ? _load : Task.WhenAll(_load, _personalRenewalTask);
+        return StartPersonalRenewal(page);
+    }
+
+    private Task StartPersonalRenewal(LeaderboardPage page)
+    {
+        _personalRenewal?.Cancel();
+        var source = _personalRenewal = new CancellationTokenSource();
+        var task = _personalRenewalTask = RenewPersonalAsync(page, _generation, source);
+        _pending.Add(task);
+        _ = ForgetAsync(task);
+        return task;
+    }
+
+    private bool DiscardInvalidPersonal(LeaderboardPage page)
+    {
+        if (Personal is not { Status: not PersonalStatus.Loading } current || _personal == null) return false;
+        var reusable = current.Status != PersonalStatus.Available || _personal.CanReuse(page, current);
+        if (reusable && _publishedPersonalOwner == _personal.Owner)
+        {
+            var updated = current;
+            if (current.ScopeRank is { } rank && !_personal.IsFresh(rank))
+                updated = updated.ForPage(page, current.FromPage, null);
+            if (updated.Secondary is { } secondary && _enricher != null)
+            {
+                var compatible = _enricher.CurrentRow(page.Map, secondary);
+                if (!ReferenceEquals(compatible, secondary)) updated = updated.WithSecondary(compatible);
+            }
+            if (!ReferenceEquals(current, updated))
+            {
+                Personal = updated;
+                PersonalChanged?.Invoke(Personal);
+            }
+            return false;
+        }
+        if (_personalLoad?.IsCompleted != false) CancelPersonal("contextChange");
+        InvalidateDisplayedPersonal(page);
+        return true;
+    }
+
+    private void InvalidateDisplayedPersonal(LeaderboardPage page)
+    {
+        _enrichedPersonal = null;
+        Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
+        PersonalChanged?.Invoke(Personal);
+    }
+
+    private void InvalidateChangedRealm(LeaderboardPage page)
+    {
+        CancelPersonal("contextChange");
+        RemovePrimary(page.Query, "contextChange");
+        CancelLoad("contextChange");
+        Personal = null;
+        Enrichment = null;
+        Publish(new LeaderboardState(LoadStatus.Idle, "ScoreSaber realm changed. Reopen the leaderboard."));
+    }
+
+    private async Task RenewPersonalAsync(LeaderboardPage page, int generation, CancellationTokenSource source)
+    {
+        try { await LoadPersonalAsync(page, false, generation, source.Token, null); }
+        catch (OperationCanceledException) when (source.IsCancellationRequested) { }
+        finally
+        {
+            if (ReferenceEquals(_personalRenewal, source)) _personalRenewal = null;
+            source.Dispose();
+        }
+    }
+
+    private bool IsFresh(LeaderboardPage page) => LeaderboardBlockCache.IsFresh(page.RetrievedAt, _now()) && HasCompatibleContext(page)
         && (!page.Query.IsScoreSaberFriends || _now() - page.FriendsContextConfirmedAt < RatingMetadataPolicy.Count);
 
     private Task StartLoad(LeaderboardQuery? query, bool refresh, LeaderboardPage? retainedPage = null,
@@ -342,7 +434,7 @@ public sealed class LeaderboardSession
                     foreach (var key in related) RemovePrimary(key, "refresh");
                 }
             }
-            var fromCache = _cache.TryGetValue(query, out var page) && _now() - page.RetrievedAt < TimeSpan.FromMinutes(2);
+            var fromCache = _cache.TryGetValue(query, out var page) && IsFresh(page);
             if (!fromCache && retainedPage == null && page != null) RemovePrimary(query, "ttl");
             _journal?.Record(mode, "cache", retainedPage != null || fromCache ? "primary:hit" : "primary:miss", query.Provider,
                 value: _cache.Count, cycle: generation, data: mode != BoardRunMode.Off && fromCache ? page?.DiagnosticCacheUsage?.Hit() : null);
@@ -371,6 +463,7 @@ public sealed class LeaderboardSession
             }
             if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
             if (page == null || !query.Equals(page.Query)) throw new InvalidOperationException("Provider returned a different query.");
+            if (!HasCompatibleContext(page)) throw new ProviderException("ScoreSaber realm changed during the score request.");
             if (_cache.Count >= 32 && !_cache.ContainsKey(query))
             {
                 LeaderboardQuery? oldest = null;
@@ -400,11 +493,13 @@ public sealed class LeaderboardSession
                 else _blocks?.RecordVisual(page, _journal?.Mode == BoardRunMode.Normal);
             }
             _journal?.Record(mode, "ready", "primary", query.Provider, DiagnosticJournal.Milliseconds(started), page.Rows.Count, cycle: generation);
-            var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts, retainedPersonal);
-            var enrichmentTask = _enricher == null || page.Rows.Count == 0 ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
+            var personalTask = _personal == null ? Task.CompletedTask : LoadPersonalAsync(page, refresh, generation, cts.Token, retainedPersonal);
+            var enrichmentTask = _enricher == null || page.Rows.Count == 0 || !CanUsePage(page)
+                ? Task.CompletedTask : _enricher.EnrichAsync(page, snapshot =>
                 {
-                    if (_visible && generation == _generation && !cts.IsCancellationRequested)
-                    { Enrichment = snapshot; EnrichmentChanged?.Invoke(snapshot); }
+                    if (generation != _generation || cts.IsCancellationRequested || !CanUsePage(page)) return;
+                    Enrichment = snapshot;
+                    EnrichmentChanged?.Invoke(snapshot);
                 }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows, _metadata == null ? null : _ratingLoads,
                     visualPageChanged: visualPageChanged);
             await Task.WhenAll(personalTask, enrichmentTask);
@@ -476,19 +571,27 @@ public sealed class LeaderboardSession
             { Friends = selection, FriendsContextConfirmedAt = metadata.ConfirmedAt }, cached);
     }
 
-    private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationTokenSource cts,
+    private async Task LoadPersonalAsync(LeaderboardPage page, bool refresh, int generation, CancellationToken token,
         PersonalScoreSnapshot? retained)
     {
-        if (!_visible || generation != _generation || cts.IsCancellationRequested) return;
+        bool Current() => _visible && generation == _generation && !token.IsCancellationRequested && ReferenceEquals(page, State.Page);
+        if (!Current()) return;
         var result = retained;
         if (result != null && !_personal!.CanReuse(page, result)) result = null;
-        if (result == null || result.Status == PersonalStatus.Loading)
+        for (var attempt = 0; result == null || result.Status == PersonalStatus.Loading; attempt++)
         {
-            Personal = new PersonalScoreSnapshot(page, PersonalStatus.Loading, "Loading your result.");
-            PersonalChanged?.Invoke(Personal);
-            var reuse = _personalLoad != null && (!_personalLoad.IsCompleted || _now() - _personalStarted < TimeSpan.FromMinutes(2));
-            if (reuse && _personalLoad!.IsCompletedSuccessfully)
-                reuse = _personal!.CanReuse(page, _personalLoad.Result);
+            if (!Current()) return;
+            if (!HasCompatibleContext(page))
+            {
+                InvalidateChangedRealm(page);
+                return;
+            }
+            if (Personal is not { Status: PersonalStatus.Loading } loading || !ReferenceEquals(page, loading.Page))
+                InvalidateDisplayedPersonal(page);
+            var reuse = _personalLoad is { IsCompleted: false };
+            if (_personalLoad?.IsCompletedSuccessfully == true)
+                reuse = (_personalLoad.Result.Status == PersonalStatus.Available || LeaderboardBlockCache.IsFresh(_personalStarted, _now()))
+                    && _personal!.CanReuse(page, _personalLoad.Result);
             if (reuse && page.Friends is { } friends)
                 reuse = !friends.Complete && _personalLoad!.IsCompletedSuccessfully
                     && _personalLoad.Result.Page.Metadata?.MaxScore == page.Metadata?.MaxScore
@@ -508,16 +611,25 @@ public sealed class LeaderboardSession
             }
             else _journal?.Record(_loadMode, "cache", _personalLoad!.IsCompleted ? "personal:pageReuse" : "personal:deduplicated",
                 page.Query.Provider);
-            result = await _personalLoad!;
+            var operation = _personalLoad!;
+            try { result = await operation; }
+            catch (OperationCanceledException) when (!Current() || !ReferenceEquals(operation, _personalLoad)) { return; }
+            if (!Current() || !ReferenceEquals(operation, _personalLoad)) return;
             if (reuse || !ReferenceEquals(page, result.Page)) result = _personal!.Rebase(page, result);
-            if (reuse && result.Status == PersonalStatus.Loading && _visible && generation == _generation && !cts.IsCancellationRequested)
+            if (result.Status != PersonalStatus.Loading && _personal!.CanReuse(page, result)) break;
+            var ownerChanged = !_personal!.IsCurrent(operation.Result.LocalPlayer);
+            if (attempt != 0 || !reuse && !ownerChanged && HasCompatibleContext(page))
             {
-                CancelPersonal("identityChanged");
-                await LoadPersonalAsync(page, refresh, generation, cts, null);
-                return;
+                result = _personal.Unavailable(page);
+                break;
             }
+            CancelPersonal(ownerChanged ? "identityChanged" : "contextChange");
+            result = null;
         }
-        if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
+        if (!Current()) return;
+        if (!HasCompatibleContext(page)) { InvalidateChangedRealm(page); return; }
+        if (result.Status == PersonalStatus.Available && !_personal!.CanReuse(page, result)) result = _personal.Unavailable(page);
+        _publishedPersonalOwner = _personal!.Owner;
         Personal = result;
         if (page.Query.IsScoreSaberFriends)
             _journal?.Record(_loadMode, "friendsRank", result.ScopeRank != null ? "confirmed" : "unknown",
@@ -532,9 +644,9 @@ public sealed class LeaderboardSession
         // This page is private to enrichment; the primary page/order is never replaced.
         var score = result.Score;
         var reusable = _enrichedPersonal;
-        if (result.Secondary == null && reusable?.Secondary != null && reusable.Score?.ScoreId == score.ScoreId
+        if (result.Secondary == null && reusable?.Secondary != null && _personal!.CanReuse(page, reusable) && reusable.Score?.ScoreId == score.ScoreId
             && reusable.Score.Player.ProfileId == score.Player.ProfileId)
-            result = result.WithSecondary(reusable.Secondary);
+            result = result.WithSecondary(_enricher.CurrentRow(page.Map, reusable.Secondary));
         var row = new ScoreRow(score.Player, score.ScoreId, "You", score.Rank ?? 0, score.Score,
             score.Accuracy, score.Points, score.Timeset, score.Modifiers,
             playDetails: score.PlayDetails, profile: score.Profile, matchFields: score.MatchFields);
@@ -545,17 +657,17 @@ public sealed class LeaderboardSession
             await _enricher.EnrichAsync(personalPage, snapshot =>
             {
                 latest = snapshot;
-                if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
+                if (!Current() || !_personal!.CanReuse(page, result)) return;
                 Personal = result.WithSecondary(snapshot.Rows[0]);
                 _enrichedPersonal = Personal;
                 PersonalChanged?.Invoke(Personal);
-            }, refresh, cts.Token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary },
+            }, refresh, token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary },
                 _metadata == null ? null : _ratingLoads, relativeRank: SecondaryEnricher.MidRank(page));
         }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested) { throw; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)
         {
-            if (!_visible || generation != _generation || cts.IsCancellationRequested || !_personal!.CanReuse(page, result)) return;
+            if (!Current() || !_personal!.CanReuse(page, result)) return;
             if (latest != null)
             {
                 Personal = result.WithSecondary(SecondaryEnricher.FailPending(latest, "Personal secondary data unavailable. Refresh to retry.").Rows[0]);
@@ -576,6 +688,7 @@ public sealed class LeaderboardSession
         CancelLoad(reason);
         CancelRatings(reason: reason);
         CancelPersonal(reason);
+        Personal = null;
     }
 
     public void SuspendSelection(MapContext map)
@@ -610,12 +723,17 @@ public sealed class LeaderboardSession
         _personal?.ClearCache();
         _blocks?.Clear(map);
         FriendsLoader?.Clear();
+        Personal = null;
+        foreach (var query in new List<LeaderboardQuery>(_cache.Keys))
+            if (query.Map.Equals(map)) RemovePrimary(query, "gameplay");
     }
 
     private void CancelLoad(string reason)
     {
         if (_loadActivity != null) _loadActivity.CancellationReason = reason;
         _visible = false;
+        _personalRenewal?.Cancel();
+        _personalRenewal = null;
         if (_cancellation is { IsCancellationRequested: false } && _current != null)
             _journal?.Record(_loadMode, "cycleCancelled", reason, _current.Provider,
                 DiagnosticJournal.Milliseconds(_loadStarted), cycle: _generation, operation: _loadActivity?.Id ?? 0);
@@ -662,13 +780,21 @@ public sealed class LeaderboardSession
         FriendsLoader?.Clear();
         CancelPersonal("identityChanged");
         _personal?.ClearCache();
-        Personal = null;
+        if (State.Page is { } page && _visible) InvalidateDisplayedPersonal(page);
+        else Personal = null;
         if (!_visible || _current == null) return;
         var query = _current;
         // Global rows keep the same selection across owner discovery. Let the existing load supply
         // the block, then resolve You against the current owner.
-        if (query.Selection == LeaderboardScope.Global && !_load.IsCompleted
-            && (State.Status == LoadStatus.Loading || State.MapMetadataPending)) return;
+        if (query.Selection == LeaderboardScope.Global)
+        {
+            if (State.Status == LoadStatus.Loading || State.MapMetadataPending) return;
+            if (State.Page is { } visible && IsFresh(visible))
+            {
+                _ = StartPersonalRenewal(visible);
+                return;
+            }
+        }
         _ = StartLoad(query, false);
     }
 }

@@ -54,19 +54,141 @@ public sealed class PersonalOptimizationTests
         Assert.That((await you.LoadAsync(query, CancellationToken.None))?.Player.ProfileId, Is.EqualTo(id));
     }
 
-    [Test]
-    public void YouFindsPlayerInAnotherCachedBlock() => CoreTests.OwnerThread.Run(async () =>
+    [TestCase(LeaderboardScope.Global)]
+    [TestCase(LeaderboardScope.Country)]
+    public void YouFindsPlayerInAnotherCachedBlockWithItsOriginalAge(LeaderboardScope scope) => CoreTests.OwnerThread.Run(async () =>
     {
-        var provider = new Pages();
-        var blocks = new LeaderboardBlockCache();
+        var now = DateTimeOffset.UtcNow;
+        var original = now;
+        var provider = new Pages(() => now);
+        var blocks = new LeaderboardBlockCache(now: () => now);
         var token = CancellationToken.None;
         await blocks.LoadAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map, 2, 100), provider, token);
-        var page = await provider.LoadAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map), token);
+        now += TimeSpan.FromSeconds(100);
+        var page = await provider.LoadAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map, 1, scope, "US", "123"), token);
         var personal = new PendingPersonal();
-        var result = await new PersonalScoreLoader(new Local(), personal, blocks: blocks).LoadAsync(page, false, token);
+        var loader = new PersonalScoreLoader(new Local(), personal, now: () => now, blocks: blocks);
+        var result = await loader.LoadAsync(page, false, token);
         Assert.That(result.FromPage, Is.False);
         Assert.That(result.Score?.Player.ProfileId, Is.EqualTo("123"));
+        Assert.That(result.Score?.RetrievedAt, Is.EqualTo(original));
         Assert.That(personal.Calls, Is.Zero);
+        now += TimeSpan.FromSeconds(20);
+        Assert.That(loader.CanReuse(page, result), Is.False);
+    });
+
+    [TestCase("show")]
+    [TestCase("handoff")]
+    [TestCase("columns")]
+    public void FreshPageNeverRestoresExpiredEmbeddedYou(string action) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var provider = new Pages(() => now, embedded: true);
+        var personal = new PendingPersonal();
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var loader = new PersonalScoreLoader(new Local(), personal, now: () => now, blocks: blocks);
+        var session = new LeaderboardSession(provider, () => now, personal: loader, blocks: blocks);
+        var query = new LeaderboardQuery(RatingProvider.BeatLeader, Map);
+        await session.ShowAsync(query);
+        Assert.That(session.Personal?.EmbeddedPersonal, Is.Not.Null);
+        var original = session.Personal!.Score;
+        now += TimeSpan.FromSeconds(100);
+        var next = query.WithPage(11);
+        await session.ShowAsync(next);
+        var page = session.State.Page;
+        Assert.That(session.Personal?.Score, Is.SameAs(original));
+        Assert.That(session.CanUsePersonal(session.Personal!), Is.True);
+        now += TimeSpan.FromSeconds(25);
+        Assert.That(session.HasFreshPage(next), Is.True);
+        Assert.That(session.CanUsePersonal(session.Personal!), Is.False);
+        var seen = new List<PersonalScoreSnapshot>();
+        session.PersonalChanged += seen.Add;
+        var renewal = action switch
+        {
+            "show" => session.ShowAsync(next),
+            "handoff" => session.CheckDisplayedPersonal(),
+            _ => session.SetPointsColumnsAsync(PointsColumns.None)
+        };
+        await personal.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        Assert.That(session.Personal?.Status, Is.EqualTo(PersonalStatus.Loading));
+        Assert.That(session.State.Page, Is.SameAs(page));
+        personal.Result.SetResult(new SecondaryScore(new(RatingProvider.BeatLeader, Map, "123"),
+            new("BeatLeader", "123", "steam"), "789", 200, 0.9, 10, null, null, retrievedAt: now));
+        await renewal;
+        Assert.That(seen.Select(value => value.Score), Does.Not.Contain(original));
+        Assert.That(session.Personal?.Score?.ScoreId, Is.EqualTo("789"));
+        Assert.That(provider.Calls, Is.EqualTo(2));
+        Assert.That(personal.Calls, Is.EqualTo(1));
+    });
+
+    [TestCase(119, true)]
+    [TestCase(120, false)]
+    [TestCase(-1, false)]
+    public void PositiveYouUsesSourceAgeAtStrictBoundaries(int age, bool usable) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var page = await new Pages(() => now).LoadAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map), default);
+        var personal = new PendingPersonal();
+        personal.Result.SetResult(new SecondaryScore(new(RatingProvider.BeatLeader, Map, "123"),
+            new("BeatLeader", "123", "steam"), "789", 200, 0.9, 10, null, null, retrievedAt: now));
+        var loader = new PersonalScoreLoader(new Local(), personal, now: () => now);
+        var first = await loader.LoadAsync(page, false, default);
+        now += TimeSpan.FromSeconds(age);
+        Assert.That(loader.CanReuse(page, first), Is.EqualTo(usable));
+    });
+
+    [Test]
+    public void CompletedTaskDoesNotExtendTheAgeOfCachedPersonal() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var original = now;
+        var provider = new Pages(() => now, embedded: false, alwaysOther: true);
+        var personal = new PendingPersonal();
+        SecondaryScore Score(string id) => new(new(RatingProvider.BeatLeader, Map, "123"),
+            new("BeatLeader", "123", "steam"), id, 200, 0.9, 10, null, null, retrievedAt: now);
+        personal.Result.SetResult(Score("789"));
+        var loader = new PersonalScoreLoader(new Local(), personal, now: () => now);
+        var query = new LeaderboardQuery(RatingProvider.BeatLeader, Map);
+        await loader.LoadAsync(await provider.LoadAsync(query, default), false, default);
+        now += TimeSpan.FromSeconds(115);
+        var session = new LeaderboardSession(provider, () => now, personal: loader);
+        await session.ShowAsync(query);
+        Assert.That(session.Personal?.FromCache, Is.True);
+        Assert.That(session.Personal?.Score?.RetrievedAt, Is.EqualTo(original));
+        personal.Result = new();
+        now += TimeSpan.FromSeconds(15);
+        personal.Result.SetResult(Score("790"));
+        await session.ShowAsync(query);
+        Assert.That(session.Personal?.Score?.ScoreId, Is.EqualTo("790"));
+        Assert.That(personal.Calls, Is.EqualTo(2));
+        Assert.That(provider.Calls, Is.EqualTo(2));
+    });
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void NewOwnerDuringFirstPersonalGetsOneResolutionOnTheVisiblePage(bool notify) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var source = new Local();
+        var provider = new Pages(alwaysOther: true);
+        var personal = new PendingPersonal();
+        var loader = new PersonalScoreLoader(source, personal) { CurrentOwner = () => source.Id };
+        var session = new LeaderboardSession(provider, personal: loader);
+        var first = personal.Result;
+        var load = session.ShowAsync(new LeaderboardQuery(RatingProvider.BeatLeader, Map));
+        await personal.Entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+        personal.Result = new();
+        source.Id = "321";
+        if (notify) session.NotifyIdentityChanged();
+        else Assert.That(loader.IsCurrent(new("Platform", "123", "steam")), Is.False);
+        first.SetResult(new(new(RatingProvider.BeatLeader, Map, "123"), new("BeatLeader", "123", "steam"),
+            "789", 100, 0.9, null, null, null));
+        personal.Result.SetResult(new(new(RatingProvider.BeatLeader, Map, "321"), new("BeatLeader", "321", "steam"),
+            "790", 100, 0.9, null, null, null));
+        await load;
+        await session.DrainAsync();
+        Assert.That(session.Personal?.Score?.ScoreId, Is.EqualTo("790"));
+        Assert.That(personal.Calls, Is.EqualTo(2));
+        Assert.That(provider.Calls, Is.EqualTo(1));
     });
 
     private sealed class AppearanceHandler(string content) : HttpMessageHandler
@@ -142,18 +264,26 @@ public sealed class PersonalOptimizationTests
 
     private sealed class Local : ILocalPlayerSource
     {
+        internal string Id = "123";
         public Task<PlayerIdentity?> GetAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", "123", "steam", "123"));
+            Task.FromResult<PlayerIdentity?>(new PlayerIdentity("Platform", Id, "steam", Id));
     }
 
-    private sealed class Pages : ILeaderboardProvider
+    private sealed class Pages(Func<DateTimeOffset>? now = null, bool embedded = false, bool alwaysOther = false) : ILeaderboardProvider
     {
+        internal int Calls;
         public Task<LeaderboardPage> LoadAsync(LeaderboardQuery query, CancellationToken cancellationToken)
         {
-            var id = query.PageNumber == 1 ? "456" : "123";
+            Calls++;
+            var at = now?.Invoke() ?? DateTimeOffset.UtcNow;
+            var id = query.PageNumber == 1 || embedded || alwaysOther ? "456" : "123";
             var row = new ScoreRow(new PlayerIdentity("BeatLeader", id, "steam", id), id, "Player",
                 query.PageNumber == 1 ? 1 : 11, 100, 0.95, 5, null, null);
-            return Task.FromResult(new LeaderboardPage(query, new[] { row }, 20, DateTimeOffset.UtcNow));
+            var page = new LeaderboardPage(query, new[] { row }, embedded ? 220 : 20, at);
+            if (embedded && query.PageNumber == 1)
+                page.EmbeddedPersonal = new(query, new ScoreRow(new("BeatLeader", "123", "steam"), "778", "Player", 158, 100,
+                    0.95, 5, null, null), at);
+            return Task.FromResult(page);
         }
     }
 
@@ -162,7 +292,7 @@ public sealed class PersonalOptimizationTests
         internal int Calls;
         internal CancellationToken Token;
         internal readonly TaskCompletionSource<bool> Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly TaskCompletionSource<SecondaryScore?> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal TaskCompletionSource<SecondaryScore?> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Task<SecondaryScore?> LoadAsync(SecondaryQuery query, CancellationToken cancellationToken)
         {
             Calls++;

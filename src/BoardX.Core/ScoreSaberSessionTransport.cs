@@ -142,12 +142,39 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
     {
         var ordinary = query.Ordinary ?? throw new ArgumentException("Expected a combined scores route.", nameof(query));
         using var request = ScoresRequest(query, session);
-        var root = await SendAsync(request, "ssCombinedScores", 200, journal, token, sent, ordinary).ConfigureAwait(false);
+        const string kind = "ssCombinedScores";
+        var mode = journal?.OperationMode ?? BoardRunMode.Off;
+        long requestId = 0;
+        int? bytes = null;
+        double? httpMs = null;
+        var root = await SendAsync(request, kind, 200, journal, token, sent, ordinary,
+            (id, size, elapsed) => { requestId = id; bytes = size; httpMs = elapsed; }).ConfigureAwait(false);
         return await Task.Run(() =>
         {
-            var page = ScoreSaberProvider.Parse(ordinary, root);
-            var (score, outcome) = ScoreSaberProvider.ParseViewer(page, root["playerScore"], owner);
-            return (page, score, outcome);
+            var start = Stopwatch.GetTimestamp();
+            LeaderboardPage? page = null;
+            try
+            {
+                page = ScoreSaberProvider.Parse(ordinary, root);
+                var (score, outcome) = ScoreSaberProvider.ParseViewer(page, root["playerScore"], owner);
+                if (mode != BoardRunMode.Off)
+                {
+                    page.DiagnosticRequest = requestId;
+                    page.DiagnosticBytes = bytes;
+                    page.DiagnosticHttpMs = httpMs;
+                    page.DiagnosticParseMs = DiagnosticJournal.Milliseconds(start);
+                }
+                return (page, score, outcome);
+            }
+            finally
+            {
+                journal?.Record(mode, "deserialize", kind, RatingProvider.ScoreSaber,
+                    page?.DiagnosticParseMs ?? DiagnosticJournal.Milliseconds(start), data: new
+                    {
+                        request = requestId, page = query.Page, pageSize = query.Limit, records = page?.Rows.Count,
+                        outcome = page == null ? "deserializeError" : "success"
+                    });
+            }
         }, token).ConfigureAwait(false);
     }
 
@@ -160,7 +187,7 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
     }
 
     private async Task<JObject> SendAsync(HttpRequestMessage request, string kind, int expectedStatus, DiagnosticJournal? journal,
-        CancellationToken token, Action sent, LeaderboardQuery? ordinary = null)
+        CancellationToken token, Action sent, LeaderboardQuery? ordinary = null, Action<long, int, double>? measured = null)
     {
         token.ThrowIfCancellationRequested();
         _cooldown.ThrowIfCooling(RatingProvider.ScoreSaber);
@@ -174,11 +201,14 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         var complete = false;
         var outcome = "processingError";
         double? retryAfterMs = null;
+        var sentAt = mode == BoardRunMode.Off ? (DateTimeOffset?)null : DateTimeOffset.UtcNow;
+        DateTimeOffset? headersAt = null, receivedAt = null;
         try
         {
             journal?.Record(mode, "httpLifecycle", "started", RatingProvider.ScoreSaber, data: new { request = requestId, kind });
             sent();
             using var reply = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+            if (sentAt != null) headersAt = DateTimeOffset.UtcNow;
             status = (int)reply.StatusCode;
             var retryAfter = _cooldown.Observe(RatingProvider.ScoreSaber, reply);
             retryAfterMs = retryAfter?.TotalMilliseconds;
@@ -201,6 +231,11 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
             }
             deadline.Token.ThrowIfCancellationRequested();
             complete = true;
+            if (sentAt != null)
+            {
+                receivedAt = DateTimeOffset.UtcNow;
+                measured?.Invoke(requestId, bytes, DiagnosticJournal.Milliseconds(start));
+            }
             using var input = new StringReader(StrictUtf8.GetString(body.GetBuffer(), 0, bytes));
             using var reader = new JsonTextReader(input) { DateParseHandling = DateParseHandling.None, MaxDepth = 24 };
             var root = JObject.Load(reader, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
@@ -225,8 +260,14 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         }
         finally
         {
+            journal?.Record(mode, "httpLifecycle", "finished", RatingProvider.ScoreSaber, data: new { request = requestId, kind });
+            if (ordinary != null && journal?.CurrentActivity is { } activity)
+            {
+                Interlocked.Exchange(ref activity.LastRequest, requestId);
+                activity.LastHttpOutcome = outcome;
+            }
             journal?.Record(mode, "http", kind, RatingProvider.ScoreSaber, DiagnosticJournal.Milliseconds(start), bytes,
-                data: new { request = requestId, status, outcome, bodyBytesKnown = complete, retryAfterMs,
+                data: new { request = requestId, status, outcome, bodyBytesKnown = complete, retryAfterMs, sentAt, headersAt, receivedAt,
                     page = ordinary?.PageNumber, pageSize = ordinary?.PageSize, scope = ordinary?.Scope }, outcome: outcome);
         }
     }

@@ -121,28 +121,29 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             FriendsFilter = steamFriends.ReadFilter,
             HideNa = () => _friendsHideNa
         };
-        var blocks = new LeaderboardBlockCache(_journal);
+        var blocks = new LeaderboardBlockCache(_journal) { ActiveScoreSaberRealm = cache.GetScoreSaberRealmContext };
         var missing = new PersonalNotFoundCache(_journal);
-        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing);
+        var secondary = new RestSecondaryProvider(_transport, checkScoreSaberMetadata: false, blocks: blocks, missing: missing)
+            { ActiveScoreSaberRealm = cache.GetScoreSaberRealmContext };
         _personalScores = new PersonalScoreProvider(secondary);
         var beatLeader = new BeatLeaderProvider(_transport)
         {
             CurrentOwner = () => _localPlayer.CurrentProfileId,
-            BotsHidden = owner => _profiles.Peek(RatingProvider.BeatLeader, owner) is
-                { State: PlayerProfileState.Available, BeatLeaderShowBots: false }
+            BotsHidden = _profiles.CanUseBeatLeaderGlobalPlayer,
+            AccountRevision = () => _profiles.AccountRevision
         };
         var scoreSaber = new ScoreSaberProvider(_transport, loadMetadata: false)
         {
-            ActiveRealm = cache.GetRecentScoreSaberRealm,
+            ActiveRealm = cache.GetScoreSaberRealmContext,
             CombinedScores = (query, token) => _scoreSaberAuthMenu is { } menu
                 ? _scoreSaberAuthentication.ReadCombinedAsync(menu, query, _transport,
-                    () => cache.GetRecentScoreSaberRealm(query.Map), token)
+                    () => cache.GetScoreSaberRealmContext(query.Map), token)
                 : Task.FromResult<LeaderboardPage?>(null)
         };
         var primary = new PrimaryLeaderboardProvider(beatLeader, scoreSaber);
         var personal = new PersonalScoreLoader(_localPlayer, _personalScores, journal: _journal, blocks: blocks)
         {
-            ActiveScoreSaberRealm = cache.GetRecentScoreSaberRealm,
+            ActiveScoreSaberRealm = cache.GetScoreSaberRealmContext,
             CurrentOwner = () => _localPlayer.CurrentProfileId
         };
         _session = new LeaderboardSession(primary,
