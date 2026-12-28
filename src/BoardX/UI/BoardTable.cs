@@ -25,7 +25,8 @@ internal sealed partial class BoardTable : MonoBehaviour
     private TMP_Text _status = null!;
     private readonly TMP_Text[] _ratingLabels = new TMP_Text[3];
     private readonly HMUI.HoverHint?[] _ratingHints = new HMUI.HoverHint?[3];
-    private bool _scoreSaberAwardsPoints;
+    private MapRanking _scoreSaberRanking;
+    private bool _scoreSaberAwardsPoints => _scoreSaberRanking == MapRanking.Ranked;
     private readonly HMUI.HoverHint?[,] _cellHints = new HMUI.HoverHint?[BoardStyle.RowCount, (int)Column.Count];
     private readonly HMUI.HoverHint?[] _ownHints = new HMUI.HoverHint?[(int)Column.Count];
     private HMUI.HoverHint? _statusHint;
@@ -35,8 +36,6 @@ internal sealed partial class BoardTable : MonoBehaviour
     private RatingProvider _provider;
     private PointsColumns _pointsColumns = PointsColumns.All;
     private bool _scoreVisible = true;
-    private int _primaryPointsColumn => PointsColumn(_provider);
-    private int _otherPointsColumn => PointsColumn(_provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader);
     private Rect _bounds;
     private bool _columnsConstrained;
     private float _bodyLineHeight;
@@ -70,6 +69,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column] = CreateText(_rowParents[row], "");
+                cell.richText = column == PointsColumn;
                 if (Columns[column].HasHint)
                 {
                     _cellHints[row, column] = CreateHint(cell);
@@ -79,6 +79,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var column = 0; column < Columns.Length; ++column)
         {
             var cell = _ownCells[column] = CreateText(_rowParents[BoardStyle.RowCount], "");
+            cell.richText = column == PointsColumn;
             cell.color = BoardStyle.Text;
             if (Columns[column].HasHint)
             {
@@ -186,6 +187,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             _minimumWidths[column] = Mathf.Max(MeasureText(sample, definition.Minimum).x, headerWidth) + 2 * BoardStyle.Gap;
             _columnWidths[column] = Mathf.Max(MeasureText(sample, definition.Preferred).x, headerWidth) + 2 * BoardStyle.Gap;
         }
+        MeasurePointsWidth();
         var player = _cells[0, PlayerColumn];
         _bodyLineHeight = MeasureText(player, "Ag").y;
         _playerLineHeight = _bodyLineHeight;
@@ -227,24 +229,25 @@ internal sealed partial class BoardTable : MonoBehaviour
             }
             _ratingLabels[i].text = map == null ? "" : FormatMapRating(provider, metadata, metadata?.Difficulty);
             SetHint(_ratingHints[i], map == null ? "" : RatingHint(provider, metadata));
-            if (provider == RatingProvider.ScoreSaber) _scoreSaberAwardsPoints = metadata?.Ranking == MapRanking.Ranked;
+            if (provider == RatingProvider.ScoreSaber) _scoreSaberRanking = metadata?.Ranking ?? MapRanking.Unknown;
         }
         LayoutRatingRow();
         if (_page?.Query.Provider != RatingProvider.ScoreSaber || !_page.Map.Equals(map)) return;
         for (var i = 0; i < _page.Rows.Count; ++i)
-            PaintPrimaryPoints(_cells[i, _primaryPointsColumn], _page.Rows[i].Pp);
+            PaintPoints(_cells[i, PointsColumn], _page.Rows[i].Pp, _secondary?.Rows[i]);
         UpdateOwnRow();
         _overview?.UpdatePoints(_scoreSaberAwardsPoints);
         UpdateHints();
     }
 
-    private void PaintPrimaryPoints(TMP_Text cell, double? points) =>
-        PaintPoints(cell, _provider, _provider != RatingProvider.ScoreSaber || _scoreSaberAwardsPoints ? points : null);
-
     internal void SetPointsColumns(PointsColumns columns)
     {
         if (_pointsColumns == columns) return;
         _pointsColumns = columns;
+        MeasurePointsWidth();
+        if (_page != null)
+            for (var i = 0; i < _page.Rows.Count; ++i)
+                PaintPoints(_cells[i, PointsColumn], _page.Rows[i].Pp, _secondary?.Rows[i]);
         UpdateOwnRow();
         UpdateStatus();
         SetBounds(_bounds);
@@ -288,9 +291,9 @@ internal sealed partial class BoardTable : MonoBehaviour
             {
                 var cell = _cells[i, column];
                 if (_cellHints[i, column] != null) cell.raycastTarget = row != null;
-                Paint(cell, row == null || Columns[column].Rating.HasValue ? new CellValue("") : Columns[column].Format(values));
+                Paint(cell, row == null || column == PointsColumn ? new CellValue("") : Columns[column].Format(values));
             }
-            if (row != null) PaintPrimaryPoints(_cells[i, _primaryPointsColumn], row.Pp);
+            if (row != null) PaintPoints(_cells[i, PointsColumn], row.Pp, null);
         }
         UpdateOwnRow();
         UpdatePlayerDetails();
@@ -307,16 +310,9 @@ internal sealed partial class BoardTable : MonoBehaviour
         {
             var row = snapshot.Rows[i];
             var old = previous?.Rows[i];
-            if (!ReferenceEquals(old?.OtherRating, row.OtherRating))
-            {
-                PaintSecondary(_cells[i, _otherPointsColumn], row.OtherRating);
-                SetHint(_cellHints[i, _otherPointsColumn], HintText(i, _otherPointsColumn));
-            }
-            if (!ReferenceEquals(old?.AccSaber, row.AccSaber))
-            {
-                PaintSecondary(_cells[i, (int)Column.AccSaber], row.AccSaber);
-                SetHint(_cellHints[i, (int)Column.AccSaber], HintText(i, (int)Column.AccSaber));
-            }
+            if (ReferenceEquals(old?.OtherRating, row.OtherRating) && ReferenceEquals(old?.AccSaber, row.AccSaber)) continue;
+            PaintPoints(_cells[i, PointsColumn], snapshot.Page.Rows[i].Pp, row);
+            SetHint(_cellHints[i, PointsColumn], HintText(i, PointsColumn));
         }
         UpdateStatus();
     }
@@ -390,14 +386,9 @@ internal sealed partial class BoardTable : MonoBehaviour
         var values = new RowData(_personalRow.Rank, "You", score.Score, score.Accuracy, score.Timeset,
             score.PlayDetails, _provider, DateTimeOffset.UtcNow);
         for (var column = 0; column < Columns.Length; ++column)
-            if (!Columns[column].Rating.HasValue) Paint(_ownCells[column], Columns[column].Format(values));
+            if (column != PointsColumn) Paint(_ownCells[column], Columns[column].Format(values));
         LayoutPlayer(BoardStyle.RowCount, score.Profile, "You");
-        PaintPrimaryPoints(_ownCells[_primaryPointsColumn], score.Points);
-        if (_personal.Secondary != null)
-        {
-            PaintSecondary(_ownCells[_otherPointsColumn], _personal.Secondary.OtherRating);
-            PaintSecondary(_ownCells[(int)Column.AccSaber], _personal.Secondary.AccSaber);
-        }
+        PaintPoints(_ownCells[PointsColumn], score.Points, _personal.Secondary);
     }
 
     private string PersonalStatusText() => _personal?.Status switch
@@ -427,7 +418,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             foreach (var row in _secondary.Rows)
                 for (var i = 0; i < 2; ++i)
                 {
-                    if (!IsColumnVisible(i == 0 ? _otherPointsColumn : (int)Column.AccSaber)) continue;
+                    if (!ShowsPoints(i == 0 ? OtherPointsProvider : RatingProvider.AccSaberReloaded)) continue;
                     var cell = i == 0 ? row.OtherRating : row.AccSaber;
                     if (cell.Status == SecondaryStatus.Loading) ++pending;
                     if (cell.Status == SecondaryStatus.Error) ++errors;
@@ -451,7 +442,7 @@ internal sealed partial class BoardTable : MonoBehaviour
                 + (personalStatus.Length == 0 ? "" : "\n" + personalStatus + "\n" + (_personal?.Reason ?? "Waiting for your result."));
         }
         if (row == -1 && !_personalRow.Separate) return "";
-        if (!Columns[column].Rating.HasValue)
+        if (column != PointsColumn)
         {
             if (row == -1 && _personal?.Score is { } personal)
                 return Columns[column].Format(new RowData(null, "", personal.Score, personal.Accuracy,
@@ -464,19 +455,16 @@ internal sealed partial class BoardTable : MonoBehaviour
             }
             return "";
         }
-        if (row == -1)
-        {
-            if (_personal?.Status != PersonalStatus.Available) return "";
-            if (column == _primaryPointsColumn) return _page == null ? "" : PrimaryPointsHint(_page, _personal.Score?.Points, personal: true);
-            var secondary = _personal.Secondary;
-            var cell = column == _otherPointsColumn ? secondary?.OtherRating : secondary?.AccSaber;
-            return cell == null ? "" : SecondaryHint(cell);
-        }
         if (_page == null || row >= _page.Rows.Count) return "";
-        if (column == _primaryPointsColumn)
-            return PrimaryPointsHint(_page, _page.Rows[row].Pp, personal: false);
-        if (_secondary == null) return "";
-        return SecondaryHint(column == _otherPointsColumn ? _secondary.Rows[row].OtherRating : _secondary.Rows[row].AccSaber);
+        var isPersonal = row == -1;
+        if (isPersonal && _personal?.Status != PersonalStatus.Available) return "";
+        var points = isPersonal ? _personal?.Score?.Points : _page.Rows[row].Pp;
+        var ratings = isPersonal ? _personal?.Secondary : _secondary?.Rows[row];
+        var hints = new List<string>(3);
+        if (ShowsPoints(_provider)) hints.Add(PrimaryPointsHint(_page, points, isPersonal));
+        if (ratings?.OtherRating is { } other && ShowsPoints(other.Provider)) hints.Add(SecondaryHint(other));
+        if (ratings?.AccSaber is { } acc && ShowsPoints(acc.Provider)) hints.Add(SecondaryHint(acc));
+        return string.Join("\n\n", hints);
     }
 
     internal void OpenOverview(int index)

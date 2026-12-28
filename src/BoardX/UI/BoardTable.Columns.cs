@@ -13,10 +13,10 @@ internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4
 
 internal sealed partial class BoardTable
 {
-    private enum Column { Rank, Player, Score, Accuracy, BeatLeader, ScoreSaber, AccSaber, Time, Mistakes, Pauses, Count }
+    private enum Column { Rank, Player, Score, Accuracy, Points, Time, Mistakes, Pauses, Count }
 
     private sealed class ColumnSpec(string header, string minimum, string preferred, TextAlignmentOptions alignment,
-        Func<BoardTable, bool> visible, Func<RowData, CellValue>? format = null, bool hasHint = false, RatingProvider? rating = null)
+        Func<BoardTable, bool> visible, Func<RowData, CellValue>? format = null, bool hasHint = false)
     {
         internal string Header { get; } = header;
         internal string Minimum { get; } = minimum;
@@ -25,7 +25,6 @@ internal sealed partial class BoardTable
         internal Func<BoardTable, bool> Visible { get; } = visible;
         internal Func<RowData, CellValue> Format { get; } = format ?? (_ => new CellValue(""));
         internal bool HasHint { get; } = hasHint;
-        internal RatingProvider? Rating { get; } = rating;
     }
 
     private readonly struct RowData(int? rank, string name, long score, double accuracy, string? time,
@@ -59,9 +58,7 @@ internal sealed partial class BoardTable
                 hint: row.Score.ToString("N0", CultureInfo.InvariantCulture)), true),
         new("Accuracy", "100.00%", "100.00%", Right, _ => true,
             row => new((row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%")),
-        Rating("BL", RatingProvider.BeatLeader, PointsColumns.BeatLeader),
-        Rating("SS", RatingProvider.ScoreSaber, PointsColumns.ScoreSaber),
-        Rating("AS", RatingProvider.AccSaberReloaded, PointsColumns.AccSaber),
+        new("PP / AP", "8888.88*", "88888.88*", Right, table => table._pointsColumns != PointsColumns.None, hasHint: true),
         new("Time", "8 months", "58 minutes", Right, table => table.HasDetail(ScoreDetailsColumns.Time), Time, true),
         new("Mistakes", "888+", "8888+", Right, table => table.HasDetail(ScoreDetailsColumns.Mistakes), Mistakes, true),
         new("Pauses", "88", "888", Right, table => table.HasDetail(ScoreDetailsColumns.Pauses), row => new(Number(row.Details.Pauses).Text,
@@ -69,15 +66,17 @@ internal sealed partial class BoardTable
             row.Details.Pauses?.ToString(CultureInfo.InvariantCulture) ?? "Pauses unavailable."), true)
     };
 
-    private static ColumnSpec Rating(string header, RatingProvider provider, PointsColumns flag) =>
-        new(header, "8888.88*", "88888.88*", Right, table => (table._pointsColumns & flag) != 0, hasHint: true, rating: provider);
+    private const int PointsColumn = (int)Column.Points;
+    private const string PointsSeparator = " / ";
+    private RatingProvider OtherPointsProvider => _provider == RatingProvider.BeatLeader
+        ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
 
-    private static int PointsColumn(RatingProvider provider) => provider switch
+    private bool ShowsPoints(RatingProvider provider) => (_pointsColumns & (provider switch
     {
-        RatingProvider.BeatLeader => (int)Column.BeatLeader,
-        RatingProvider.ScoreSaber => (int)Column.ScoreSaber,
-        _ => (int)Column.AccSaber
-    };
+        RatingProvider.BeatLeader => PointsColumns.BeatLeader,
+        RatingProvider.ScoreSaber => PointsColumns.ScoreSaber,
+        _ => PointsColumns.AccSaber
+    })) != 0;
 
     private readonly float[] _minimumWidths = new float[(int)Column.Count];
     private ScoreDetailsColumns _details;
@@ -132,15 +131,43 @@ internal sealed partial class BoardTable
         cell.color = value.Color ?? BoardStyle.Text;
     }
 
-    private static void PaintPoints(TMP_Text cell, RatingProvider provider, double? points) =>
-        PaintRating(cell, ScoreDisplay.Points(provider, points));
+    private void PaintPoints(TMP_Text cell, double? primaryPoints, SecondaryRow? secondary)
+    {
+        var text = "";
+        if (ShowsPoints(_provider) && (_provider != RatingProvider.ScoreSaber || _scoreSaberRanking != MapRanking.Unranked))
+            Append(ScoreDisplay.Points(_provider, _provider != RatingProvider.ScoreSaber || _scoreSaberAwardsPoints ? primaryPoints : null));
+        AppendSecondary(secondary?.OtherRating);
+        AppendSecondary(secondary?.AccSaber);
+        cell.text = text;
 
-    private static void PaintSecondary(TMP_Text cell, SecondaryCell value) =>
-        PaintRating(cell, ScoreDisplay.Points(value));
+        void AppendSecondary(SecondaryCell? value)
+        {
+            if (value != null && ShowsPoints(value.Provider)
+                && value.Status is not (SecondaryStatus.NotFound or SecondaryStatus.Unranked or SecondaryStatus.Unsupported or SecondaryStatus.Hidden))
+                Append(ScoreDisplay.Points(value));
+        }
 
-    private static void PaintRating(TMP_Text cell, (string Text, RatingProvider? ColorProvider) value) =>
-        Paint(cell, new CellValue(value.Text, value.ColorProvider is { } provider
-            ? BoardStyle.Points(provider) : BoardStyle.Secondary));
+        void Append((string Text, RatingProvider? ColorProvider) value)
+        {
+            if (text.Length > 0) text += PointsSeparator;
+            var color = value.ColorProvider is { } provider ? BoardStyle.Points(provider) : BoardStyle.Secondary;
+            text += "<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + value.Text + "</color>";
+        }
+    }
+
+    private void MeasurePointsWidth()
+    {
+        var count = (ShowsPoints(RatingProvider.BeatLeader) ? 1 : 0)
+            + (ShowsPoints(RatingProvider.ScoreSaber) ? 1 : 0)
+            + (ShowsPoints(RatingProvider.AccSaberReloaded) ? 1 : 0);
+        var definition = Columns[PointsColumn];
+        var cell = _cells[0, PointsColumn];
+        var header = _headers[PointsColumn];
+        var headerWidth = MeasureText(header, header.text).x;
+        var separator = Mathf.Max(0, count - 1) * MeasureText(cell, PointsSeparator).x;
+        _minimumWidths[PointsColumn] = Mathf.Max(headerWidth, count * MeasureText(cell, definition.Minimum).x + separator) + 2 * BoardStyle.Gap;
+        _columnWidths[PointsColumn] = Mathf.Max(headerWidth, count * MeasureText(cell, definition.Preferred).x + separator) + 2 * BoardStyle.Gap;
+    }
 
     private const int BadgeLimit = 3;
     private const float BadgeFont = 2.4f;
