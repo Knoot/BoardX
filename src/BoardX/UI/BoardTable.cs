@@ -261,11 +261,11 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (provider == RatingProvider.ScoreSaber) _scoreSaberRanking = metadata?.Ranking ?? MapRanking.Unknown;
         }
         LayoutRatingRow();
-        if (_page?.Query.Provider != RatingProvider.ScoreSaber || !_page.Map.Equals(map)) return;
+        if (_page == null || !_page.Map.Equals(map)) return;
         for (var i = 0; i < _page.Rows.Count; ++i)
             PaintPoints(_cells[i, PointsColumn], _page.Rows[i].Pp, _secondary?.Rows[i]);
         UpdateOwnRow();
-        RefreshOverviewPoints();
+        if (_page.Query.Provider == RatingProvider.ScoreSaber) RefreshOverviewPoints();
         UpdateHints();
     }
 

@@ -137,7 +137,8 @@ internal sealed partial class BoardTable
     private void PaintPoints(TMP_Text cell, double? primaryPoints, SecondaryRow? secondary)
     {
         var text = "";
-        if (ShowsPoints(_provider) && (_provider != RatingProvider.ScoreSaber || _scoreSaberRanking != MapRanking.Unranked))
+        if (ShowsPoints(_provider) && (_provider != RatingProvider.ScoreSaber || _scoreSaberRanking != MapRanking.Unranked)
+            && (_provider != RatingProvider.BeatLeader || primaryPoints.HasValue || !BeatLeaderUnranked()))
             Append(ScoreDisplay.Points(_provider, _provider != RatingProvider.ScoreSaber || _scoreSaberAwardsPoints ? primaryPoints : null));
         AppendSecondary(secondary?.OtherRating);
         AppendSecondary(secondary?.AccSaber);
@@ -156,6 +157,17 @@ internal sealed partial class BoardTable
             var color = value.ColorProvider is { } provider ? BoardStyle.Points(provider) : BoardStyle.Secondary;
             text += "<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + value.Text + "</color>";
         }
+    }
+
+    private bool BeatLeaderUnranked()
+    {
+        if (_page == null) return false;
+        if (_beatLeaderMetadata is { } metadata && metadata.Key.Map.Equals(_page.Map))
+        {
+            if (metadata.Ranking == MapRanking.Unranked) return true;
+            if (metadata.Ranking == MapRanking.Ranked) return false;
+        }
+        return _page.BeatLeaderStatus is 0 or 1 or 4 or 5 or 6 or 7;
     }
 
     private void MeasurePointsWidth()
