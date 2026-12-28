@@ -29,7 +29,7 @@ public sealed class ColumnSettingsLayoutTests
 
         var switches = modal.Descendants("toggle-setting").ToArray();
         Assert.That(panes[1].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
-            Is.EqualTo(new[] { "bl-pp", "ss-pp", "as-ap", "score", "time", "mistakes", "pauses", "avatars", "country", "clans" }));
+            Is.EqualTo(new[] { "bl-pp", "ss-pp", "as-ap", "score", "time", "mistakes", "pauses", "score-modifiers", "avatars", "country", "clans" }));
         Assert.That(panes[2].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
             Is.EqualTo(new[] { "prestige", "experience", "details-prestige" }));
         Assert.That(switches.All(toggle => (bool?)toggle.Attribute("apply-on-change") == true), Is.True);
@@ -47,7 +47,8 @@ public sealed class ColumnSettingsLayoutTests
     }
 
     [TestCase(65.35f, true)]
-    [TestCase(100f, false)]
+    [TestCase(100f, true)]
+    [TestCase(105f, false)]
     public void TablePreferredHeightExercisesOverflowAndFit(float viewportHeight, bool overflows)
     {
         var pane = Load().Elements("scrollable-settings-container")

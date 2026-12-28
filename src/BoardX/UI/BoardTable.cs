@@ -378,7 +378,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             if (_ownHints[column] != null) _ownCells[column].raycastTarget = interactive;
         if (!interactive)
         {
-            LayoutPlayer(BoardStyle.RowCount, null, "");
+            LayoutPlayer(BoardStyle.RowCount, null, "", null);
             return;
         }
         foreach (var cell in _ownCells) Paint(cell, new CellValue(""));
@@ -387,7 +387,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             score.PlayDetails, _provider, DateTimeOffset.UtcNow);
         for (var column = 0; column < Columns.Length; ++column)
             if (column != PointsColumn) Paint(_ownCells[column], Columns[column].Format(values));
-        LayoutPlayer(BoardStyle.RowCount, score.Profile, "You");
+        LayoutPlayer(BoardStyle.RowCount, score.Profile, "You", score.Modifiers);
         PaintPoints(_ownCells[PointsColumn], score.Points, _personal.Secondary);
     }
 

@@ -187,7 +187,8 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         | (config.ShowPauses ? ScoreDetailsColumns.Pauses : ScoreDetailsColumns.None)
         | (config.ShowCountry ? ScoreDetailsColumns.Country : ScoreDetailsColumns.None)
         | (config.ShowClans ? ScoreDetailsColumns.Clans : ScoreDetailsColumns.None)
-        | (config.ShowAvatar ? ScoreDetailsColumns.Avatar : ScoreDetailsColumns.None);
+        | (config.ShowAvatar ? ScoreDetailsColumns.Avatar : ScoreDetailsColumns.None)
+        | (config.ShowScoreModifiers ? ScoreDetailsColumns.Modifiers : ScoreDetailsColumns.None);
 
     internal PrestigeSettings Prestige => config.Prestige;
 
@@ -257,6 +258,13 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
     {
         get => config.ShowPauses;
         set { if (config.ShowPauses != value) { config.ShowPauses = value; detailsChanged(Details); } }
+    }
+
+    [UIValue("score-modifiers")]
+    public bool ScoreModifiers
+    {
+        get => config.ShowScoreModifiers;
+        set { if (config.ShowScoreModifiers != value) { config.ShowScoreModifiers = value; detailsChanged(Details); } }
     }
 
     [UIValue("country")]

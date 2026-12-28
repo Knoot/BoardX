@@ -30,6 +30,7 @@
     <toggle-setting text="Time" value="time" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <toggle-setting text="Mistakes" value="mistakes" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <toggle-setting text="Pauses" value="pauses" min-height="6.5" pref-height="6.5" apply-on-change="true" />
+    <toggle-setting text="Score modifiers" value="score-modifiers" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <text text="Player details" font-size="3" pref-height="4.5" />
     <toggle-setting text="Show avatars" value="avatars" min-height="6.5" pref-height="6.5" apply-on-change="true" />
     <toggle-setting text="Country" value="country" min-height="6.5" pref-height="6.5" apply-on-change="true" />

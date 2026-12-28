@@ -35,6 +35,7 @@ public class BoardConfig
     public virtual bool ShowScoreTime { get; set; } = true;
     public virtual bool ShowMistakes { get; set; } = true;
     public virtual bool ShowPauses { get; set; }
+    public virtual bool ShowScoreModifiers { get; set; }
 
     public virtual bool ReplaySettingsInitialized { get; set; }
     public virtual bool ReplayEnableUi { get; set; } = true;

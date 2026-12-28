@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace BoardX.UI;
 
 [Flags]
-internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4, Country = 8, Clans = 16, Avatar = 32 }
+internal enum ScoreDetailsColumns { None = 0, Time = 1, Mistakes = 2, Pauses = 4, Country = 8, Clans = 16, Avatar = 32, Modifiers = 64 }
 
 internal sealed partial class BoardTable
 {
@@ -175,6 +175,7 @@ internal sealed partial class BoardTable
     private const float FlagHeight = 3f;
     private CountryFlags? _flags;
     private readonly PlayerDecoration?[] _decorations = new PlayerDecoration?[BoardStyle.RowCount + 1];
+    private readonly TMP_Text?[] _modifierLabels = new TMP_Text?[BoardStyle.RowCount + 1];
     private float _playerX;
     private float _playerWidth;
 
@@ -203,10 +204,10 @@ internal sealed partial class BoardTable
         for (var row = 0; row < BoardStyle.RowCount; ++row)
         {
             var result = _page != null && row < _page.Rows.Count ? _page.Rows[row] : null;
-            LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name));
+            LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name), result?.Modifiers);
         }
         var score = _personalRow.Separate ? _personal?.Score : null;
-        LayoutPlayer(BoardStyle.RowCount, score?.Profile, score == null ? "" : "You");
+        LayoutPlayer(BoardStyle.RowCount, score?.Profile, score == null ? "" : "You", score?.Modifiers);
     }
 
     private void OnEnable()
@@ -214,10 +215,14 @@ internal sealed partial class BoardTable
         if (_root != null && HasDetail(ScoreDetailsColumns.Country)) UpdatePlayerDetails();
     }
 
-    private void LayoutPlayer(int row, ScoreProfile? profile, string name)
+    private void LayoutPlayer(int row, ScoreProfile? profile, string name, string? modifiers)
     {
+        var modifierLabel = _modifierLabels[row];
+        var modifierText = HasDetail(ScoreDetailsColumns.Modifiers) && !string.IsNullOrWhiteSpace(modifiers)
+            ? SafeName(modifiers!).Trim() : "";
+        if (modifierLabel != null) modifierLabel.gameObject.SetActive(false);
         var decoration = _decorations[row];
-        if (profile == null && name.Length == 0)
+        if (profile == null && name.Length == 0 && modifierText.Length == 0)
         {
             if (decoration == null) return;
             decoration.Avatar?.Clear();
@@ -238,10 +243,17 @@ internal sealed partial class BoardTable
         var left = _playerX + BoardStyle.Gap;
         var width = _playerWidth - 2 * BoardStyle.Gap;
         var showCountry = HasDetail(ScoreDetailsColumns.Country);
+        var showAvatar = HasDetail(ScoreDetailsColumns.Avatar) && name.Length > 0;
+        if (modifierText.Length > 0)
+        {
+            // Leave space for text even when optional decorations fill a narrow player column.
+            var decorationBudget = width - BoardStyle.ControlWidth;
+            showCountry &= decorationBudget >= FlagWidth + BoardStyle.Gap;
+            showAvatar &= decorationBudget >= 4 + BoardStyle.Gap + (showCountry ? FlagWidth + BoardStyle.Gap : 0);
+        }
         var country = showCountry ? CountryFlagCatalog.Normalize(profile?.Country) : null;
         var flag = country != null && _root.gameObject.activeInHierarchy ? (_flags ??= new CountryFlags()).Get(country) : null;
         var clans = HasDetail(ScoreDetailsColumns.Clans) ? profile?.Clans : null;
-        var showAvatar = HasDetail(ScoreDetailsColumns.Avatar) && name.Length > 0;
         if (decoration == null && (flag != null || clans?.Count > 0 || showAvatar))
             decoration = _decorations[row] = new PlayerDecoration();
         if (showAvatar)
@@ -259,6 +271,26 @@ internal sealed partial class BoardTable
         {
             left += FlagWidth + BoardStyle.Gap;
             width = Mathf.Max(0, width - FlagWidth - BoardStyle.Gap);
+        }
+
+        var modifierWidth = 0f;
+        var modifierGap = Mathf.Min(BoardStyle.Gap, width / 8);
+        if (modifierText.Length > 0)
+        {
+            if (modifierLabel == null)
+            {
+                modifierLabel = _modifierLabels[row] = CreateText(_rowParents[row], "");
+                modifierLabel.color = BoardStyle.Secondary;
+                modifierLabel.overflowMode = TextOverflowModes.Overflow;
+            }
+            modifierLabel.text = modifierText;
+            modifierLabel.fontSize = BoardStyle.LabelFont;
+
+            var preferredWidth = Mathf.Max(BoardStyle.Gap, MeasureText(modifierLabel, modifierText).x);
+            var nameReserve = name.Length == 0 ? 0 : Mathf.Min(MeasureText(nameCell, "WW").x, width / 3);
+            modifierWidth = Mathf.Min(preferredWidth + modifierGap, width - nameReserve - modifierGap);
+            modifierLabel.fontSize *= Mathf.Min(1, (modifierWidth - modifierGap) / preferredWidth);
+            width -= modifierWidth + modifierGap;
         }
 
         if (decoration != null)
@@ -304,10 +336,17 @@ internal sealed partial class BoardTable
             {
                 width -= badgeWidth;
                 var afterName = left + Mathf.Min(width, MeasureText(nameCell, name).x);
+                if (modifierWidth > 0) afterName += modifierWidth + modifierGap;
                 foreach (var badge in decoration.Badges)
                     if (badge?.Background.gameObject.activeSelf == true)
                         badge.Background.rectTransform.anchoredPosition += Vector2.right * afterName;
             }
+        }
+        if (modifierWidth > 0 && modifierLabel != null)
+        {
+            var afterName = left + Mathf.Min(width, MeasureText(nameCell, name).x);
+            Place(modifierLabel.rectTransform, afterName + modifierGap, y, modifierWidth, height);
+            modifierLabel.gameObject.SetActive(true);
         }
         Place(rect, left, y, width, height);
     }
