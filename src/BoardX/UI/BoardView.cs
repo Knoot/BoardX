@@ -97,6 +97,7 @@ public sealed class BoardView : BSMLResourceViewController
         var changed = !Equals(_query, query) || _provider != provider;
         var mapChanged = !Equals(_query?.Map, query?.Map);
         _query = query; _provider = provider;
+        UpdateLeaderboardWebLink();
         if (changed)
         {
             _table?.CloseOverview();
@@ -163,6 +164,7 @@ public sealed class BoardView : BSMLResourceViewController
                 OpenProviderMenu?.Invoke(provider);
             };
             _table.Refresh = Refresh;
+            _table.LeaderboardWebLink = ResolveLeaderboardWebLink;
             _table.ColumnDebugVisibilityChanged = () => UpdateBounds();
             _table.PageAction = PageAction;
             _table.AroundYou = () =>
@@ -442,6 +444,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         if (!_visible) return;
         _table?.Render(state, _provider);
+        UpdateLeaderboardWebLink();
         QueueRenderingSnapshot();
     }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
@@ -474,11 +477,35 @@ public sealed class BoardView : BSMLResourceViewController
         _aroundYouExpiry = null;
         UpdateAroundYou(recordUnavailable: true);
     }
+    private void UpdateLeaderboardWebLink() =>
+        _table?.SetLeaderboardWebAvailable(ResolveLeaderboardWebLink() != null);
+
+    private Uri? ResolveLeaderboardWebLink()
+    {
+        if (!_visible || _query is not { } query || query.Provider != _provider || _session == null) return null;
+        string? id = null;
+        if (_session.Ratings.TryGetValue(query.Provider, out var metadata) && metadata.Key.Map.Equals(query.Map))
+            id = metadata.LeaderboardId;
+
+        if (query.Provider == RatingProvider.ScoreSaber)
+        {
+            if (id == null && _session.State.Page is { } page && page.Query.SameSelection(query)
+                && page.Metadata?.LeaderboardId is { } pageId && _session.CanUsePage(page))
+                id = pageId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return long.TryParse(id, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture,
+                out var leaderboardId) && leaderboardId > 0 ? new Uri("https://scoresaber.com/leaderboard/" + id) : null;
+        }
+
+        return query.Provider == RatingProvider.BeatLeader && !string.IsNullOrWhiteSpace(id) && id is not ("." or "..")
+            ? new Uri("https://beatleader.com/leaderboard/global/" + Uri.EscapeDataString(id) + "/1") : null;
+    }
+
     private void RenderRatings()
     {
         if (!_visible || _session == null || _table == null) return;
         if (_modifiers != null) _table.SetMapModifiers(_modifiers.Current);
         _table.RenderRatings(_query?.Map, _session.Ratings);
+        UpdateLeaderboardWebLink();
     }
     internal void Detach()
     {

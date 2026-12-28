@@ -24,6 +24,8 @@ internal sealed partial class BoardTable
     private Image _ownSurface = null!;
     private Image _footerSurface = null!;
     private Button _settingsButton = null!;
+    private Button _leaderboardWebButton = null!;
+    internal Func<Uri?>? LeaderboardWebLink;
     private Button _aroundYouButton = null!;
     private TMP_Text _title = null!;
     private TMP_Text _source = null!;
@@ -91,6 +93,11 @@ internal sealed partial class BoardTable
         _providerHint.enabled = false;
         _settingsButton = CreateControl("Settings", "settings", () => OpenSettings?.Invoke());
         _columnDebugButton = CreateControl("Debug", null, ToggleColumnDebug);
+        _leaderboardWebButton = CreateControl("Open leaderboard in browser", "globe", () =>
+        {
+            if (LeaderboardWebLink?.Invoke() is { } link) Application.OpenURL(link.AbsoluteUri);
+        });
+        SetLeaderboardWebAvailable(false);
         _pageNumber = CreateText(root, "");
         _pageNumber.alignment = TextAlignmentOptions.Center;
         var descriptions = new[] { "First page", "Previous page", "Next page", "Last page", "Refresh" };
@@ -185,6 +192,8 @@ internal sealed partial class BoardTable
         }
     }
 
+    internal void SetLeaderboardWebAvailable(bool available) => SetControl(_leaderboardWebButton, available);
+
     private static void SetControl(Button button, bool enabled)
     {
         button.interactable = enabled;
@@ -206,7 +215,7 @@ internal sealed partial class BoardTable
         var surfaceWidth = width - 2 * pad;
         var controlWidth = BoardStyle.ControlWidth;
         Place(_headerSurface.rectTransform, pad, pad, surfaceWidth, BoardStyle.HeaderHeight);
-        Place(_title.rectTransform, pad * 2, pad, Mathf.Max(0, surfaceWidth - 3 * controlWidth - 3 * gap), BoardStyle.HeaderHeight);
+        Place(_title.rectTransform, pad * 2, pad, Mathf.Max(0, surfaceWidth - 4 * controlWidth - 4 * gap), BoardStyle.HeaderHeight);
         FitText(_title, BoardStyle.BodyFont);
         Place((RectTransform)_providerButton.transform, width - pad - controlWidth * 2 - gap, pad, controlWidth, BoardStyle.HeaderHeight);
         Place(_source.rectTransform, 0, 0, controlWidth, BoardStyle.HeaderHeight);
@@ -214,6 +223,9 @@ internal sealed partial class BoardTable
         FitText(_source, BoardStyle.LabelFont);
         Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
         Place((RectTransform)_columnDebugButton.transform, width - pad - 3 * controlWidth - 2 * gap, pad,
+            controlWidth, BoardStyle.HeaderHeight);
+
+        Place((RectTransform)_leaderboardWebButton.transform, width - pad - 4 * controlWidth - 3 * gap, pad,
             controlWidth, BoardStyle.HeaderHeight);
 
         var infoY = pad + BoardStyle.HeaderHeight + gap;
