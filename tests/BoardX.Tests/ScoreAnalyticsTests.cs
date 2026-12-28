@@ -206,6 +206,32 @@ public sealed class ScoreAnalyticsTests
         Assert.That(score.ApplicableFcPoints, Is.EqualTo(expected));
     }
 
+    [TestCase(false)]
+    [TestCase(true)]
+    public void OverviewPointsKeepsProviderOrderAndUsesOnlyKnownFcValues(bool primaryFullCombo)
+    {
+        const RatingProvider acc = RatingProvider.AccSaberReloaded;
+        var map = new MapContext(new string('A', 40), "Expert", "Standard");
+        var primaryDetails = new ScorePlayDetails(0, primaryFullCombo ? 0 : 1, null, null, null, primaryFullCombo);
+        var primary = new ScoreOverview(SS, "42", null, null, 1, .9, 120, null, null, primaryDetails, Id,
+            map, null, null, null);
+        var blDetails = new ScorePlayDetails(0, 1, null, null, null, false,
+            analytics: new ScoreAnalyticsOverview(null, null, null, null, 205, null, null, null));
+        var bl = new SecondaryScore(new SecondaryQuery(BL, map, "42"), new PlayerIdentity("BeatLeader", "42"),
+            Id, 1, .9, 200, null, null, playDetails: blDetails);
+        var ap = new SecondaryScore(new SecondaryQuery(acc, map, "42"), new PlayerIdentity("AccSaberReloaded", "42"),
+            Id, 1, .9, 300, null, null, playDetails: new ScorePlayDetails(0, 0, 0, 0, null, null));
+        var secondary = new SecondaryRow(new SecondaryCell(BL, SecondaryStatus.Available, "", bl),
+            new SecondaryCell(acc, SecondaryStatus.Available, "", ap, matchResult: new(PlayMatchStatus.Linked, "")));
+
+        Assert.That(primary.RatingPoints(true, secondary, false),
+            Is.EqualTo(new (RatingProvider, string?)[] { (SS, "120.00"), (BL, "200.00*"), (acc, "300.00") }));
+        Assert.That(primary.RatingPoints(true, secondary, true),
+            Is.EqualTo(new (RatingProvider, string?)[] { (SS, primaryFullCombo ? "120.00" : null), (BL, "205.00*"), (acc, "300.00") }));
+        Assert.That(primary.RatingPoints(false, null, false),
+            Is.EqualTo(new (RatingProvider, string?)[] { (SS, null), (BL, null), (acc, null) }));
+    }
+
     [TestCase(0, false, SS, false, false)]
     [TestCase(0, true, SS, false, true)]
     [TestCase(0, true, SS, true, false)]

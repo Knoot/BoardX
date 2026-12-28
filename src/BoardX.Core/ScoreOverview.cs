@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace BoardX.Core;
 
@@ -34,8 +35,39 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
     internal bool CanShowFc => Details.FullCombo == false
         || Details.FullCombo == null && (Details.BadCuts > 0 || Details.MissedNotes > 0);
 
-    internal double? ApplicableFcPoints => Provider == RatingProvider.BeatLeader && CanShowFc && Points > 0
-        && Details.Analytics?.FcPp is double value && value > 0 && !double.IsInfinity(value) ? value : null;
+    internal double? ApplicableFcPoints => ServerFcPoints(Provider, Details, Points);
+
+    internal IEnumerable<(RatingProvider Provider, string? Value)> RatingPoints(
+        bool scoreSaberRanked, SecondaryRow? secondary, bool fullCombo)
+    {
+        var points = ApplicablePoints(scoreSaberRanked);
+        var primary = fullCombo && Details.FullCombo != true ? ApplicableFcPoints : points;
+        yield return (Provider, FormatPoints(Provider, primary));
+        yield return SecondaryPoints(Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader,
+            secondary?.OtherRating);
+        yield return SecondaryPoints(RatingProvider.AccSaberReloaded, secondary?.AccSaber);
+
+        (RatingProvider, string?) SecondaryPoints(RatingProvider provider, SecondaryCell? cell)
+        {
+            if (cell is not { Status: SecondaryStatus.Available, Score: { Points: { } actual } score }
+                || cell.Provider != provider) return (provider, null);
+            if (!fullCombo) return (provider, FormatPoints(provider, actual, ScoreDisplay.PointsMatchMarker(cell)));
+
+            var details = score.PlayDetails;
+            var isFullCombo = details.FullCombo == true || provider == RatingProvider.AccSaberReloaded
+                && details is { BadCuts: 0, MissedNotes: 0, BombCuts: 0, WallsHit: 0 };
+            var fc = isFullCombo ? actual : ServerFcPoints(provider, details, actual);
+            return (provider, FormatPoints(provider, fc, ScoreDisplay.PointsMatchMarker(cell)));
+        }
+    }
+
+    private static double? ServerFcPoints(RatingProvider provider, ScorePlayDetails details, double? points) =>
+        provider == RatingProvider.BeatLeader && points > 0
+        && (details.FullCombo == false || details.FullCombo == null && (details.BadCuts > 0 || details.MissedNotes > 0))
+        && details.Analytics?.FcPp is double value && value > 0 && !double.IsInfinity(value) ? value : null;
+
+    private static string? FormatPoints(RatingProvider provider, double? value, string marker = "") =>
+        value.HasValue ? ScoreDisplay.Points(provider, value).Text + marker : null;
 
     internal Uri? ProfileLink()
     {

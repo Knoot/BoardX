@@ -52,7 +52,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     internal bool IsShown => _modal != null && _modal.isShown;
 
     internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked,
-        BeatmapKey? key, Func<bool> current, PrestigeService? prestige, PrestigeSettings prestigeOptions,
+        SecondaryRow? secondary, BeatmapKey? key, Func<bool> current, PrestigeService? prestige, PrestigeSettings prestigeOptions,
         Func<PlayerProfileSnapshot?> localProfile, Func<SecondaryScore?> contextualProfile)
     {
         if (IsShown) return;
@@ -62,6 +62,8 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             catch { Dispose(); throw; }
         }
         _current = score;
+        _scoreSaberRanked = scoreSaberRanked;
+        _secondaryPoints = secondary;
         _prestigeService = prestige;
         _localProfile = localProfile;
         _contextualProfile = contextualProfile;
@@ -69,7 +71,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _isCurrent = current;
         SelectTab(0);
         Assign(score, flag);
-        UpdatePoints(scoreSaberRanked);
+        UpdatePpMetric();
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
         SetPrestige(prestigeOptions);
         _avatarSlot?.Set(images, AvatarSource.From(score.Profile), true);
@@ -153,6 +155,11 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             var value = Label(overview, Metrics[i] + " value", "", x + 13, y, 22, 4, 2.9f);
             _metrics[i] = (label, value);
         }
+        var points = _metrics[5].Value;
+        points.richText = true;
+        points.enableAutoSizing = true;
+        points.fontSizeMin = 1.5f;
+        points.fontSizeMax = points.fontSize;
         _metrics[2].Value.raycastTarget = true;
         _controllerHint = Hint(_metrics[2].Value.gameObject, "");
         BindAnalyticsHover(_metrics[4].Value, 4);
@@ -224,11 +231,12 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         SetText(value, text);
     }
 
-    internal void UpdatePoints(bool scoreSaberRanked)
+    internal void UpdatePoints(bool scoreSaberRanked, SecondaryRow? secondary)
     {
         if (_current != null)
         {
             _scoreSaberRanked = scoreSaberRanked;
+            _secondaryPoints = secondary;
             UpdatePpMetric();
             if (IsShown) ApplyPendingTypography();
         }
@@ -259,6 +267,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
             _modal.Hide(false, null);
         }
         _current = null;
+        _secondaryPoints = null;
         if (wasShown) closed();
     }
 

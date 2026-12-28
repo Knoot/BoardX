@@ -29,6 +29,7 @@ internal sealed partial class ScoreOverviewModal
     private HoverHint _ppHint = null!;
     private CancellationTokenSource? _analyticsLoad;
     private AnalyticsResult? _analyticsResult;
+    private SecondaryRow? _secondaryPoints;
     private bool _accuracyHover, _ppHover, _scoreSaberRanked;
     private int _tab;
 
@@ -104,10 +105,13 @@ internal sealed partial class ScoreOverviewModal
     private void UpdatePpMetric()
     {
         if (_current is not { } score) return;
-        var fc = _ppHover ? score.ApplicableFcPoints : null;
-        SetText(_metrics[5].Label, fc.HasValue ? "FC PP" : "PP");
-        SetText(_metrics[5].Value, (fc ?? score.ApplicablePoints(_scoreSaberRanked))?.ToString("N2", CultureInfo.InvariantCulture)
-            ?? ScoreOverview.Missing);
+        var points = score.RatingPoints(_scoreSaberRanked, _secondaryPoints, _ppHover)
+            .Where(entry => _ppHover || entry.Value != null)
+            .Select(entry => "<color=#" + ColorUtility.ToHtmlStringRGB(BoardStyle.Points(entry.Provider)) + ">"
+                + (entry.Value ?? ScoreOverview.Missing) + "</color>");
+        var line = string.Join(" / ", points);
+        SetText(_metrics[5].Label, _ppHover ? "FC PP/AP" : "PP/AP");
+        SetText(_metrics[5].Value, line.Length == 0 ? ScoreOverview.Missing : line);
     }
 
     private void EnsureAnalytics()

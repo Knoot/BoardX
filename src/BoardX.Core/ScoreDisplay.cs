@@ -67,8 +67,7 @@ public static class ScoreDisplay
         if (cell.Status == SecondaryStatus.Available && cell.Score?.Points is { } points)
         {
             var actual = Points(cell.Provider, points);
-            var marker = cell.PlayMatch is PlayMatchStatus.Confirmed or PlayMatchStatus.Linked or PlayMatchStatus.Probable ? "" : "*";
-            return (actual.Text + marker, actual.ColorProvider);
+            return (actual.Text + PointsMatchMarker(cell), actual.ColorProvider);
         }
         return (cell.Status switch
         {
@@ -80,6 +79,9 @@ public static class ScoreDisplay
             _ => "\u2014"
         }, null);
     }
+
+    internal static string PointsMatchMarker(SecondaryCell cell) =>
+        cell.PlayMatch is PlayMatchStatus.Confirmed or PlayMatchStatus.Linked or PlayMatchStatus.Probable ? "" : "*";
 
     public static string PlayMatchHint(PlayMatchStatus status) => status switch
     {

@@ -236,7 +236,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var i = 0; i < _page.Rows.Count; ++i)
             PaintPoints(_cells[i, PointsColumn], _page.Rows[i].Pp, _secondary?.Rows[i]);
         UpdateOwnRow();
-        _overview?.UpdatePoints(_scoreSaberAwardsPoints);
+        RefreshOverviewPoints();
         UpdateHints();
     }
 
@@ -314,6 +314,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             PaintPoints(_cells[i, PointsColumn], snapshot.Page.Rows[i].Pp, row);
             SetHint(_cellHints[i, PointsColumn], HintText(i, PointsColumn));
         }
+        if (_overviewRow >= 0) RefreshOverviewPoints();
         UpdateStatus();
     }
 
@@ -330,6 +331,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _personal = snapshot;
         _myReplayInvalidated = false;
         if (close) CloseOverview();
+        else if (_overviewRow == -1) RefreshOverviewPoints();
         UpdateMyReplay();
         UpdateOwnRow();
         UpdateStatus();
@@ -524,7 +526,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
             (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images, UpdateMyReplay))
-                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, ReplayKey?.Invoke(),
+                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, OverviewSecondary(index), ReplayKey?.Invoke(),
                     () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true
                         && (personal == null || CanUsePersonal?.Invoke(personal) != false), Prestige, PrestigeOptions,
                     () => VerifiedBeatLeaderProfile, () => ContextualPrestige(index));
@@ -541,10 +543,19 @@ internal sealed partial class BoardTable : MonoBehaviour
 
     internal void CloseOverview() => _overview?.Hide();
 
+    private SecondaryRow? OverviewSecondary(int index) =>
+        index == -1 ? _personal?.Secondary
+            : _secondary is { } enrichment && index >= 0 && index < enrichment.Rows.Count ? enrichment.Rows[index] : null;
+
+    private void RefreshOverviewPoints()
+    {
+        if (_overview?.IsShown == true)
+            _overview.UpdatePoints(_scoreSaberAwardsPoints, OverviewSecondary(_overviewRow));
+    }
+
     private SecondaryScore? ContextualPrestige(int index)
     {
-        var cell = index == -1 ? _personal?.Secondary?.OtherRating
-            : _secondary is { } enrichment && index < enrichment.Rows.Count ? enrichment.Rows[index].OtherRating : null;
+        var cell = OverviewSecondary(index)?.OtherRating;
         return cell?.IdentityMatch?.Status == IdentityMatch.ExactMatch ? cell.Score : null;
     }
 
