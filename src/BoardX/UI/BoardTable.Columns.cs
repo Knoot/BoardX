@@ -204,7 +204,10 @@ internal sealed partial class BoardTable
         for (var row = 0; row < BoardStyle.RowCount; ++row)
         {
             var result = _page != null && row < _page.Rows.Count ? _page.Rows[row] : null;
-            LayoutPlayer(row, result?.Profile, result == null ? "" : SafeName(result.Name), result?.Modifiers);
+            var hidden = result != null && PlayerHidden(_provider, result.Player.ProfileId);
+            var name = result == null ? "" : hidden ? "Hidden player" : SafeName(result.Name);
+            _cells[row, PlayerColumn].text = name;
+            LayoutPlayer(row, hidden ? null : result?.Profile, name, result?.Modifiers);
         }
         var score = _personalRow.Separate ? _personal?.Score : null;
         LayoutPlayer(BoardStyle.RowCount, score?.Profile, score == null ? "" : "You", score?.Modifiers);

@@ -106,6 +106,32 @@ internal sealed partial class BoardLeaderboard
         }
     }
 
+    private bool SetBeatLeaderPlayerHidden(string target, bool hidden)
+    {
+        if (!AcceptSelection || _journal.Mode != BoardRunMode.Normal
+            || !BeatLeaderAuthentication.IsOtherPlayer(_localPlayer.CurrentProfileId, target)) return false;
+        if (hidden) _hiddenBeatLeaderPlayers.Add(target);
+        else _hiddenBeatLeaderPlayers.Remove(target);
+        _settings.HiddenBeatLeaderPlayers = string.Join(",", _hiddenBeatLeaderPlayers);
+        return true;
+    }
+
+    private async Task<bool?> BeatLeaderFollowingAsync(string target, bool? follow, CancellationToken token)
+    {
+        var menu = _authMenu;
+        if (!AcceptSelection || menu == null || _journal.Mode != BoardRunMode.Normal || !_authentication.Ready) return null;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Token);
+        var identity = await ReadSteamIdentityAsync(stop.Token);
+        if (identity == null || !ReferenceEquals(menu, _authMenu) || !AcceptSelection
+            || _journal.Mode != BoardRunMode.Normal) return null;
+        _authentication.SetIdentity(identity);
+        if (follow == null) return await _authentication.GetFollowingAsync(identity, target, stop.Token);
+        var changed = await _authentication.ChangeFollowingAsync(identity, target, follow.Value, stop.Token);
+        if (changed.HasValue && ReferenceEquals(menu, _authMenu) && AcceptSelection)
+            await _session.BeatLeaderFollowingChangedAsync(identity);
+        return changed;
+    }
+
     private async void OnAuthenticationChanged()
     {
         var menu = _authMenu;

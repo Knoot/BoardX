@@ -14,7 +14,7 @@ using Object = UnityEngine.Object;
 
 namespace BoardX.UI;
 
-internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, MonoBehaviour owner,
+internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, BoardIcons icons, BoardTable owner,
     Action<string>? debug, ReplayTabController? replay, ScoreAnalyticsService? analytics, Images.ImageService? images,
     Action closed) : IDisposable
 {
@@ -52,7 +52,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     internal bool IsShown => _modal != null && _modal.isShown;
 
     internal void Show(GameObject parent, ScoreOverview score, CountryFlags.Flag? flag, bool scoreSaberRanked,
-        SecondaryRow? secondary, BeatmapKey? key, Func<bool> current, PrestigeService? prestige, PrestigeSettings prestigeOptions,
+        SecondaryRow? secondary, bool ownRow, BeatmapKey? key, Func<bool> current, PrestigeService? prestige, PrestigeSettings prestigeOptions,
         Func<PlayerProfileSnapshot?> localProfile, Func<SecondaryScore?> contextualProfile)
     {
         if (IsShown) return;
@@ -64,17 +64,21 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _current = score;
         _scoreSaberRanked = scoreSaberRanked;
         _secondaryPoints = secondary;
+        _playerFlag = flag;
+        _playerHidden = owner.PlayerHidden(score.Provider, score.PlayerId);
+        _allowPlayerActions = !ownRow && owner.CanChangePlayer(score);
         _prestigeService = prestige;
         _localProfile = localProfile;
         _contextualProfile = contextualProfile;
         _replayKey = key;
         _isCurrent = current;
         SelectTab(0);
-        Assign(score, flag);
+        Assign(score);
         UpdatePpMetric();
         (_modal ?? throw new InvalidOperationException("Score Details modal is missing.")).Show(false, true, null);
         SetPrestige(prestigeOptions);
-        _avatarSlot?.Set(images, AvatarSource.From(score.Profile), true);
+        UpdatePlayerAvatar(score);
+        if (_allowPlayerActions && !_playerHidden) BeginFollowing(null);
         _outsideBlocker = BoardModalBounds.GetBlocker(_modal);
         var blockerCanvas = _outsideBlocker.GetComponent<Canvas>();
         blockerCanvas.sortingLayerID = _modal.GetComponent<Canvas>().sortingLayerID;
@@ -132,6 +136,8 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
 
         _follow = Button(root, "Follow / unfollow", ActionIcon(0), 57, 3, 5, Color.white);
         _hide = Button(root, "Hide player", ActionIcon(2), 63, 3, 5, Color.white);
+        _follow.Button.onClick.AddListener(() => BeginFollowing(_following.HasValue ? !_following.Value : null));
+        _hide.Button.onClick.AddListener(TogglePlayerHidden);
         _profile = Button(root, "Open profile", ActionIcon(3), 69, 3, 5, Color.white);
         _profile.Button.onClick.AddListener(() => { if (VerifyAction()) Open(_current?.ProfileLink()); });
         var brands = new[] { new Color32(29, 161, 242, 255), new Color32(145, 70, 255, 255), new Color32(255, 0, 0, 255) };
@@ -176,12 +182,14 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         }
     }
 
-    private void Assign(ScoreOverview score, CountryFlags.Flag? flag)
+    private void AssignPlayerHeader(ScoreOverview score)
     {
         var bl = score.Provider == RatingProvider.BeatLeader;
-        var profile = score.Profile;
-        SetText(_name, score.Name ?? ScoreOverview.Missing);
-        SetText(_avatar, string.IsNullOrWhiteSpace(score.Name) ? ScoreOverview.Missing : StringInfo.GetNextTextElement(score.Name!));
+        var profile = _playerHidden ? null : score.Profile;
+        var name = _playerHidden ? "Hidden player" : score.Name;
+        var flag = _playerHidden ? null : _playerFlag;
+        SetText(_name, name ?? ScoreOverview.Missing);
+        SetText(_avatar, string.IsNullOrWhiteSpace(name) ? ScoreOverview.Missing : StringInfo.GetNextTextElement(name!));
         _flag.sprite = flag?.Sprite;
         _flag.gameObject.SetActive(flag != null);
         _flagHint.text = flag?.Name ?? "";
@@ -194,15 +202,19 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         SetText(_total, profile?.TotalPp is { } total ? total.ToString("N2", CultureInfo.InvariantCulture) + " PP" : ScoreOverview.Missing);
         _rank.gameObject.SetActive(bl || profile?.GlobalRank.HasValue == true);
         _total.gameObject.SetActive(bl || profile?.TotalPp.HasValue == true);
-        _follow.Button.gameObject.SetActive(bl);
-        _hide.Button.gameObject.SetActive(bl);
-        _profile.SetAvailable(score.ProfileLink() != null);
+        UpdatePlayerActionButtons();
+        _profile.SetAvailable(!_playerHidden && score.ProfileLink() != null);
         for (var i = 0; i < _socials.Length; i++)
         {
             _socials[i].Button.gameObject.SetActive(bl);
             _socials[i].SetAvailable(bl && Social(profile?.Socials, i) != null);
         }
+    }
 
+    private void Assign(ScoreOverview score)
+    {
+        AssignPlayerHeader(score);
+        var bl = score.Provider == RatingProvider.BeatLeader;
         var time = ScoreDisplay.ResultTime(score.Provider, score.Timeset);
         SetText(_metrics[0].Value, time?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) ?? ScoreOverview.Missing);
         SetText(_metrics[1].Value, score.Headset);
@@ -250,6 +262,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
         _contextualProfile = null;
         _avatarSlot?.Clear();
         ResetAnalytics();
+        ResetPlayerActions();
         if (_replayVisible) SetReplayVisible(false);
         _isCurrent = null;
         _replayKey = null;
@@ -274,7 +287,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     internal void SetPrestige(PrestigeSettings settings)
     {
         _prestigeOptions = settings;
-        if (!settings.DetailsVisible || _current is not { } score || _prestigeService is not { } service || !IsShown)
+        if (_playerHidden || !settings.DetailsVisible || _current is not { } score || _prestigeService is not { } service || !IsShown)
         {
             _prestige?.Clear();
             return;
@@ -308,7 +321,7 @@ internal sealed partial class ScoreOverviewModal(BoardStyle.Graphics graphics, B
     {
         if (_isCurrent?.Invoke() == true) return true;
         Hide();
-        if (owner is BoardTable table) table.CheckPersonalInteraction();
+        owner.CheckPersonalInteraction();
         return false;
     }
 

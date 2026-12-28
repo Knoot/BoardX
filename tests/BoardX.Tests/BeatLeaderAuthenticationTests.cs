@@ -205,6 +205,41 @@ public sealed class BeatLeaderAuthenticationTests
         Assert.That(server.Paths.Count(path => path.StartsWith("GET /leaderboards/hash/")), Is.EqualTo(granted ? 1 : 0));
     });
 
+    [Test]
+    public void FollowingReadsTheVerifiedAccountAndUsesExplicitPostAndDelete() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.CreateAuthentication();
+        auth.SetIdentity(Identity);
+        await auth.EnsureAsync(Identity, RequestProof, false, Token);
+
+        Assert.That(await auth.GetFollowingAsync(Identity, "42", Token), Is.False);
+        Assert.That(await auth.ChangeFollowingAsync(Identity, "42", true, Token), Is.True);
+        Assert.That(await auth.GetFollowingAsync(Identity, "42", Token), Is.True);
+        Assert.That(await auth.ChangeFollowingAsync(Identity, "42", false, Token), Is.False);
+        Assert.That(server.Paths.Skip(2), Is.EqualTo(new[]
+        {
+            "GET /user/modinterface", "GET /user/id", "POST /user/friend",
+            "GET /user/modinterface", "GET /user/id", "DELETE /user/friend"
+        }));
+    });
+
+    [Test]
+    public void FollowingNeverWritesForSelfUnsafeTargetOrMismatchedSession() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.CreateAuthentication();
+        auth.SetIdentity(Identity);
+        await auth.EnsureAsync(Identity, RequestProof, false, Token);
+        Assert.That(await auth.ChangeFollowingAsync(Identity, Identity, true, Token), Is.Null);
+        Assert.That(await auth.ChangeFollowingAsync(Identity, "42&playerId=1", true, Token), Is.Null);
+        Assert.That(await auth.ChangeFollowingAsync("999", "42", true, Token), Is.Null);
+        server.UserBody = "999";
+        Assert.That(await auth.ChangeFollowingAsync(Identity, "42", true, Token), Is.Null);
+        Assert.That(auth.Ready, Is.False);
+        Assert.That(server.Paths.Skip(2), Is.EqualTo(new[] { "GET /user/id" }));
+    });
+
     private static string Ratings(string fields, string? hash = null) =>
         $$$"""{"id":"chart","song":{"hash":"{{{hash ?? Key.Map.Hash}}}"},"difficulty":{"id":42,"difficultyName":"Expert","modeName":"Standard","status":0,{{{fields}}}}}""";
 
@@ -216,6 +251,7 @@ public sealed class BeatLeaderAuthenticationTests
         internal int Disposals;
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;
         internal bool GiveCookie = true;
+        internal bool Following;
         internal int SignInStatus = 200;
         internal int UserStatus = 200;
         internal int RatingStatus = 200;
@@ -245,6 +281,21 @@ public sealed class BeatLeaderAuthenticationTests
             }
             if (uri.AbsolutePath == "/user/id")
                 return new HttpResponseMessage((HttpStatusCode)server.UserStatus) { Content = new StringContent(server.UserBody) };
+            if (uri.AbsolutePath == "/user/modinterface")
+            {
+                var friends = server.Following ? new[] { "42" } : Array.Empty<string>();
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(Newtonsoft.Json.JsonConvert.SerializeObject(new { id = Identity, friends }))
+                };
+            }
+            if (uri.AbsolutePath == "/user/friend")
+            {
+                Assert.That(uri.Query, Is.EqualTo("?playerId=42"));
+                Assert.That(request.Method == HttpMethod.Post || request.Method == HttpMethod.Delete, Is.True);
+                server.Following = request.Method == HttpMethod.Post;
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
             if (uri.AbsolutePath.StartsWith("/leaderboards/hash/", StringComparison.Ordinal))
             {
                 var nativeHash = uri.AbsolutePath.Split('/')[3];

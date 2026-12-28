@@ -6,6 +6,7 @@ using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace BoardX.Core;
 
@@ -238,6 +239,48 @@ internal sealed class BeatLeaderAuthentication : IDisposable
             return null;
         }
     }
+
+    internal async Task<bool?> GetFollowingAsync(string owner, string target, CancellationToken token)
+    {
+        if (_identity != owner || _session is not { HasCookies: true } session || !IsOtherPlayer(owner, target)) return null;
+        var response = await session.ReadFollowingAsync(token);
+        if (!IsCurrent(session, owner, token)) return null;
+        if (response.Code == 401) Invalidate("sessionExpired");
+        if (response.Code != 200) return null;
+        var result = ScoreJson.Read(response.Body);
+        if (result["id"]?.Type != JTokenType.String || result.Value<string>("id") != owner)
+        {
+            Invalidate("identityChanged");
+            return null;
+        }
+        return result["friends"] is JArray friends && friends.All(friend => friend.Type == JTokenType.String)
+            ? friends.Values<string>().Contains(target, StringComparer.Ordinal) : null;
+    }
+
+    internal async Task<bool?> ChangeFollowingAsync(string owner, string target, bool follow, CancellationToken token)
+    {
+        if (_identity != owner || _session is not { HasCookies: true } session || !IsOtherPlayer(owner, target)) return null;
+        var identity = await session.ReadIdentityAsync(token);
+        if (!IsCurrent(session, owner, token)) return null;
+        if (identity.Code != 200 || !BeatLeaderSessionTransport.MatchesIdentity(identity.Body, owner))
+        {
+            if (identity.Code is 200 or 204 or 401) Invalidate("sessionExpired");
+            return null;
+        }
+
+        var code = await session.SetFollowingAsync(target, follow, token);
+        if (!IsCurrent(session, owner, token)) return null;
+        if (code == 401) Invalidate("sessionExpired");
+        if (code is >= 200 and < 300) return follow;
+        if (!follow && code == 404) return await GetFollowingAsync(owner, target, token);
+        return null;
+    }
+
+    private bool IsCurrent(BeatLeaderSessionTransport session, string owner, CancellationToken token) =>
+        !token.IsCancellationRequested && _identity == owner && ReferenceEquals(_session, session) && session.HasCookies;
+
+    internal static bool IsOtherPlayer(string? owner, string target) =>
+        !string.IsNullOrEmpty(target) && target != owner && target.All(character => character is >= '0' and <= '9');
 
     private void Invalidate(string reason)
     {

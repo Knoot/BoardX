@@ -182,6 +182,18 @@ public sealed class LeaderboardBlockCache
         foreach (var key in _pending.Keys.Where(Matches).ToArray()) _pending.Remove(key);
     }
 
+    internal void ClearBeatLeaderFollowing(string owner)
+    {
+        bool Matches(LeaderboardQuery query) => query.Provider == RatingProvider.BeatLeader
+            && query.Selection == LeaderboardScope.Following && query.PlayerId == owner;
+        foreach (var key in _blocks.Keys.Where(Matches).ToArray())
+        {
+            End(_blocks[key], "contextChange");
+            _blocks.Remove(key);
+        }
+        foreach (var key in _pending.Keys.Where(Matches).ToArray()) _pending.Remove(key);
+    }
+
     private Block? GetFresh(LeaderboardQuery key)
     {
         if (!_blocks.TryGetValue(key, out var block)) return null;

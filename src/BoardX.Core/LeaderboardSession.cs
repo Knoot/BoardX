@@ -838,6 +838,16 @@ public sealed class LeaderboardSession
         foreach (var key in expired) RemovePrimary(key, "contextChange");
         _blocks?.ClearCountry(selection.Provider, owner, country);
     }
+    internal Task BeatLeaderFollowingChangedAsync(string owner)
+    {
+        bool Matches(LeaderboardQuery query) => query.Provider == RatingProvider.BeatLeader
+            && query.Selection == LeaderboardScope.Following && query.PlayerId == owner;
+        foreach (var key in new List<LeaderboardQuery>(_cache.Keys))
+            if (Matches(key)) RemovePrimary(key, "contextChange");
+        _blocks?.ClearBeatLeaderFollowing(owner);
+        return _visible && _current is { } query && Matches(query) ? StartLoad(query, refresh: false) : Task.CompletedTask;
+    }
+
     public void NotifyIdentityChanged()
     {
         FriendsLoader?.Clear();

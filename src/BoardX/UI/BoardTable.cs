@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
 using BoardX.Core;
 using BeatSaberMarkupLanguage;
 using TMPro;
@@ -49,6 +51,22 @@ internal sealed partial class BoardTable : MonoBehaviour
     internal GameObject OverviewParent = null!;
     internal Func<LeaderboardPage, bool>? CanOpenOverview;
     internal ScoreAnalyticsService? ScoreAnalytics;
+    internal Func<string, bool>? IsPlayerHidden;
+    internal Func<string, bool, bool>? SetPlayerHidden;
+    internal Func<string, bool?, CancellationToken, Task<bool?>>? FollowingAction;
+
+    internal bool PlayerHidden(RatingProvider provider, string player) =>
+        provider == RatingProvider.BeatLeader && IsPlayerHidden?.Invoke(player) == true;
+
+    internal bool CanChangePlayer(ScoreOverview score) => score.Provider == RatingProvider.BeatLeader
+        && BeatLeaderAuthentication.IsOtherPlayer(LocalReplayPlayer?.Invoke(), score.PlayerId);
+
+    internal bool ChangePlayerHidden(string player, bool hidden)
+    {
+        if (SetPlayerHidden?.Invoke(player, hidden) != true) return false;
+        UpdatePlayerDetails();
+        return true;
+    }
     internal Action<string>? OverviewError;
     internal Action<string>? OverviewDebug;
 
@@ -526,7 +544,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             var country = CountryFlagCatalog.Normalize(score.Profile?.Country);
             var flag = country == null ? null : (_flags ??= new CountryFlags()).Get(country);
             (_overview ??= new ScoreOverviewModal(_graphics, _icons, this, OverviewDebug, Replay, ScoreAnalytics, Images, UpdateMyReplay))
-                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, OverviewSecondary(index), ReplayKey?.Invoke(),
+                .Show(OverviewParent, score, flag, _scoreSaberAwardsPoints, OverviewSecondary(index), index == -1, ReplayKey?.Invoke(),
                     () => ReferenceEquals(_page, page) && CanOpenOverview?.Invoke(page) == true
                         && (personal == null || CanUsePersonal?.Invoke(personal) != false), Prestige, PrestigeOptions,
                     () => VerifiedBeatLeaderProfile, () => ContextualPrestige(index));

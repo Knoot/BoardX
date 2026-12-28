@@ -69,6 +69,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private bool _restoreIndependentPage;
     private readonly ActiveModSettings _activeSettings;
     private readonly bool _friendsHideNa;
+    private readonly HashSet<string> _hiddenBeatLeaderPlayers;
     private Images.ImageService? _images;
     private readonly ImageDiagnostics _imageDiagnostics;
     private (bool Enabled, bool Shadow, bool Handoff)? _appliedSettings;
@@ -89,6 +90,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _authPlatform = platformUser;
         _activeSettings = new(settings.Enabled, settings.ShadowMode, settings.ContextHandoff, settings.ProfileLatencyResearch, settings.ImageOptions);
         _friendsHideNa = settings.ScoreSaberFriendsHideNa;
+        _hiddenBeatLeaderPlayers = new HashSet<string>((settings.HiddenBeatLeaderPlayers ?? "")
+            .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
         _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
             visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); },
             SelectPrimary, prestige => _view?.SetPrestige(prestige));
@@ -173,6 +176,9 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _panel = BeatSaberUI.CreateViewController<BoardPanel>();
         _view.Attach(_session, _logger, _mapModifierObserver);
         _view.ScoreAnalytics = _scoreAnalytics;
+        _view.IsPlayerHidden = _hiddenBeatLeaderPlayers.Contains;
+        _view.SetPlayerHidden = SetBeatLeaderPlayerHidden;
+        _view.FollowingAction = BeatLeaderFollowingAsync;
         _view.Prestige = _prestige;
         _view.SetPrestige(_columnSettings.Prestige);
         _view.VisibilityChanged = OnVisibilityChanged;

@@ -37,6 +37,9 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<bool>? VisibilityChanged;
     internal Func<bool>? CanLoad;
     internal ScoreAnalyticsService? ScoreAnalytics;
+    internal Func<string, bool>? IsPlayerHidden;
+    internal Func<string, bool, bool>? SetPlayerHidden;
+    internal Func<string, bool?, CancellationToken, Task<bool?>>? FollowingAction;
     internal Images.ImageService? Images;
     internal Action<Task>? LoadStarted;
     internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
@@ -184,6 +187,9 @@ public sealed class BoardView : BSMLResourceViewController
                 if (_visible && _session != null && CanLoad?.Invoke() != false) _ = ObserveAsync(_session.CheckDisplayedPersonal());
             };
             _table.ScoreAnalytics = ScoreAnalytics;
+            _table.IsPlayerHidden = IsPlayerHidden;
+            _table.SetPlayerHidden = SetPlayerHidden;
+            _table.FollowingAction = FollowingAction;
             _table.Images = Images;
             _table.Prestige = Prestige;
             _table.SetPrestige(_prestigeOptions);

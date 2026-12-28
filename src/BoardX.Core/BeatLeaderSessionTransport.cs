@@ -65,6 +65,17 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
         return ReadAsync(RestRatingMetadataProvider.BeatLeaderHashRoute + key.Map.Hash, token, "authNativeRatings");
     }
 
+    internal Task<(int Code, string Body)> ReadFollowingAsync(CancellationToken token) =>
+        ReadAsync("user/modinterface", token, "authFollowing");
+
+    internal async Task<int> SetFollowingAsync(string target, bool follow, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(follow ? HttpMethod.Post : HttpMethod.Delete,
+            new Uri(Origin, "user/friend?playerId=" + Uri.EscapeDataString(target)));
+        using var response = await SendAsync(request, token, follow ? "authFollow" : "authUnfollow");
+        return (int)response.StatusCode;
+    }
+
     private static string Segment(string value) => value is "." or ".." || value.Contains('/') || value.Contains('\\') || value.Contains('%')
         ? throw new ArgumentException("Invalid path segment.") : Uri.EscapeDataString(value);
 
