@@ -60,7 +60,7 @@ internal sealed class ScoreSaberReplay
     internal async Task<string> PlayAsync(ScoreOverview score, BeatmapKey key, Action downloading, Action handoff,
         Action confirmedLaunch, CancellationToken token, Action<string, double, long>? observe = null)
     {
-        var unavailable = ReplayRules.ScoreSaberUnavailable(score, BoardLeaderboard.ToMap(key)?.Equals(score.Map) == true);
+        var unavailable = ReplayRules.ScoreSaberUnavailable(score, BoardLeaderboard.ToMap(key)?.SameDifficulty(score.Map) == true);
         if (unavailable != null) return unavailable;
         ReplayRules.TryScoreId(score.ScoreId, out var id);
         var level = _levels.GetBeatmapLevel(key.levelId);

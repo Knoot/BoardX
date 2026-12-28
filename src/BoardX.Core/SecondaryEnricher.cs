@@ -44,6 +44,12 @@ public sealed class SecondaryEnricher
         if (_journal == null) _top.Clear();
         else foreach (var key in _top.Keys.ToArray()) RemoveTop(key, "clear");
     }
+    internal void InvalidateAfterPlay(MapContext map)
+    {
+        foreach (var key in _cache.Keys.Where(key => key.Map.SameDifficulty(map)).ToArray()) RemoveSecondary(key, "gameplay");
+        foreach (var key in _top.Keys.Where(key => key.Map.Map.SameDifficulty(map)).ToArray()) RemoveTop(key, "gameplay");
+    }
+
     internal void ClearTop(MapContext map)
     {
         foreach (var key in _top.Keys.Where(key => key.Map.Map.Equals(map)).ToArray()) RemoveTop(key, "refresh");
@@ -206,7 +212,7 @@ public sealed class SecondaryEnricher
             }
 
             var curveLoad = estimatePoints && provider == RatingProvider.ScoreSaber ? curveFor?.Invoke(metadata) : null;
-            if (estimatePoints && provider != RatingProvider.ScoreSaber) Estimate(null);
+            if (estimatePoints && (provider != RatingProvider.ScoreSaber || page.Map.Modes.ScoreSaber == 1)) Estimate(null);
             else if (curveLoad?.IsCompletedSuccessfully == true)
             {
                 if (await curveLoad is { } ready) Estimate(ready);

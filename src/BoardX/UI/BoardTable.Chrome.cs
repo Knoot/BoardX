@@ -116,6 +116,7 @@ internal sealed partial class BoardTable
         aroundIcon.anchorMin = Vector2.one * .1f;
         aroundIcon.anchorMax = Vector2.one * .9f;
         SetAroundYou(false);
+        CreateModeControls();
         for (var i = 0; i < _scopeButtons.Length; i++)
         {
             var scope = (LeaderboardScope)i;
@@ -130,9 +131,9 @@ internal sealed partial class BoardTable
         }
     }
 
-    private Button CreateControl(string label, string? iconName, Action clicked)
+    private Button CreateControl(string label, string? iconName, Action clicked, RectTransform? parent = null)
     {
-        var surface = _graphics.Panel(_root, _rounded, BoardStyle.Surface, input: true);
+        var surface = _graphics.Panel(parent ?? _root, _rounded, BoardStyle.Surface, input: true);
         surface.gameObject.name = "BoardX " + label;
         var button = surface.gameObject.AddComponent<Button>();
         button.targetGraphic = surface;
@@ -162,8 +163,9 @@ internal sealed partial class BoardTable
         return button;
     }
 
-    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable)
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable, RankingModes modes)
     {
+        SetModes(modes);
         if (_avatarPrimary != provider)
         {
             _avatarPrimary = provider;
@@ -324,6 +326,7 @@ internal sealed partial class BoardTable
         var numberWidth = 2 * controlWidth;
         var start = width - pad - step * 5 - numberWidth;
         const float aroundSize = BoardStyle.NavigationHeight;
+        LayoutModeControls(start - gap - aroundSize - gap - pad);
         Place((RectTransform)_aroundYouButton.transform, start - gap - aroundSize, navigationY,
             aroundSize, aroundSize);
         Place((RectTransform)_navigationButtons[0].transform, start, navigationY, controlWidth, BoardStyle.NavigationHeight);

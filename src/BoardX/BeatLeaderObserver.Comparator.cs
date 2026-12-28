@@ -92,14 +92,14 @@ internal sealed partial class BeatLeaderObserver
         {
             if (_active is not { } o || o._published == null || !o.IsVisible || !o.IsPlayerTable
                 || o._requestMessage.GetValue(__instance) is not HttpRequestMessage request
-                || request.RequestUri is not { } uri || ParseDescriptor(uri) is not { } navigation) return;
+                || request.RequestUri is not { } uri || ParseDescriptor(uri, o.Modes) is not { } navigation) return;
             lock (o._gate)
                 if (!o._disposed) Store(o._requests, __instance, (navigation, ++o._requestSequence));
         }
         catch (Exception) { }
     }
 
-    private static ShadowNavigation? ParseDescriptor(Uri uri)
+    private static ShadowNavigation? ParseDescriptor(Uri uri, RankingModes modes)
     {
         if (!uri.IsAbsoluteUri) return null;
         var path = uri.AbsolutePath.Split('/');
@@ -113,7 +113,7 @@ internal sealed partial class BeatLeaderObserver
         if (Read("count") != "10" || !int.TryParse(Read("page"), NumberStyles.None, CultureInfo.InvariantCulture, out var page))
             return null;
         return ShadowNavigation.FromBeatLeaderRequest(path[3], Uri.UnescapeDataString(path[4]),
-            Uri.UnescapeDataString(path[5]), Read("player"), path[6], path[7], page);
+            Uri.UnescapeDataString(path[5]), Read("player"), path[6], path[7], page, modes);
     }
 
     private static void BeforeStateEvent(object __instance)

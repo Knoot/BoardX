@@ -646,7 +646,7 @@ public sealed class LeaderboardSession
             || !long.TryParse(metadata.LeaderboardId, out var leaderboardId))
         {
             FriendsLoader.Clear();
-            throw new ProviderException("ScoreSaber Friends: compatible PPv3 context or MaxScore unavailable.", unsupported: true);
+            throw new ProviderException("ScoreSaber Friends: compatible realm or MaxScore unavailable.", unsupported: true);
         }
         token.ThrowIfCancellationRequested();
         var map = new ScoreSaberMapMetadata(query.Map, metadata.Status.ToUpperInvariant(), metadata.Difficulty,
@@ -807,12 +807,13 @@ public sealed class LeaderboardSession
     {
         CancelPersonal("gameplay");
         _missing?.Refresh(map);
+        _enricher?.InvalidateAfterPlay(map);
         _personal?.ClearCache();
         _blocks?.Clear(map);
         FriendsLoader?.Clear();
         Personal = null;
         foreach (var query in new List<LeaderboardQuery>(_cache.Keys))
-            if (query.Map.Equals(map)) RemovePrimary(query, "gameplay");
+            if (query.Map.SameDifficulty(map)) RemovePrimary(query, "gameplay");
     }
 
     private void CancelLoad(string reason)

@@ -5,6 +5,9 @@ namespace BoardX.Core;
 
 internal static class LocalPoints
 {
+    // Approximate scale from Default leaderboard 283461. The server rounds individual PP to 3 decimals.
+    private const double DefaultScale = 42.1139;
+
     // Each immutable speed profile belongs to one map. Share the curve across its rows and pages.
     private static readonly ConditionalWeakTable<BeatLeaderSkillRatings, BeatLeaderV4Curve> BeatLeaderCurves = new();
 
@@ -14,9 +17,12 @@ internal static class LocalPoints
         double? estimate = metadata.Key.Provider switch
         {
             RatingProvider.BeatLeader when metadata.BeatLeader is { Status: 3 } ratings =>
-                BeatLeader(ratings, row.Accuracy, row.Modifiers),
+                BeatLeader(ratings, row.Accuracy, row.Modifiers, metadata.Key.Map.Modes.BeatLeader),
             RatingProvider.AccSaberReloaded when metadata.Difficulty is >= 0 =>
                 PointsCurve.AccSaber.Evaluate(row.Accuracy) * (metadata.Difficulty + 18) * 61,
+            RatingProvider.ScoreSaber when metadata.Key.Map.Modes.ScoreSaber == 1 && metadata.ScoreSaberRealmId == 1
+                && metadata.ScoreSaberPositiveModifiers == false && metadata.Difficulty > 0 && metadata.ScoreSaberMaxScore > 0 =>
+                ScoreSaber(PointsCurve.ScoreSaberDefault, metadata.ScoreSaberMaxScore.Value, row) * metadata.Difficulty * DefaultScale,
             RatingProvider.ScoreSaber when scoreSaber != null && SupportsCurve(metadata) =>
                 ScoreSaber(scoreSaber, metadata.ScoreSaberMaxScore!.Value, row),
             _ => null
@@ -25,8 +31,9 @@ internal static class LocalPoints
     }
 
     internal static bool SupportsCurve(RatingMapMetadata metadata) =>
-        metadata.Key.Provider == RatingProvider.ScoreSaber && metadata.Key.Context == ScoreSaberProvider.RealmContext
-        && metadata.Ranking == MapRanking.Ranked && metadata.ScoreSaberRealmId == ScoreSaberProvider.RealmId
+        metadata.Key.Provider == RatingProvider.ScoreSaber && metadata.Key.Context == metadata.Key.Map.Modes.RealmKey
+        && metadata.Key.Map.Modes.ScoreSaber == ScoreSaberProvider.Ppv3Realm
+        && metadata.Ranking == MapRanking.Ranked && metadata.ScoreSaberRealmId == metadata.Key.Map.Modes.ScoreSaber
         && metadata.ScoreSaberMaxScore > 0 && metadata.ScoreSaberPositiveModifiers == false;
 
     private static double? ScoreSaber(PointsCurve curve, long maximum, ScoreRow row)
@@ -40,8 +47,11 @@ internal static class LocalPoints
             ? curve.Evaluate(accuracy) : null;
     }
 
-    private static double? BeatLeader(BeatLeaderMapRatings ratings, double accuracy, string? modifiers)
+    private static double? BeatLeader(BeatLeaderMapRatings ratings, double accuracy, string? modifiers, string context)
     {
+        if (context == "dnc" || context == "golf" && accuracy > 0.5) return null;
+        var speedCode = "";
+        bool smallCubes = false, proMode = false;
         if (ratings.Notes is not > 0 || ratings.NoteSpan is not (> 0 and < double.PositiveInfinity)) return null;
         var skills = ratings.Normal;
         double speed = 1, multiplier = 1;
@@ -50,18 +60,30 @@ internal static class LocalPoints
             foreach (var mod in modifiers!.Split(','))
             {
                 var code = mod.Trim().ToLowerInvariant();
-                if (code is "" or "nf" or "be" or "if") continue;
-                if (code is "ss" or "fs" or "sf")
+                if (code is "" or "be" or "if") continue;
+                if (context == "standard") return null;
+                if (code == "nf") continue;
+                if (code == "sc") smallCubes = true;
+                if (code == "pm") proMode = true;
+                if (code is "ss" or "fs" or "sf" or "bfs" or "bsf")
                 {
                     if (speed != 1) return null;
-                    speed = code == "ss" ? 0.85 : code == "fs" ? 1.2 : 1.5;
-                    skills = code == "ss" ? ratings.SlowerSong : code == "fs" ? ratings.FasterSong : ratings.SuperFastSong;
+                    speedCode = code;
+                    speed = code == "ss" ? 0.85 : code is "fs" or "bfs" ? 1.2 : 1.5;
+                    skills = code switch
+                    {
+                        "ss" => ratings.SlowerSong, "fs" => ratings.FasterSong, "sf" => ratings.SuperFastSong,
+                        _ => ratings.AdditionalProfiles?.TryGetValue(code, out var extra) == true ? extra : null
+                    };
                     continue;
                 }
                 if (ratings.ModifierValues == null || !ratings.ModifierValues.TryGetValue(code, out var delta)) return null;
+                if (context == "golf" && delta < 0) return null;
                 multiplier += delta;
             }
         }
+        if (context is "ss" or "fs" or "sf" or "bfs" or "bsf" && speedCode != context
+            || context == "scpm" && !(smallCubes && proMode)) return null;
         if (skills is not { Stars: > 0, Acc: > 0, Pass: >= 0, Tech: >= 0, PredictedAcc: >= 0 and <= 1 }
             || (skills.SliderPercentage ?? ratings.Normal.SliderPercentage) is not double sliders
             || !(sliders >= 0 && sliders <= 1) || !(multiplier > 0)) return null;
@@ -69,6 +91,8 @@ internal static class LocalPoints
             skills.PredictedAcc.Value, sliders, ratings.Notes.Value, ratings.NoteSpan.Value / speed);
         if (!BeatLeaderCurves.TryGetValue(skills, out var curve))
             curve = BeatLeaderCurves.GetValue(skills, _ => new BeatLeaderV4Curve(profile));
-        return curve.MatchesReportedStars(skills.Stars.Value) ? curve.Calculate(accuracy, profile, multiplier) : null;
+        if (!curve.MatchesReportedStars(skills.Stars.Value)) return null;
+        var golf = context == "golf";
+        return curve.Calculate(golf ? 1 - accuracy : accuracy, profile, multiplier, golf);
     }
 }

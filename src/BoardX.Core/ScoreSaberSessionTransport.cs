@@ -17,7 +17,7 @@ internal sealed class ScoreSaberReadQuery
 {
     internal ScoreSaberReadQuery(MapContext map, int realm, int page, int limit, LeaderboardScope scope)
     {
-        if (realm != ScoreSaberProvider.RealmId || page < 1 || limit is not (10 or 100)
+        if (realm != map.Modes.ScoreSaber || page < 1 || limit is not (10 or 100)
             || scope is not (LeaderboardScope.Global or LeaderboardScope.Country))
             throw new ProviderException("Unsupported ScoreSaber session read.", unsupported: true);
         Map = map;
@@ -38,7 +38,7 @@ internal sealed class ScoreSaberReadQuery
     {
         Ordinary = ordinary;
         Map = ordinary.Map;
-        Realm = ScoreSaberProvider.RealmId;
+        Realm = Map.Modes.ScoreSaber;
         Page = ordinary.PageNumber;
         Limit = ordinary.PageSize;
         Path = ScoreSaberProvider.ScoresPath(ordinary) + "&includePlayerScore=true";
@@ -47,7 +47,7 @@ internal sealed class ScoreSaberReadQuery
     internal LeaderboardQuery? Ordinary { get; }
 
     internal static ScoreSaberReadQuery? ForCombined(LeaderboardQuery query, int? activeRealm) =>
-        activeRealm == ScoreSaberProvider.RealmId && query.Provider == RatingProvider.ScoreSaber && query.Map.Mode == "Standard"
+        activeRealm == query.Map.Modes.ScoreSaber && query.Provider == RatingProvider.ScoreSaber && query.Map.Mode == "Standard"
         && (query.Selection == LeaderboardScope.Global || query.Selection == LeaderboardScope.Country
             && query.Country is { Length: 2 } code && code.All(c => c is >= 'A' and <= 'Z') && query.PlayerId != null)
             ? new ScoreSaberReadQuery(query) : null;

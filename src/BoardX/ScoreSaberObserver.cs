@@ -25,6 +25,7 @@ internal sealed class ScoreSaberObserver : IDisposable
     private object? _presenter;
     private object? _state;
     private bool _disposed;
+    internal int RequestedRealm { get; set; } = ScoreSaberProvider.Ppv3Realm;
 
     internal bool Attach(Action<BeatmapKey, int, LeaderboardScope, bool, string?, IReadOnlyList<SnapshotRow>?> publish,
         Action<string> incompatible, Action hidden, Func<bool> canObserve, Action<string> diagnostic)
@@ -147,10 +148,10 @@ internal sealed class ScoreSaberObserver : IDisposable
             var reportedRealm = Read(board, "RealmId");
             // PPv3 can return Default metadata for unranked maps. Only inherit that navigation
             // when the original UI explicitly has PPv3 selected.
-            var unranked = Equals(selectedRealm, ScoreSaberProvider.RealmId) && Equals(reportedRealm, 1)
+            var unranked = RequestedRealm == 2 && Equals(selectedRealm, RequestedRealm) && Equals(reportedRealm, 1)
                 && Read(board, "Status")?.ToString() == "Unranked";
-            if (selectedRealm != null && !Equals(selectedRealm, ScoreSaberProvider.RealmId)
-                || !Equals(reportedRealm, ScoreSaberProvider.RealmId) && !unranked)
+            if (selectedRealm != null && !Equals(selectedRealm, RequestedRealm)
+                || !Equals(reportedRealm, RequestedRealm) && !unranked)
             { _incompatible?.Invoke("realmUnavailable"); return; }
             if (Read(settings, "hideNAScoresFromLeaderboard") is not bool hideNa)
             { _incompatible?.Invoke("hideNaUnavailable"); return; }

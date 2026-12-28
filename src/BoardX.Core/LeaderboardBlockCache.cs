@@ -165,13 +165,13 @@ public sealed class LeaderboardBlockCache
 
     public void Clear(MapContext? map = null)
     {
-        foreach (var key in _blocks.Keys.Where(key => map == null || key.Map.Equals(map)).ToArray())
+        foreach (var key in _blocks.Keys.Where(key => map == null || key.Map.SameDifficulty(map)).ToArray())
         {
             End(_blocks[key], map == null ? "clear" : "refresh");
             _blocks.Remove(key);
             Record("cacheEvict", map == null ? "block:clear" : "block:refresh", key.Provider);
         }
-        foreach (var key in _pending.Keys.Where(key => map == null || key.Map.Equals(map)).ToArray()) _pending.Remove(key);
+        foreach (var key in _pending.Keys.Where(key => map == null || key.Map.SameDifficulty(map)).ToArray()) _pending.Remove(key);
     }
 
     internal void ClearCountry(RatingProvider provider, string owner, string country)

@@ -124,7 +124,7 @@ internal sealed partial class BoardTable
         if (!_myReplayActive) return;
         var query = MyReplayQuery?.Invoke();
         var key = ReplayKey?.Invoke();
-        var mapMatches = key is { } selection && query != null && BoardLeaderboard.ToMap(selection)?.Equals(query.Map) == true;
+        var mapMatches = key is { } selection && query != null && BoardLeaderboard.ToMap(selection)?.SameDifficulty(query.Map) == true;
         // The native selection owns the cover. Page, Scope and Primary never participate in its identity.
         SetCover(ResolveCoverLevel?.Invoke());
         var tableFailed = _state?.Status is LoadStatus.Error or LoadStatus.Unsupported or LoadStatus.Empty;

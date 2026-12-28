@@ -32,7 +32,27 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
     private static readonly TimeSpan PostPlayInterval = TimeSpan.FromSeconds(30);
     private readonly object _gate = new();
     private Entry[] _entries = { new(), new(), new() };
+    private RankingModes _modes = RankingModes.Default;
     private string? _account;
+
+    internal void SetModes(RankingModes modes)
+    {
+        lock (_gate)
+        {
+            if (_modes == modes) return;
+            if (_modes.BeatLeader != modes.BeatLeader) Reset(RatingProvider.BeatLeader);
+            if (_modes.ScoreSaber != modes.ScoreSaber) Reset(RatingProvider.ScoreSaber);
+            _modes = modes;
+            ++_accountRevision;
+        }
+
+        void Reset(RatingProvider provider)
+        {
+            var previous = _entries[(int)provider];
+            _entries[(int)provider] = new Entry { Country = previous.Country };
+            previous.Active?.Source.Cancel();
+        }
+    }
     private long _accountRevision;
     private readonly HashSet<Task> _operations = new();
 
@@ -252,11 +272,14 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         CancellationToken token, string? correlation = null, Func<bool>? canSend = null, Action? onSent = null,
         TimeSpan? queueBudget = null)
     {
+        RankingModes modes;
+        lock (_gate) modes = _modes;
         var key = Uri.EscapeDataString(id);
         var url = provider switch
         {
-            RatingProvider.BeatLeader => "https://api.beatleader.com/player/" + key + "?stats=false",
-            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/players/" + key + "/basic?" + ScoreSaberProvider.RealmParameter,
+            RatingProvider.BeatLeader => "https://api.beatleader.com/player/" + key + "?stats=false"
+                + (modes.BeatLeader == "general" ? "" : "&leaderboardContext=" + modes.ContextParameter),
+            RatingProvider.ScoreSaber => "https://scoresaber.com/api/v2/players/" + key + "/basic?" + modes.RealmParameter,
             RatingProvider.AccSaberReloaded => "https://api.accsaber.com/v1/users/" + key + "?statistics=true",
             _ => null
         };
@@ -265,7 +288,7 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         {
             var json = await transport.GetAsync(provider, url, token, kind: kind, correlation: correlation,
                 canSend: canSend, onSent: onSent, queueBudget: queueBudget).ConfigureAwait(false);
-            var result = transport.Parse(provider, kind, () => Parse(provider, id, json, default), response: json);
+            var result = transport.Parse(provider, kind, () => Parse(provider, id, json, default, modes), response: json);
             return result with { RetrievedAt = Now };
         }
         catch (ProviderException error) when (error.StatusCode == 404)
@@ -279,8 +302,9 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
         { return new(provider, id, PlayerProfileState.Error, Now); }
     }
 
-    internal static PlayerProfileSnapshot Parse(RatingProvider provider, string id, string json, DateTimeOffset now)
+    internal static PlayerProfileSnapshot Parse(RatingProvider provider, string id, string json, DateTimeOffset now, RankingModes? modes = null)
     {
+        modes ??= RankingModes.Default;
         var root = ScoreJson.Read(json);
         if (ScoreJson.Id(root["id"]) != id)
             return new(provider, id, PlayerProfileState.IdentityMismatch, now);
@@ -305,12 +329,12 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
 
         var ss = provider == RatingProvider.ScoreSaber;
         var metrics = ss ? root["stats"] as JObject : root;
-        if (ss && metrics != null && Identifier(metrics["realmId"]) != ScoreSaberProvider.RealmId.ToString(CultureInfo.InvariantCulture))
+        if (ss && metrics != null && Identifier(metrics["realmId"]) != modes.ScoreSaber.ToString(CultureInfo.InvariantCulture))
             metrics = null;
         var details = ScoreJson.Profile(root, provider);
         return new(provider, id, PlayerProfileState.Available, now, details?.Name, details?.Country,
             Rank(metrics?["rank"]), Rank(metrics?["countryRank"]), Total(metrics?[ss ? "totalPP" : "pp"]),
-            ss ? Text(metrics?["realmName"]) : "General", Identifier(metrics?["realmId"]),
+            ss ? Text(metrics?["realmName"]) : modes.ContextName, Identifier(metrics?["realmId"]),
             ScoreDisplay.IsoTimestamp(Text(root["updatedAt"])), details,
             ss ? null : ScoreJson.FiniteNumber(root["techPp"]),
             ss ? null : ScoreJson.FiniteNumber(root["accPp"]),

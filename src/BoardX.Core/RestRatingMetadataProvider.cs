@@ -19,7 +19,7 @@ public sealed class RestRatingMetadataProvider
     {
         if (!LocalPoints.SupportsCurve(metadata) || !long.TryParse(metadata.LeaderboardId, NumberStyles.None,
             CultureInfo.InvariantCulture, out var id) || id <= 0) return null;
-        var url = FormattableString.Invariant($"https://scoresaber.com/api/v2/realms/{ScoreSaberProvider.RealmId}/pp-curve?leaderboardId={id}");
+        var url = FormattableString.Invariant($"https://scoresaber.com/api/v2/realms/{ScoreSaberProvider.Ppv3Realm}/pp-curve?leaderboardId={id}");
         try
         {
             var body = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token, metadata: true).ConfigureAwait(false);

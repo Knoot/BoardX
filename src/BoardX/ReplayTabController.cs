@@ -48,7 +48,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
     private string? MissingWatchError => Owns(ReplayOwner.MyReplay) && _missingReplay is { } missing
         && PersonalReplay.SameResult(missing.Score, _score) ? missing.Reason : null;
     private bool? ScoreSaberMapMatches => _key is { } key && _score != null
-        ? BoardLeaderboard.ToMap(key)?.Equals(_score.Map) == true : null;
+        ? BoardLeaderboard.ToMap(key)?.SameDifficulty(_score.Map) == true : null;
     internal string? SaveError => _blError ?? _bl?.ManagerError
         ?? (Saved ? (flow == null ? "Replay Manager navigator unavailable" : null)
             : _bl?.DownloadError ?? (_score?.ReplayUri == null ? "Replay unavailable" : null));

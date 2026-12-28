@@ -11,12 +11,10 @@ namespace BoardX.Core;
 
 public sealed class ScoreSaberProvider : ILeaderboardProvider
 {
-    internal const int RealmId = 2;
-    internal const string RealmContext = "realm-2";
-    internal static readonly string RealmParameter = "realmId=" + RealmId.ToString(CultureInfo.InvariantCulture);
+    internal const int Ppv3Realm = 2;
 
     internal static string MetadataUrl(MapContext map) =>
-        FormattableString.Invariant($"https://scoresaber.com/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{DifficultyValue(map)}?{RealmParameter}");
+        FormattableString.Invariant($"https://scoresaber.com/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{DifficultyValue(map)}?{map.Modes.RealmParameter}");
 
     private readonly LeaderboardHttpTransport _transport;
     private readonly string _blockPurpose;
@@ -88,7 +86,7 @@ public sealed class ScoreSaberProvider : ILeaderboardProvider
     {
         var path = FormattableString.Invariant($"/api/v2/leaderboards/hash/{map.Hash}/SoloStandard/{DifficultyValue(map)}/scores?page={page}&limit={limit}&sort=score&sortDirection=desc");
         if (country != null) path += "&scope=" + Uri.EscapeDataString(country);
-        return path + "&" + RealmParameter;
+        return path + "&" + map.Modes.RealmParameter;
     }
 
     internal static int DifficultyValue(MapContext map)

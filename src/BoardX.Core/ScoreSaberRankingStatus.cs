@@ -80,7 +80,7 @@ public sealed class ScoreSaberRankingStatus
         var realmNumber = ReadInteger(realm?["realmId"], 0);
         var status = realm?.Value<string>("leaderboardStatus") ?? "";
         // The PPv3 endpoint may return Default for maps without a ranked difficulty.
-        if (realmNumber != ScoreSaberProvider.RealmId && !(realmNumber == 1 && status == "UNRANKED"))
+        if (realmNumber != map.Modes.ScoreSaber && !(realmNumber == 1 && status == "UNRANKED"))
             throw new JsonException("ScoreSaber metadata belongs to another realm.");
         return new ScoreSaberMapMetadata(map, status, stars,
             realmNumber is <= int.MaxValue ? (int?)realmNumber : null,

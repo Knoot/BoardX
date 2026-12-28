@@ -57,12 +57,12 @@ internal sealed class BeatLeaderV4Curve
         }
     }
 
-    internal double Calculate(double accuracy, Profile rating, double multiplier)
+    internal double Calculate(double accuracy, Profile rating, double multiplier, bool golf)
     {
         if (!(accuracy > 0) || accuracy > 1) return 0;
         double value = Value(accuracy), at96 = Value(0.96), power = CurvePower(stars);
         if (power != 1 && value > 0 && at96 > 0) value = at96 * Math.Pow(value / at96, power);
-        double acc = AccPP(value, rating.AccRating * multiplier);
+        double acc = golf ? accuracy * rating.AccRating * multiplier * 38 : AccPP(value, rating.AccRating * multiplier);
         acc *= MidStarTopMultiplier(stars, accuracy, rating.PredictedAcc);
         double pass = PassPP(rating.PassRating * multiplier) * PassAccMultiplier(accuracy, rating.PredictedAcc);
         double total = 1.0128 * (pass + acc + TechPP(rating.TechRating * multiplier)) * LowStarMultiplier(stars);

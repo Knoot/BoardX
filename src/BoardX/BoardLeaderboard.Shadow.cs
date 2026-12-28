@@ -125,7 +125,7 @@ internal sealed partial class BoardLeaderboard
             if (reason == "originalHidden") OnOriginalHidden(RatingProvider.BeatLeader);
             else if (CanObserve)
                 StopShadowNavigation(reason);
-        });
+        }) { Modes = _modes };
         try
         {
             observer.Attach();

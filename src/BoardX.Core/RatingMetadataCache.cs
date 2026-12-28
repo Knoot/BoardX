@@ -16,7 +16,7 @@ public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, strin
     internal const string BeatLeaderNativeContext = "native-hash-v2";
 
     public static RatingMapKey For(RatingProvider provider, MapContext map) => new RatingMapKey(provider, map,
-        provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? ScoreSaberProvider.RealmContext : "ranked-category-v2");
+        provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? map.Modes.RealmKey : "ranked-category-v2");
 }
 
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
@@ -238,8 +238,8 @@ public sealed class RatingMetadataCache
             return (JsonConvert.DeserializeObject<RatingMapMetadata[]>(File.ReadAllText(path)) ?? Array.Empty<RatingMapMetadata>())
                 .Where(entry => entry?.Key?.Map != null && entry.Ranking is MapRanking.Ranked or MapRanking.Unranked or MapRanking.Unavailable)
                 .Where(entry => entry.Key.Provider != RatingProvider.BeatLeader || entry.Key.Context == RatingMapKey.BeatLeaderNativeContext)
-                .Where(entry => entry.Key.Provider != RatingProvider.ScoreSaber || entry.Key.Context == ScoreSaberProvider.RealmContext
-                    && (entry.ScoreSaberRealmId == ScoreSaberProvider.RealmId || entry.Ranking == MapRanking.Unavailable
+                .Where(entry => entry.Key.Provider != RatingProvider.ScoreSaber || entry.Key.Context == entry.Key.Map.Modes.RealmKey
+                    && (entry.ScoreSaberRealmId == entry.Key.Map.Modes.ScoreSaber || entry.Ranking == MapRanking.Unavailable
                         || entry.ScoreSaberRealmId == 1 && entry.Ranking == MapRanking.Unranked && entry.Status == "unranked"))
                 .Where(entry => entry.Key.Provider != RatingProvider.ScoreSaber || entry.Ranking != MapRanking.Ranked
                     || entry.ScoreSaberPositiveModifiers.HasValue)

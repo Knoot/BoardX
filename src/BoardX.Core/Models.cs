@@ -15,7 +15,8 @@ public sealed class MapContext : IEquatable<MapContext>
     public string Hash { get; }
     public string Difficulty { get; }
     public string Mode { get; }
-    public MapContext(string hash, string difficulty, string mode)
+    public RankingModes Modes { get; }
+    public MapContext(string hash, string difficulty, string mode, RankingModes? modes = null)
     {
         if (hash == null || !Regex.IsMatch(hash, "\\A[0-9a-fA-F]{40}\\z")) throw new ArgumentException("Expected a custom map SHA1.", nameof(hash));
         if (difficulty != "Easy" && difficulty != "Normal" && difficulty != "Hard" && difficulty != "Expert" && difficulty != "ExpertPlus")
@@ -24,10 +25,12 @@ public sealed class MapContext : IEquatable<MapContext>
         Hash = hash.ToLowerInvariant();
         Difficulty = difficulty;
         Mode = mode;
+        Modes = modes ?? RankingModes.Default;
     }
-    public bool Equals(MapContext? other) => other != null && Hash == other.Hash && Difficulty == other.Difficulty && Mode == other.Mode;
+    internal bool SameDifficulty(MapContext? other) => other != null && Hash == other.Hash && Difficulty == other.Difficulty && Mode == other.Mode;
+    public bool Equals(MapContext? other) => SameDifficulty(other) && Modes == other!.Modes;
     public override bool Equals(object? obj) => Equals(obj as MapContext);
-    public override int GetHashCode() => (Hash, Difficulty, Mode).GetHashCode();
+    public override int GetHashCode() => (Hash, Difficulty, Mode, Modes).GetHashCode();
 }
 
 public enum RatingProvider { BeatLeader, ScoreSaber, AccSaberReloaded }
@@ -40,7 +43,7 @@ public sealed class LeaderboardQuery : IEquatable<LeaderboardQuery>
     public MapContext Map { get; }
     public int PageNumber { get; }
     public int PageSize { get; }
-    public string Context => Provider == RatingProvider.BeatLeader ? "general" : ScoreSaberProvider.RealmContext;
+    public string Context => Provider == RatingProvider.BeatLeader ? Map.Modes.BeatLeader : Map.Modes.RealmKey;
     public LeaderboardScope Selection { get; }
     public string Scope => IsScoreSaberFriends ? "friends" : Selection.ToString().ToLowerInvariant();
     public string? Country { get; }

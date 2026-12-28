@@ -55,7 +55,7 @@ public sealed class PersonalNotFoundCache
     internal void Refresh(MapContext map)
     {
         lock (_entries)
-            foreach (var key in _entries.Keys.Where(key => key.Map.Equals(map)).ToArray())
+            foreach (var key in _entries.Keys.Where(key => key.Map.SameDifficulty(map)).ToArray())
             {
                 Remove(key, "refresh");
             }

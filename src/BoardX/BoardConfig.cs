@@ -21,6 +21,10 @@ public class BoardConfig
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";
 
+    public virtual string BeatLeaderContext { get; set; } = "general";
+    public virtual int ScoreSaberRealm { get; set; } = 2;
+    internal Core.RankingModes Modes => new(BeatLeaderContext, ScoreSaberRealm);
+
     public virtual bool EstimatePoints { get; set; } = true;
     public virtual bool ShowBeatLeaderPp { get; set; }
     public virtual bool ShowScoreSaberPp { get; set; }

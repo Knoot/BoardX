@@ -6,12 +6,12 @@ namespace BoardX.Core;
 public sealed class ScoreSaberMapMetadata
 {
     public RatingProvider Provider => RatingProvider.ScoreSaber;
-    public string Context => ScoreSaberProvider.RealmContext;
+    public string Context => Map.Modes.RealmKey;
     public MapContext Map { get; }
     public string RawStatus { get; }
     public double? ReportedStars { get; }
     public int? RealmId { get; }
-    internal bool SupportsFriends => RealmId == ScoreSaberProvider.RealmId || RealmId == 1 && RawStatus == "UNRANKED";
+    internal bool SupportsFriends => RealmId == Map.Modes.ScoreSaber || RealmId == 1 && RawStatus == "UNRANKED";
     public long? MaxScore { get; }
     public long? LeaderboardId { get; }
     public DateTimeOffset RetrievedAt { get; }

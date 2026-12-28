@@ -51,7 +51,9 @@ public sealed class LocalPointsTests
     [TestCase(0.98217356, "", 646.8368)]
     [TestCase(0.97106814, "DA,SF", 629.76)]
     [TestCase(0.98056966, "BE", 613.2781)]
-    public void BeatLeaderUsesMapAndScoreSpeed(double accuracy, string modifiers, double expected)
+    [TestCase(0.41305763, "", 269.97513, "golf")]
+    [TestCase(0.97106814, "DA,SF", 629.76, "sf")]
+    public void BeatLeaderUsesMapAndScoreSpeed(double accuracy, string modifiers, double expected, string context = "general")
     {
         var json = """
             {"song":{"hash":"HASH"},"leaderboards":[{"id":"1","difficulty":{
@@ -63,7 +65,8 @@ public sealed class LocalPointsTests
                     "sfTechRating":6.2711973,"sfStars":10.796342,"sfSliderPercentage":0.029927775}
             }}]}
             """.Replace("HASH", Map.Hash);
-        var metadata = RestRatingMetadataProvider.ParseBeatLeaderNative(RatingMapKey.For(RatingProvider.BeatLeader, Map), json)!;
+        var map = new MapContext(Map.Hash, Map.Difficulty, Map.Mode, new(context, 2));
+        var metadata = RestRatingMetadataProvider.ParseBeatLeaderNative(RatingMapKey.For(RatingProvider.BeatLeader, map), json)!;
         Assert.That(LocalPoints.Estimate(metadata, Row(accuracy, modifiers)), Is.EqualTo(expected).Within(0.002));
         Assert.That(LocalPoints.Estimate(metadata, Row(accuracy, "FS")), Is.Null);
         Assert.That(LocalPoints.Estimate(metadata with { Ranking = MapRanking.Unranked }, Row(accuracy)), Is.Null);

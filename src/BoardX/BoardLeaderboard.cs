@@ -61,6 +61,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private readonly MapModifierObserver _mapModifierObserver;
     private BoardPanel? _panel;
     private bool _disposed;
+    private RankingModes _modes;
     private MapContext? _map;
     private BeatmapKey? _replayMap;
     private LeaderboardQuery? _query;
@@ -84,6 +85,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         [InjectOptional] BeatmapLevelsModel? levels = null, [InjectOptional] GameScenesManager? scenes = null)
     {
         _manager = manager; _settings = settings; _logger = logger;
+        _modes = settings.Modes;
         _authentication = authentication;
         _scoreSaberAuthentication = scoreSaberAuthentication;
         _mapModifierObserver = new MapModifierObserver(playerData);
@@ -116,6 +118,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             Path.Combine(IPA.Utilities.UnityGame.UserDataPath, "BoardX", "rating-metadata.json"), journal: _journal);
         _localPlayer = new LocalPlayerSource(platformUser);
         _profiles = new PlayerProfileService(_transport, _journal);
+        _profiles.SetModes(_modes);
         _scoreAnalytics = new ScoreAnalyticsService(_transport, _journal);
         var steamFriends = new SteamFriendsSource(reason =>
             _journal.Record(_journal.OperationMode, "scopeUnavailable", reason, RatingProvider.ScoreSaber));
@@ -208,6 +211,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         };
         view.OpenProviderMenu = OpenProviderMenu;
         view.ScopeAction = SelectScope;
+        view.ModesChanged = SelectModes;
         view.AroundYou = GoAroundYou;
         view.PageAction = action =>
         {
@@ -559,7 +563,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (_observerChecked) return;
         _observerChecked = true;
         AttachBeatLeaderObserver();
-        var observer = new ScoreSaberObserver();
+        var observer = new ScoreSaberObserver { RequestedRealm = _modes.ScoreSaber };
         try
         {
             if (observer.Attach(ObserveScoreSaber, reason =>
@@ -598,7 +602,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void ObserveScoreSaber(BeatmapKey key, int originalPage, LeaderboardScope scope, bool hideNa, string? owner,
         IReadOnlyList<SnapshotRow>? rows)
     {
-        if (!CanObserve || ToMap(key) is not { } map || !map.Equals(_map))
+        if (!CanObserve || ToMap(key, _modes) is not { } map || !map.Equals(_map))
         {
             _journal.Record(BoardRunMode.Shadow, "observer", "publicationSkipped", RatingProvider.ScoreSaber,
                 data: new { reason = "selectionOrMapChanged" });
@@ -656,7 +660,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     public void OnLeaderboardSet(BeatmapKey beatmapKey)
     {
         if (!AcceptSelection) return;
-        var map = ToMap(beatmapKey);
+        var map = ToMap(beatmapKey, _modes);
         if (_replayReturn is { } replay && (map != null || !string.IsNullOrEmpty(beatmapKey.levelId))
             && !replay.Selection.Map.Equals(map))
             RejectReplayPage("mapChanged");
@@ -799,6 +803,30 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         finally { if (ReferenceEquals(_scopeResolution, request)) _scopeResolution = null; }
     }
 
+    private void SelectModes(RankingModes modes)
+    {
+        if (_disposed || _modes == modes) return;
+        _providerMenuReturn = null;
+        RejectReplayPage("contextChanged");
+        ResetShadowNavigation();
+        _observed = null;
+        _restoreIndependentPage = false;
+        _independentPage = null;
+        _pageNumber = 1;
+        CancelProfiles();
+        InterruptProfileSample();
+        _profiles.SetModes(modes);
+        _view?.SetProfile(_modes.ScoreSaber != modes.ScoreSaber ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader, null);
+        _profilePending = PlayerProfileRequest.Open;
+        _modes = modes;
+        _settings.BeatLeaderContext = modes.BeatLeader;
+        _settings.ScoreSaberRealm = modes.ScoreSaber;
+        if (_beatLeaderObserver != null) _beatLeaderObserver.Modes = modes;
+        if (_scoreSaberObserver != null) _scoreSaberObserver.RequestedRealm = modes.ScoreSaber;
+        if (_map != null) _map = new MapContext(_map.Hash, _map.Difficulty, _map.Mode, modes);
+        UpdateContext();
+    }
+
     private void SelectPrimary(string primary)
     {
         if (_disposed || _settings.PrimaryLeaderboard == primary) return;
@@ -898,7 +926,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void UpdatePanel()
     {
         if (_view?.Visible == true)
-            _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation, _providerMenus.Available(CurrentProvider));
+            _view.UpdateControls(CurrentProvider, SelectedScope, _pageNumber, Navigation, _providerMenus.Available(CurrentProvider), _modes);
     }
 
     private void OpenProviderMenu(RatingProvider provider)
@@ -930,13 +958,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         return true;
     }
 
-    internal static MapContext? ToMap(BeatmapKey key)
+    internal static MapContext? ToMap(BeatmapKey key, RankingModes? modes = null)
     {
         // Reject WIP suffixes rather than truncating them into a published map identity.
         const string prefix = "custom_level_";
         if (key.levelId == null || !key.levelId.StartsWith(prefix, StringComparison.Ordinal)
             || key.levelId.Length != prefix.Length + 40 || key.beatmapCharacteristic == null) return null;
-        try { return new MapContext(key.levelId.Substring(prefix.Length), key.difficulty.ToString(), key.beatmapCharacteristic.serializedName); }
+        try { return new MapContext(key.levelId.Substring(prefix.Length), key.difficulty.ToString(), key.beatmapCharacteristic.serializedName, modes); }
         catch (ArgumentException) { return null; }
     }
 

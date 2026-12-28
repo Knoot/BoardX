@@ -54,7 +54,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         if (key.Provider == RatingProvider.BeatLeader)
         {
             var url = "https://api.beatleader.com/v3/scores/" + map.Hash + "/" + Uri.EscapeDataString(map.Difficulty)
-                + "/" + Uri.EscapeDataString(map.Mode) + "/general/global/around?player=" + Uri.EscapeDataString(anchor) + "&page=1&count=100";
+                + "/" + Uri.EscapeDataString(map.Mode) + "/" + map.Modes.BeatLeader + "/global/around?player=" + Uri.EscapeDataString(anchor) + "&page=1&count=100";
             var json = await _transport.GetAsync(key.Provider, url, token, kind: "aroundPlayer100", page: 1, pageSize: 100);
             var query = new LeaderboardQuery(key.Provider, map, 1, 100);
             var page = await Task.Run(() => _transport.Parse(key.Provider, "aroundPlayer100", () => BeatLeaderProvider.Parse(query, json),
@@ -207,12 +207,12 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         var difficulty = query.Map.Difficulty;
         var mode = Uri.EscapeDataString(query.Map.Mode);
         if (query.Provider == RatingProvider.BeatLeader)
-            return "https://api.beatleader.com/score/" + id + "/" + hash + "/" + difficulty + "/" + mode + "?leaderboardContext=General";
+            return "https://api.beatleader.com/score/" + id + "/" + hash + "/" + difficulty + "/" + mode + "?leaderboardContext=" + query.Map.Modes.ContextParameter;
         if (query.Provider == RatingProvider.ScoreSaber)
         {
             var value = ScoreSaberProvider.DifficultyValue(query.Map);
             return "https://scoresaber.com/api/v2/players/" + id + "/scores/hash/" + hash + "/SoloStandard/" + value.ToString(CultureInfo.InvariantCulture)
-                + "?" + ScoreSaberProvider.RealmParameter;
+                + "?" + query.Map.Modes.RealmParameter;
         }
         // Validate the endpoint's Long argument, without rewriting the original ID or inferring its platform.
         if (!long.TryParse(query.PlayerId, NumberStyles.None, CultureInfo.InvariantCulture, out _))
@@ -237,8 +237,11 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
             if (root.Value<bool?>("active") != true || root.Value<bool?>("partial") != false)
                 throw new ProviderException("AccSaber result is not a complete active score.", unsupported: true);
         }
-        else if (root.Value<bool?>("validForGeneral") == false || root.Value<bool?>("banned") == true)
-            throw new ProviderException("BeatLeader result is not valid for General context.", unsupported: true);
+        else if (root.Value<bool?>("banned") == true
+            || query.Context == "general" && root.Value<bool?>("validForGeneral") == false
+            || query.Context != "general" && (root["validContexts"]?.Type != JTokenType.Integer
+                || (root.Value<long>("validContexts") & query.Map.Modes.ContextId) == 0))
+            throw new ProviderException("BeatLeader result is not valid for the selected context.", unsupported: true);
         var playerId = ScoreJson.Id(root[isAs ? "userId" : "playerId"]);
         var player = root["player"] as JObject;
         if (!isAs && player?["id"] != null && ScoreJson.Id(player["id"]) != playerId) throw new JsonException("Conflicting BL player IDs.");

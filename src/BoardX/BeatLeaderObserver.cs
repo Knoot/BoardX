@@ -36,6 +36,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         Action<string> stop)
     { _main = SynchronizationContext.Current; _navigation = navigation; _stop = stop; }
 
+    internal RankingModes Modes { get; set; } = RankingModes.Default;
     internal string? ApiVariant { get; private set; }
 
     internal void Attach()
@@ -86,7 +87,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
         try
         {
             if (_active is not { } observer || !observer.IsVisible || !observer.IsPlayerTable) return;
-            var navigation = ShadowNavigation.FromBeatLeaderRequest(mapHash, mapDiff, mapMode, userId, context, scope, page);
+            var navigation = ShadowNavigation.FromBeatLeaderRequest(mapHash, mapDiff, mapMode, userId, context, scope, page, observer.Modes);
             observer.Queue(() =>
             {
                 if (observer.IsVisible && observer.IsPlayerTable) observer._navigation(navigation, false);
@@ -127,7 +128,7 @@ internal sealed partial class BeatLeaderObserver : IDisposable
                 && observer._map.GetValue(__instance) is BeatmapKey key && observer._page.GetValue(__instance) is int page
                 && observer._context.GetValue(__instance) is string context && observer._scope.GetValue(__instance) is string scope)
             {
-                var navigation = BoardLeaderboard.ToMap(key) is { } map
+                var navigation = BoardLeaderboard.ToMap(key, observer.Modes) is { } map
                     ? ShadowNavigation.FromBeatLeader(map, args[0] as string, context, scope, page) : null;
                 observer.Queue(() =>
                 {

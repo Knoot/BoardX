@@ -65,7 +65,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
             if (global && player != null && (CurrentOwner?.Invoke() != player || AccountRevision?.Invoke() != revision
                 || BotsHidden?.Invoke(player) != true)) player = null;
             return "https://api.beatleader.com/v3/scores/" + query.Map.Hash + "/" + Uri.EscapeDataString(query.Map.Difficulty)
-                + "/" + Uri.EscapeDataString(query.Map.Mode) + "/general/" + scope + "/page?player="
+                + "/" + Uri.EscapeDataString(query.Map.Mode) + "/" + query.Context + "/" + scope + "/page?player="
                 + Uri.EscapeDataString(player ?? "") + "&page=" + query.PageNumber.ToString(CultureInfo.InvariantCulture)
                 + "&count=" + query.PageSize.ToString(CultureInfo.InvariantCulture);
         }
@@ -218,7 +218,7 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
                 return (null, "candidateOwnerMismatch");
             if (page.Query.Selection == LeaderboardScope.Country && ScoreJson.Country(player["country"]) != page.Query.Country
                 || page.Query.Selection != LeaderboardScope.Global && page.Query.PlayerId != owner
-                || !AllowsGeneral(score) || !AllowsGeneral(player))
+                || !AllowsContext(score, page.Query) || !AllowsContext(player, page.Query))
                 return (null, "candidateScopeMismatch");
             var leaderboardId = ScoreJson.Text(score["leaderboardId"]);
             if (leaderboardId == null || !MatchesSelection(page, data, score, leaderboardId, owner))
@@ -255,7 +255,8 @@ public sealed class BeatLeaderProvider : ILeaderboardProvider
         }
     }
 
-    private static bool AllowsGeneral(JObject value) => FlagAllows(value["validForGeneral"], true)
+    private static bool AllowsContext(JObject value, LeaderboardQuery query) =>
+        (query.Context != "general" || FlagAllows(value["validForGeneral"], true))
         && FlagAllows(value["banned"], false) && FlagAllows(value["bot"], false);
 
     private static bool FlagAllows(JToken? value, bool allowed) =>

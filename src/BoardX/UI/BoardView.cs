@@ -52,6 +52,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action? Refresh;
     internal Action<RatingProvider>? OpenProviderMenu;
     internal Action<int>? PageAction;
+    internal Action<RankingModes>? ModesChanged;
     internal Action? AroundYou;
     internal Action<LeaderboardScope>? ScopeAction;
     private bool _parsed;
@@ -100,6 +101,7 @@ public sealed class BoardView : BSMLResourceViewController
         UpdateLeaderboardWebLink();
         if (changed)
         {
+            _table?.CloseModeMenu();
             _table?.CloseOverview();
             _table?.ClearRowAvatars();
             UpdateAroundYou();
@@ -167,6 +169,7 @@ public sealed class BoardView : BSMLResourceViewController
             _table.LeaderboardWebLink = ResolveLeaderboardWebLink;
             _table.ColumnDebugVisibilityChanged = () => UpdateBounds();
             _table.PageAction = PageAction;
+            _table.ModesChanged = ModesChanged;
             _table.AroundYou = () =>
             {
                 AroundYou?.Invoke();
@@ -398,6 +401,7 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.SetMyReplayActive(false);
         CloseSettings?.Invoke();
         _table?.CloseOverview();
+        _table?.CloseModeMenu();
         _table?.CloseColumnDebug();
         _table?.SetAvatarsVisible(false);
 
@@ -454,9 +458,9 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.RenderPersonal(snapshot);
         UpdateAroundYou();
     }
-    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable)
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable, RankingModes modes)
     {
-        _table?.UpdateControls(provider, scope, page, navigation, providerMenuAvailable);
+        _table?.UpdateControls(provider, scope, page, navigation, providerMenuAvailable, modes);
         UpdateAroundYou();
     }
     private void UpdateAroundYou(bool recordUnavailable = false)
@@ -516,7 +520,7 @@ public sealed class BoardView : BSMLResourceViewController
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
         OpenSettings = null; ResizeSettings = null; CloseSettings = null; SettingsShown = null;
-        Refresh = null; PageAction = null; AroundYou = null; ScopeAction = null; OpenProviderMenu = null;
+        Refresh = null; PageAction = null; ModesChanged = null; AroundYou = null; ScopeAction = null; OpenProviderMenu = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

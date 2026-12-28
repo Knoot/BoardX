@@ -32,12 +32,21 @@ internal static class BeatLeaderEffectiveRatings
             return metadata?.Difficulty is { } legacy ? new(Valid(legacy), null, null, null) : null;
 
         var hasSpeedRatings = ratings.SlowerSong != null || ratings.FasterSong != null || ratings.SuperFastSong != null;
-        var profile = !hasSpeedRatings ? ratings.Normal : modifiers.Speed switch
+        var context = metadata.Key.Map.Modes.BeatLeader;
+        if (context == "standard") modifiers = default;
+        var profile = context switch
         {
-            MapRatingSpeed.Slower => ratings.SlowerSong,
-            MapRatingSpeed.Faster => ratings.FasterSong,
-            MapRatingSpeed.SuperFast => ratings.SuperFastSong,
-            _ => ratings.Normal
+            "ss" => ratings.SlowerSong,
+            "fs" => ratings.FasterSong,
+            "sf" => ratings.SuperFastSong,
+            "bfs" or "bsf" => ratings.AdditionalProfiles?.TryGetValue(context, out var extra) == true ? extra : null,
+            _ => !hasSpeedRatings ? ratings.Normal : modifiers.Speed switch
+            {
+                MapRatingSpeed.Slower => ratings.SlowerSong,
+                MapRatingSpeed.Faster => ratings.FasterSong,
+                MapRatingSpeed.SuperFast => ratings.SuperFastSong,
+                _ => ratings.Normal
+            }
         };
         if (profile == null) return null;
 

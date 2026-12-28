@@ -24,9 +24,8 @@ public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
     public static ShadowNavigation? FromBeatLeader(MapContext map, string? owner, string context, string scope, int page)
     {
         // BeatLeader 0.10.666 calls its General context "modifiers" on the wire.
-        var general = string.Equals(context, "general", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(context, "modifiers", StringComparison.OrdinalIgnoreCase);
-        if (!general || page < 1) return null;
+        if (string.Equals(context, "modifiers", StringComparison.OrdinalIgnoreCase)) context = "general";
+        if (!string.Equals(context, map.Modes.BeatLeader, StringComparison.OrdinalIgnoreCase) || page < 1) return null;
         LeaderboardScope? selection = scope.ToLowerInvariant() switch
         {
             "global" => LeaderboardScope.Global,
@@ -40,9 +39,9 @@ public sealed record ShadowNavigation(LeaderboardQuery Query, string? Owner)
     }
 
     public static ShadowNavigation? FromBeatLeaderRequest(string hash, string difficulty, string characteristic,
-        string? owner, string context, string scope, int page)
+        string? owner, string context, string scope, int page, RankingModes? modes = null)
     {
-        try { return FromBeatLeader(new MapContext(hash, difficulty, characteristic), owner, context, scope, page); }
+        try { return FromBeatLeader(new MapContext(hash, difficulty, characteristic, modes), owner, context, scope, page); }
         catch (ArgumentException) { return null; }
     }
 
