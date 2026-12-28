@@ -8,6 +8,7 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
     string? Modifiers, ScorePlayDetails Details, string ScoreId, MapContext Map, Uri? ReplayUri, bool? HasScoreSaberReplay, string? ReplayLinkError)
 {
     internal string? Platform { get; init; }
+    internal int? AttemptBaseScore { get; init; }
 
     internal static ScoreOverview? Select(LeaderboardPage? page, PersonalScoreSnapshot? personal, int index)
     {

@@ -243,6 +243,21 @@ public sealed class BeatLeaderAuthenticationTests
     private static string Ratings(string fields, string? hash = null) =>
         $$$"""{"id":"chart","song":{"hash":"{{{hash ?? Key.Map.Hash}}}"},"difficulty":{"id":42,"difficultyName":"Expert","modeName":"Standard","status":0,{{{fields}}}}}""";
 
+    [Test]
+    public void ShortRankingsUseTheVerifiedSessionAndOneRequest() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.CreateAuthentication();
+        auth.SetIdentity(Identity);
+        await auth.EnsureAsync(Identity, RequestProof, false, Token);
+        var profile = new PlayerProfileSnapshot(RatingProvider.BeatLeader, Identity, PlayerProfileState.Available,
+            DateTimeOffset.UtcNow, Country: "RU", GlobalRank: 4000, CountryRank: 20);
+        var data = await auth.MiniRankingsAsync(profile, RankingModes.Default, Token);
+        Assert.That(BeatLeaderProfileData.Rankings(data!, true).Friends, Is.Empty);
+        Assert.That(await auth.MiniRankingsAsync(profile with { PlayerId = "99" }, RankingModes.Default, Token), Is.Null);
+        Assert.That(server.Paths.Skip(2), Is.EqualTo(new[] { "GET /minirankings" }));
+    });
+
     private sealed class Server
     {
         internal readonly List<string> Paths = new();
@@ -281,6 +296,11 @@ public sealed class BeatLeaderAuthenticationTests
             }
             if (uri.AbsolutePath == "/user/id")
                 return new HttpResponseMessage((HttpStatusCode)server.UserStatus) { Content = new StringContent(server.UserBody) };
+            if (uri.AbsolutePath == "/minirankings")
+            {
+                Assert.That(uri.Query, Is.EqualTo("?rank=4000&leaderboardContext=General&country=RU&countryRank=20&friends=true"));
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("""{"friends":[]}""") };
+            }
             if (uri.AbsolutePath == "/user/modinterface")
             {
                 var friends = server.Following ? new[] { "42" } : Array.Empty<string>();

@@ -49,6 +49,13 @@ internal sealed partial class BoardTable
         _profileFlag.preserveAspect = true;
         _profileFlag.enabled = false;
         _profileName = CreateText(panel, "—");
+        BindPlayerWindow(_profileName);
+        var avatarHit = _graphics.Panel(_localAvatar.Bounds, null, Color.clear, input: true);
+        avatarHit.canvasRenderer.cullTransparentMesh = false;
+        avatarHit.rectTransform.anchorMin = Vector2.zero;
+        avatarHit.rectTransform.anchorMax = Vector2.one;
+        avatarHit.rectTransform.offsetMin = avatarHit.rectTransform.offsetMax = Vector2.zero;
+        BindPlayerWindow(avatarHit);
         _experience = _graphics.Panel(panel, null, Color.clear, input: true);
         _experience.canvasRenderer.cullTransparentMesh = false;
         _experienceTrack = _graphics.Panel(_experience.rectTransform, null, BoardStyle.Background);
@@ -145,6 +152,7 @@ internal sealed partial class BoardTable
     internal void VerifyProfileOwner(string? id)
     {
         if (_profileProgressOwner == id) return;
+        ClosePlayerWindow();
         _profileProgressOwner = id;
         UpdateProfilePrestige();
     }

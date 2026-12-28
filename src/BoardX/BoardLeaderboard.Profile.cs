@@ -8,6 +8,7 @@ namespace BoardX;
 internal sealed partial class BoardLeaderboard
 {
     private readonly PlayerProfileService _profiles;
+    private readonly BeatLeaderProfileBrowser _profileBrowser;
     private readonly PrestigeService _prestige;
     private CancellationTokenSource? _profileWork;
     private PlayerProfileRequest? _profilePending = PlayerProfileRequest.Open;
@@ -90,12 +91,14 @@ internal sealed partial class BoardLeaderboard
             if (!_profiles.TrySetAccount(id, revision)) return;
             if (_profileOwner != id)
             {
+                _profileBrowser.Clear();
                 ClearProfileResearch();
                 _profileOwner = id;
                 ClearProfileView();
                 _profilePending ??= PlayerProfileRequest.Open;
                 if (_query is { PlayerId: not null } previous && previous.PlayerId != id)
                 {
+                    _view?.QueueProfileReturn(null);
                     ResetShadowNavigation();
                     _session.SuspendSelection(previous.Map);
                     _session.InvalidateCountry(previous);
@@ -108,7 +111,11 @@ internal sealed partial class BoardLeaderboard
                 }
             }
             _view?.VerifyProfileOwner(id);
-            if (id == null) return;
+            if (id == null)
+            {
+                _view?.QueueProfileReturn(null);
+                return;
+            }
             var pending = _profilePending;
             var reason = pending ?? PlayerProfileRequest.Open;
             for (var i = 0; i < 3; i++)
@@ -121,6 +128,7 @@ internal sealed partial class BoardLeaderboard
             token.ThrowIfCancellationRequested();
             if (!CanLoadProfile) return;
 
+            _view?.RestoreReplayProfile(id);
             if (pending.HasValue) await Task.WhenAll(Fetch(RatingProvider.BeatLeader),
                 Fetch(RatingProvider.ScoreSaber), Fetch(RatingProvider.AccSaberReloaded));
             token.ThrowIfCancellationRequested();

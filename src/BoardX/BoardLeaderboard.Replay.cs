@@ -19,12 +19,22 @@ internal sealed partial class BoardLeaderboard
         return preview is FileSystemPreviewMediaData or StaticPreviewMediaData ? preview : null;
     }
 
+    private BeatmapLevel? ProfileLevel(string hash)
+    {
+        _coverLevels ??= _levels ?? _menu.TryResolve(typeof(BeatmapLevelsModel)) as BeatmapLevelsModel;
+        if (hash.Length != 40) return _coverLevels?.GetBeatmapLevel(hash);
+        return _coverLevels?.GetBeatmapLevel("custom_level_" + hash.ToUpperInvariant())
+            ?? _coverLevels?.GetBeatmapLevel("custom_level_" + hash);
+    }
+
     private Action<bool>? CaptureReplayPage(ScoreOverview score, ReplayOwner owner)
     {
-        var page = _session.State.Page?.Query;
-        if (!AcceptSelection || _view?.Visible != true || page == null || !page.Equals(_query)
-            || page.Provider != score.Provider || !page.Map.Equals(score.Map)) return null;
-        var pending = _replayReturn = new ReplayPageReturn(page);
+        if (!AcceptSelection || _view?.Visible != true) return null;
+        var profile = owner == ReplayOwner.ProfileHistory ? _view.CaptureReplayProfile(score) : null;
+        var page = profile?.Board ?? _session.State.Page?.Query;
+        if (page == null || (profile != null ? !page.Map.Equals(_map) : !page.Equals(_query))
+            || owner != ReplayOwner.ProfileHistory && (page.Provider != score.Provider || !page.Map.Equals(score.Map))) return null;
+        var pending = _replayReturn = new ReplayPageReturn(page, profile);
         _replayReturnOwner = owner;
         _logger.Debug($"{owner} replay page saved: {page.Provider}/{page.Selection} {page.PageNumber}");
         return launched =>
@@ -44,12 +54,14 @@ internal sealed partial class BoardLeaderboard
     {
         if (_replayReturn != null) _logger.Debug($"{_replayReturnOwner} replay page rejected: {reason}");
         _replayReturn = null;
+        _view?.QueueProfileReturn(null);
         _restoredReplayPage = null;
     }
 
     private LeaderboardQuery ApplyReplayPage(LeaderboardQuery selection)
     {
-        var restore = _replayReturn?.Restore(selection);
+        var pending = _replayReturn;
+        var restore = pending?.Restore(selection);
         _replayReturn = null;
         _restoreIndependentPage = false;
         _runtimeProvider = selection.Provider;
@@ -61,6 +73,7 @@ internal sealed partial class BoardLeaderboard
             _logger.Debug($"{_replayReturnOwner} replay page rejected: selectionChanged");
             return _query;
         }
+        if (_replayReturnOwner == ReplayOwner.ProfileHistory) _view?.QueueProfileReturn(pending);
         _independentPage = restore;
         _restoredReplayPage = restore;
         _logger.Debug($"{_replayReturnOwner} replay page restored: {restore.Provider}/{restore.Selection} {restore.PageNumber}");

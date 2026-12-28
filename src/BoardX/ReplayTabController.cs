@@ -286,7 +286,7 @@ internal sealed class ReplayTabController(BoardConfig config, DiContainer menu, 
         string? errorCategory = null;
         try
         {
-            if (owner == ReplayOwner.MyReplay && BeatLeader) InitializeSettings();
+            if (BeatLeader && owner != ReplayOwner.ScoreDetails) InitializeSettings();
             var options = Options;
             log($"{owner} {score.Provider} replay {(save ? "save/open" : "watch")} accepted");
             if (save && Saved)

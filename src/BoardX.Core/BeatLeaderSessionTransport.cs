@@ -65,6 +65,9 @@ internal sealed class BeatLeaderSessionTransport : IDisposable
         return ReadAsync(RestRatingMetadataProvider.BeatLeaderHashRoute + key.Map.Hash, token, "authNativeRatings");
     }
 
+    internal Task<(int Code, string Body)> ReadMiniAsync(PlayerProfileSnapshot player, RankingModes modes, CancellationToken token) =>
+        ReadAsync(BeatLeaderProfileData.MiniPath(player, modes, true), token, "profileRankings");
+
     internal Task<(int Code, string Body)> ReadFollowingAsync(CancellationToken token) =>
         ReadAsync("user/modinterface", token, "authFollowing");
 

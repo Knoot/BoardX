@@ -3,7 +3,7 @@ using System.Threading;
 
 namespace BoardX.Core;
 
-internal enum ReplayOwner { None, ScoreDetails, MyReplay }
+internal enum ReplayOwner { None, ScoreDetails, MyReplay, ProfileHistory }
 
 internal readonly record struct ReplayCoverSelection(string? LevelId, int Revision)
 {
@@ -17,7 +17,7 @@ internal sealed class ReplayContext
     internal int Revision { get; private set; }
     internal bool Owns(ReplayOwner owner) => owner != ReplayOwner.None && Owner == owner;
     internal bool CanOpen(ReplayOwner owner) => owner != ReplayOwner.None
-        && (owner != ReplayOwner.MyReplay || !Owns(ReplayOwner.ScoreDetails));
+        && (owner != ReplayOwner.MyReplay || !Owns(ReplayOwner.ScoreDetails) && !Owns(ReplayOwner.ProfileHistory));
     internal bool CanPublish(int revision) => revision == Revision && Owner != ReplayOwner.None;
 
     internal void Replace(ReplayOwner owner)

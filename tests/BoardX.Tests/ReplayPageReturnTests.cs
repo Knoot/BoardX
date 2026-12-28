@@ -61,6 +61,64 @@ public sealed class ReplayPageReturnTests
         foreach (var candidate in candidates) Assert.That(pending.Restore(candidate), Is.Null);
     }
 
+    [Test]
+    public void RestoresProfileHistoryOnceWithItsOwnChartAndOriginalListPages()
+    {
+        var board = new LeaderboardQuery(RatingProvider.ScoreSaber, Map, 5, LeaderboardScope.Country, "RU", "owner");
+        var song = new ProfileChart("42", new MapContext(new string('b', 40), "Hard", "Standard"), "Song", "Artist");
+        var pages = new[] { 2, 6, 4, 0 };
+        var filters = new ProfileListOptions(ProfileSort.Stars, true, "Song", 3, 6.5m);
+        var historyOrder = new ProfileListOptions(ProfileSort.PP);
+        var pending = new ReplayPageReturn(board, new ProfileReplayState(board, "owner", true,
+            ProfileList.Ranked, pages, song, 3, filters, historyOrder));
+        Array.Clear(pages, 0, pages.Length);
+        pending.ExitMenu();
+        Assert.That(pending.TakeProfile(board, "owner"), Is.Null);
+        pending.Complete(true);
+        Assert.That(pending.Restore(board.WithPage(1)), Is.EqualTo(board));
+        var restored = pending.TakeProfile(board.WithPage(4), "owner")!;
+        Assert.That(restored.Tab, Is.EqualTo(ProfileList.Ranked));
+        Assert.That(restored.Global, Is.True);
+        Assert.That(restored.History, Is.EqualTo(song));
+        Assert.That(restored.HistoryPage, Is.EqualTo(3));
+        Assert.That(restored.Filters, Is.EqualTo(filters));
+        Assert.That(restored.HistoryOrder, Is.EqualTo(historyOrder));
+        restored.CopyPagesTo(pages);
+        Assert.That(pages, Is.EqualTo(new[] { 2, 6, 4, 0 }));
+        Assert.That(pending.TakeProfile(board, "owner"), Is.Null);
+    }
+
+    [Test]
+    public void CurrentHistoryRequiresConfirmedLaunchSameAccountAndContextEvenOnGlobal()
+    {
+        var board = new LeaderboardQuery(RatingProvider.BeatLeader, Map);
+        var chart = new ProfileChart("42", Map, "Song", "Artist");
+        var state = new ProfileReplayState(board, "owner", false, ProfileList.Current, new int[4], chart, 1);
+        ReplayPageReturn Return(bool launched = true)
+        {
+            var pending = new ReplayPageReturn(board, state);
+            pending.ExitMenu();
+            pending.Complete(launched);
+            return pending;
+        }
+
+        Assert.That(Return(false).TakeProfile(board, "owner"), Is.Null);
+        var changed = Return();
+        Assert.That(changed.TakeProfile(board, "other"), Is.Null);
+        Assert.That(changed.TakeProfile(board, "owner"), Is.Null);
+        var mode = new MapContext(Map.Hash, Map.Difficulty, Map.Mode, new RankingModes("fs", 2));
+        Assert.That(Return().TakeProfile(new LeaderboardQuery(board.Provider, mode), "owner"), Is.Null);
+        Assert.That(Return().TakeProfile(board, "owner"), Is.SameAs(state));
+    }
+
+    [TestCase(2, 0, 0)]
+    [TestCase(2, 5, 0)]
+    [TestCase(2, 10, 1)]
+    [TestCase(2, 11, 2)]
+    [TestCase(2, 23, 2)]
+    public void HistoryPageIsZeroBasedAndClampedToAvailableAttempts(int index, int count, int expected) =>
+        Assert.That(ProfileReplayState.ClampHistoryPage(index, count), Is.EqualTo(expected));
+
     [TestCase(5, 8, 5)]
     [TestCase(5, 3, 3)]
     [TestCase(5, 0, 1)]

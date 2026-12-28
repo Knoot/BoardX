@@ -200,7 +200,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
         catch (ProviderException ex) when (ex.StatusCode == 404) { return null; }
     }
 
-    private static string BuildUrl(SecondaryQuery query)
+    internal static string BuildUrl(SecondaryQuery query)
     {
         var id = Uri.EscapeDataString(query.PlayerId);
         var hash = query.Map.Hash;
@@ -224,7 +224,7 @@ public sealed class RestSecondaryProvider : ISecondaryScoreProvider
 
     public static SecondaryScore Parse(SecondaryQuery query, string json) => Parse(query, ScoreJson.Read(json));
 
-    private static SecondaryScore Parse(SecondaryQuery query, JObject root)
+    internal static SecondaryScore Parse(SecondaryQuery query, JObject root)
     {
         if (query.Provider == RatingProvider.ScoreSaber)
             return ConvertRow(query, ScoreSaberProvider.ParseScore(root));

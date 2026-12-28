@@ -341,6 +341,7 @@ internal sealed partial class BoardTable
     private void OnDestroy()
     {
         SetMyReplayActive(false);
+        ClosePlayerWindow();
         if (_columnDebugPanel != null) Destroy(_columnDebugPanel.gameObject);
         _profilePrestigeIcon?.Clear();
         _overview?.Dispose();

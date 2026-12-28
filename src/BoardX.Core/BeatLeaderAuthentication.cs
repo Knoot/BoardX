@@ -240,6 +240,17 @@ internal sealed class BeatLeaderAuthentication : IDisposable
         }
     }
 
+    internal async Task<string?> MiniRankingsAsync(PlayerProfileSnapshot player, RankingModes modes, CancellationToken token)
+    {
+        if (_identity != player.PlayerId || _session is not { HasCookies: true } session) return null;
+        var result = await session.ReadMiniAsync(player, modes, token);
+        if (!IsCurrent(session, player.PlayerId, token)) return null;
+        if (result.Code == 401) Invalidate("sessionExpired");
+        if (result.Code is 401 or 403) return null;
+        if (result.Code != 200) throw new ProviderException("BL rankings unavailable.", result.Code);
+        return result.Body;
+    }
+
     internal async Task<bool?> GetFollowingAsync(string owner, string target, CancellationToken token)
     {
         if (_identity != owner || _session is not { HasCookies: true } session || !IsOtherPlayer(owner, target)) return null;

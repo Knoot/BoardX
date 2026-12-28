@@ -175,7 +175,7 @@ internal sealed class ReplayVerification : IDisposable
 
     internal object? Find(ScoreOverview score)
     {
-        if (_manager is not { } manager || !ReplayRules.TryTimestamp(score.Timeset, out _)) return null;
+        if (score.AttemptBaseScore.HasValue || _manager is not { } manager || !ReplayRules.TryTimestamp(score.Timeset, out _)) return null;
         var search = Activator.CreateInstance(Need("Models.Score"))!;
         Field(search.GetType(), "originalPlayer", false, _player).SetValue(search, Player(score));
         Field(search.GetType(), "timeSet", false, typeof(string)).SetValue(search, score.Timeset);
@@ -199,6 +199,10 @@ internal sealed class ReplayVerification : IDisposable
             return ReplayRules.MatchesLocalBeatLeader(score, playerId, hash, difficulty, mode, ReadTimestamp);
 
         var rawTimestamp = Field(_info, "timestamp", false, typeof(string)).GetValue(info) as string;
+        if (score.AttemptBaseScore.HasValue)
+            return Field(_info, "score", false, typeof(int)).GetValue(info) is int value
+                && ReplayRules.MatchesAttempt(score, playerId, hash, difficulty, mode, value, rawTimestamp);
+
         var matches = ReplayRules.MatchesRemoteBeatLeader(score, hash, difficulty, mode, rawTimestamp, ReadTimestamp);
         if (!StringComparer.Ordinal.Equals(score.PlayerId, playerId))
             _debug("BL remote replay: Player ID mismatch (REST/BSOR); validation " + (matches ? "accepted" : "rejected"));

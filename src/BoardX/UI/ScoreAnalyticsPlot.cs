@@ -10,6 +10,28 @@ namespace BoardX.UI;
 internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler, IPointerExitHandler
 {
     private ScoreAnalytics? _data;
+    private double?[]? _daily;
+    internal Action<int?>? DayChanged;
+
+    internal void AssignDays(double?[] points)
+    {
+        _daily = points;
+        var min = double.PositiveInfinity;
+        var max = double.NegativeInfinity;
+        foreach (var sample in points)
+            if (sample.HasValue)
+            {
+                min = Math.Min(min, sample.Value);
+                max = Math.Max(max, sample.Value);
+            }
+        HasData = max >= min;
+        var padding = Math.Max(.01, (max - min) * .08);
+        Minimum = HasData ? min - padding : 0;
+        Maximum = HasData ? max + padding : 1;
+        _last = double.NaN;
+        SetVerticesDirty();
+    }
+
     private PointerEventData? _pointer;
     private double _last = double.NaN;
     private bool _vrPointer;
@@ -45,7 +67,7 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
-        var points = _data?.Graph;
+        var points = _daily ?? _data?.Graph;
         if (points == null || points.Length == 0) return;
         var rect = rectTransform.rect;
         if (rect.width <= 0 || rect.height <= 0) return;
@@ -115,6 +137,7 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
     {
         if (_pointer == null) return;
         _pointer = null;
+        DayChanged?.Invoke(null);
         _last = double.NaN;
         if (Cursor != null) Cursor.gameObject.SetActive(false);
         Readout?.Invoke(null, null);
@@ -122,7 +145,7 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
 
     private void Update()
     {
-        if (_pointer == null || _data == null || rectTransform.rect.width <= 0) return;
+        if (_pointer == null || (_data == null && _daily == null) || rectTransform.rect.width <= 0) return;
         var hit = _pointer.pointerCurrentRaycast;
         if (hit.gameObject == null) return;
         var world = hit.worldPosition;
@@ -135,7 +158,16 @@ internal sealed class ScoreAnalyticsPlot : MaskableGraphic, IPointerEnterHandler
             world = root.TransformPoint(curved);
         }
         var local = rectTransform.InverseTransformPoint(world);
-        var sample = _data.CursorAt((local.x - rectTransform.rect.xMin) / rectTransform.rect.width);
+        var u = (local.x - rectTransform.rect.xMin) / rectTransform.rect.width;
+        if (_daily is { Length: > 0 })
+        {
+            var index = Mathf.RoundToInt(Mathf.Clamp01(u) * (_daily.Length - 1));
+            if (index != _last) DayChanged?.Invoke(index);
+            _last = index;
+            return;
+        }
+        if (_data == null) return;
+        var sample = _data.CursorAt(u);
         if (_last == sample.Position) return;
         _last = sample.Position;
         if (Cursor != null)

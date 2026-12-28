@@ -112,9 +112,12 @@ internal sealed partial class BoardTable
 
     private static string FormatRating(double value) => value.ToString("F2", CultureInfo.InvariantCulture);
 
-    private static string FormatMapRating(RatingProvider provider, RatingMapMetadata? metadata, double? value)
+    private static string FormatMapRating(RatingProvider provider, RatingMapMetadata? metadata, double? value) =>
+        FormatMapRating(provider, metadata?.Ranking, value, metadata?.AccSaberCategory);
+
+    private static string FormatMapRating(RatingProvider provider, MapRanking? ranking, double? value, string? category = null)
     {
-        var star = metadata?.Ranking switch
+        var star = ranking switch
         {
             MapRanking.Ranked => "\u2605",
             MapRanking.Unranked => "\u2606",
@@ -123,8 +126,7 @@ internal sealed partial class BoardTable
         if (star == null || !value.HasValue) return "";
         var color = ColorUtility.ToHtmlStringRGB(BoardStyle.Points(provider));
         var icon = "<color=#" + color + ">" + star + "</color>";
-        var category = provider == RatingProvider.AccSaberReloaded && metadata?.Ranking == MapRanking.Ranked
-            ? metadata.AccSaberCategory : null;
+        if (provider != RatingProvider.AccSaberReloaded || ranking != MapRanking.Ranked) category = null;
         return FormatRating(value.Value) + " " + icon + (category == null ? "" : " " + category);
     }
 

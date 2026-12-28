@@ -119,6 +119,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer = new LocalPlayerSource(platformUser);
         _profiles = new PlayerProfileService(_transport, _journal);
         _profiles.SetModes(_modes);
+        _profileBrowser = new BeatLeaderProfileBrowser(_transport, authentication, _profiles, ReadAuthenticatedRatingsAsync);
         _scoreAnalytics = new ScoreAnalyticsService(_transport, _journal);
         var steamFriends = new SteamFriendsSource(reason =>
             _journal.Record(_journal.OperationMode, "scopeUnavailable", reason, RatingProvider.ScoreSaber));
@@ -206,6 +207,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         view.SettingsShown = () => _columnSettings.IsShown;
         view.Refresh = () =>
         {
+            _profileBrowser.Clear();
             _profilePending = PlayerProfileRequest.Refresh;
             ResolveNormal(refresh: true);
         };
@@ -227,6 +229,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _view.ResolveReplayMapKey = () => _replayMap;
         _view.LocalReplayPlayer = () => _localPlayer.CurrentProfileId;
         _view.LocalCover = ResolveLocalCover;
+        _view.ProfileBrowser = _profileBrowser;
+        _view.ProfileLevel = ProfileLevel;
         _view.ResolveCoverLevel = () => _coverLevelId;
     }
 
@@ -428,6 +432,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
             _restoredReplayPage = null;
             _view?.CloseScoreOverview();
             _view?.InvalidateBeatLeaderRating();
+            _profileBrowser.Clear();
             if (_map != null) _session.InvalidatePersonalAfterPlay(_map);
             _detail = null;
             _map = null;
@@ -766,7 +771,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         if (refresh || !Equals(query, _session.State.Page?.Query))
         {
             _view.InvalidateMyReplay();
-            _view.CloseScoreOverview();
+            _view.CloseScoreOverview(selectionChanged: true);
         }
         if (query == null || query.Selection == LeaderboardScope.Global
             || !refresh && !query.IsScoreSaberFriends && query.PlayerId != null
@@ -876,6 +881,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
 
     private void OnLocalIdentityChanged()
     {
+        _profileBrowser.Clear();
         _providerMenuReturn = null;
         _view?.InvalidateMyReplay();
         _view?.CloseScoreOverview();
@@ -990,6 +996,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         try
         {
             await _profileProbeTask;
+            await _profileBrowser.DrainAsync();
             await _profiles.DrainAsync();
             await _scoreAnalytics.DrainAsync();
             await _prestige.DrainAsync();

@@ -128,7 +128,10 @@ internal sealed partial class BoardLeaderboard
         if (follow == null) return await _authentication.GetFollowingAsync(identity, target, stop.Token);
         var changed = await _authentication.ChangeFollowingAsync(identity, target, follow.Value, stop.Token);
         if (changed.HasValue && ReferenceEquals(menu, _authMenu) && AcceptSelection)
+        {
+            _profileBrowser.Clear();
             await _session.BeatLeaderFollowingChangedAsync(identity);
+        }
         return changed;
     }
 

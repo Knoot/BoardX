@@ -139,7 +139,7 @@ public sealed class RestRatingMetadataProvider
         return entry;
     }
 
-    private static RatingMapMetadata? ReadBeatLeaderEntry(RatingMapKey key, JObject chart, JObject difficulty, bool includeRatings)
+    internal static RatingMapMetadata? ReadBeatLeaderEntry(RatingMapKey key, JObject chart, JObject difficulty, bool includeRatings)
     {
         var (stars, status) = BeatLeaderProvider.ReadDifficulty(difficulty);
         if (status is not (>= 0 and <= 7)) return null;

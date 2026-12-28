@@ -121,7 +121,7 @@ internal sealed partial class BoardTable
 
     internal void UpdateMyReplay()
     {
-        if (!_myReplayActive) return;
+        if (!_myReplayActive || _playerWindow?.Visible == true) return;
         var query = MyReplayQuery?.Invoke();
         var key = ReplayKey?.Invoke();
         var mapMatches = key is { } selection && query != null && BoardLeaderboard.ToMap(selection)?.SameDifficulty(query.Map) == true;

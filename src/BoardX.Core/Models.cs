@@ -16,13 +16,27 @@ public sealed class MapContext : IEquatable<MapContext>
     public string Difficulty { get; }
     public string Mode { get; }
     public RankingModes Modes { get; }
+    internal bool BuiltIn { get; }
     public MapContext(string hash, string difficulty, string mode, RankingModes? modes = null)
+        : this(hash, difficulty, mode, modes, false) { }
+
+    // BeatLeader uses the game's level ID instead of a SHA1 for OST entries in a player's history.
+    internal static MapContext ProfileLevel(string hash, string difficulty, string mode, RankingModes modes, int? status) =>
+        new(hash, difficulty, mode, modes, status == 7 && hash?.Length != 40);
+
+    private MapContext(string hash, string difficulty, string mode, RankingModes? modes, bool builtIn)
     {
-        if (hash == null || !Regex.IsMatch(hash, "\\A[0-9a-fA-F]{40}\\z")) throw new ArgumentException("Expected a custom map SHA1.", nameof(hash));
+        if (builtIn)
+        {
+            if (hash == null || !Regex.IsMatch(hash, "\\A[a-zA-Z0-9_-]{1,128}\\z"))
+                throw new ArgumentException("Invalid built-in level ID.", nameof(hash));
+        }
+        else if (hash == null || !Regex.IsMatch(hash, "\\A[0-9a-fA-F]{40}\\z")) throw new ArgumentException("Expected a custom map SHA1.", nameof(hash));
         if (difficulty != "Easy" && difficulty != "Normal" && difficulty != "Hard" && difficulty != "Expert" && difficulty != "ExpertPlus")
             throw new ArgumentException("Unsupported difficulty.", nameof(difficulty));
         if (string.IsNullOrWhiteSpace(mode)) throw new ArgumentException("Missing characteristic.", nameof(mode));
-        Hash = hash.ToLowerInvariant();
+        BuiltIn = builtIn;
+        Hash = builtIn ? hash : hash.ToLowerInvariant();
         Difficulty = difficulty;
         Mode = mode;
         Modes = modes ?? RankingModes.Default;

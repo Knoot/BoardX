@@ -44,6 +44,15 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action<Task>? LoadStarted;
     internal void SetProfile(RatingProvider provider, PlayerProfileSnapshot? snapshot) => _table?.SetProfile(provider, snapshot);
     internal void VerifyProfileOwner(string? id) => _table?.VerifyProfileOwner(id);
+    internal ProfileReplayState? CaptureReplayProfile(ScoreOverview score) => _table?.CaptureReplayProfile(score);
+    internal void QueueProfileReturn(ReplayPageReturn? pending)
+    {
+        if (_table != null) _table.PendingProfileReturn = pending;
+    }
+    internal void RestoreReplayProfile(string id)
+    {
+        if (_visible) _table?.RestoreReplayProfile(_query, id);
+    }
     internal Func<bool>? CanMaskNativeHeader;
     internal Action<RectTransform>? OpenSettings;
     internal Action<RectTransform>? ResizeSettings;
@@ -65,6 +74,8 @@ public sealed class BoardView : BSMLResourceViewController
     internal Func<string?>? LocalReplayPlayer;
     internal Func<string, IPreviewMediaData?>? LocalCover;
     internal Func<string?>? ResolveCoverLevel;
+    internal BeatLeaderProfileBrowser? ProfileBrowser;
+    internal Func<string, BeatmapLevel?>? ProfileLevel;
     internal void UpdateMyReplay() => _table?.UpdateMyReplay();
     internal void InvalidateMyReplay() => _table?.InvalidateMyReplay();
 
@@ -108,7 +119,10 @@ public sealed class BoardView : BSMLResourceViewController
 
         }
         if (mapChanged)
+        {
+            _table?.ClosePlayerWindowForSelection();
             _table?.SetBeatLeaderRating(_visible ? query?.Map : null, null);
+        }
         UpdateMyReplay();
         if (_visible && load) StartLoad(false);
     }
@@ -185,6 +199,9 @@ public sealed class BoardView : BSMLResourceViewController
             _table.MyReplayQuery = () => _query;
             _table.LocalReplayPlayer = LocalReplayPlayer;
             _table.LocalCover = LocalCover;
+            _table.ProfileBrowser = ProfileBrowser;
+            _table.ProfileLevel = ProfileLevel;
+            _table.ProfileBoardVisible = () => _visible && isActiveAndEnabled;
             _table.ResolveCoverLevel = () => ResolveCoverLevel?.Invoke();
             _table.CanOpenOverview = page => _visible && SettingsShown?.Invoke() != true
                 && Equals(page.Query, _query) && CanLoad?.Invoke() != false && _session?.CanUsePage(page) == true;
@@ -391,6 +408,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         var wasVisible = _visible;
         _visible = false;
+        QueueProfileReturn(null);
         UpdateAroundYou();
         if (_renderingSnapshot != null)
         {
@@ -399,6 +417,7 @@ public sealed class BoardView : BSMLResourceViewController
         }
         ReleaseNativeHeaderMask();
         _table?.SetMyReplayActive(false);
+        _table?.ClosePlayerWindowForSelection();
         CloseSettings?.Invoke();
         _table?.CloseOverview();
         _table?.CloseModeMenu();
@@ -418,7 +437,16 @@ public sealed class BoardView : BSMLResourceViewController
         StartLoad(true);
     }
 
-    internal void CloseScoreOverview() => _table?.CloseOverview();
+    internal void CloseScoreOverview(bool selectionChanged = false)
+    {
+        if (selectionChanged) _table?.ClosePlayerWindowForSelection();
+        else
+        {
+            QueueProfileReturn(null);
+            _table?.ClosePlayerWindow();
+        }
+        _table?.CloseOverview();
+    }
     internal void ReleaseMediaViews()
     {
         _table?.SetMyReplayActive(false);
@@ -513,12 +541,14 @@ public sealed class BoardView : BSMLResourceViewController
     }
     internal void Detach()
     {
+        _table?.ClosePlayerWindow();
         Hide();
         if (_session != null) { _session.Changed -= Render; _session.RequestFailed -= LogFailure; _session.EnrichmentChanged -= RenderEnrichment; _session.PersonalChanged -= RenderPersonal; _session.RatingsChanged -= RenderRatings; }
         if (_modifiers != null) _modifiers.Changed -= RenderModifiers;
         _modifiers = null;
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
+        ProfileLevel = null; ProfileBrowser = null;
         OpenSettings = null; ResizeSettings = null; CloseSettings = null; SettingsShown = null;
         Refresh = null; PageAction = null; ModesChanged = null; AroundYou = null; ScopeAction = null; OpenProviderMenu = null;
     }
