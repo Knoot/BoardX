@@ -68,16 +68,26 @@ public sealed class RestRatingMetadataProvider
         if (match == null) return new RatingMapMetadata(key, MapRanking.Unavailable, "Unavailable", null, false, default);
         var rankedAt = match["rankedAt"];
         if (rankedAt == null) return null;
-        if (rankedAt.Type == JTokenType.Null)
-            return new RatingMapMetadata(key, MapRanking.Unranked, "Unranked", null, false, default);
-        if (!DateTimeOffset.TryParse(rankedAt.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)) return null;
         var complexity = match["complexity"];
         var value = complexity?.Type is JTokenType.Integer or JTokenType.Float ? complexity.Value<double>() : double.NaN;
-        return new RatingMapMetadata(key, MapRanking.Ranked, "Ranked",
-            value >= 0 && !double.IsInfinity(value) ? value : null, false, default,
+        double? rating = value >= 0 && !double.IsInfinity(value) ? value : null;
+        if (rankedAt.Type == JTokenType.Null)
+            return new RatingMapMetadata(key, MapRanking.Unranked, "Unranked", rating, false, default);
+        if (!DateTimeOffset.TryParse(rankedAt.ToString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _)) return null;
+        return new RatingMapMetadata(key, MapRanking.Ranked, "Ranked", rating, false, default,
             Guid.TryParse(match.Value<string>("id"), out var id) ? id.ToString() : null,
             ReadCount(match["statistics"]?["totalScores"]),
-            match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"));
+            match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"))
+        {
+            AccSaberCategory = (match["categoryId"]?.Type == JTokenType.String
+                ? match.Value<string>("categoryId")?.ToLowerInvariant() : null) switch
+            {
+                "b0000000-0000-0000-0000-000000000001" => "True",
+                "b0000000-0000-0000-0000-000000000002" => "Standard",
+                "b0000000-0000-0000-0000-000000000003" => "Tech",
+                _ => null
+            }
+        };
     }
 
     internal static RatingMapMetadata? ParseBeatLeaderNative(RatingMapKey key, string json, RatingMapMetadata? access = null)

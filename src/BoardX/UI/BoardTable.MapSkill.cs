@@ -42,9 +42,12 @@ internal sealed partial class BoardTable
         var metadata = _beatLeaderMetadata;
         var rating = BeatLeaderEffectiveRatings.Calculate(metadata, _mapModifiers);
         var stars = rating?.Stars;
-        _ratingLabels[bl].text = _beatLeaderMap == null ? "" : "BL · " + (metadata?.Status ?? "Unknown")
-            + (stars.HasValue ? " " + FormatRating(stars.Value) : "");
-        _stars[bl].gameObject.SetActive(_beatLeaderMap != null && stars.HasValue);
+        var text = _beatLeaderMap == null ? "" : FormatMapRating(RatingProvider.BeatLeader, metadata, stars);
+        if (_ratingLabels[bl].text != text)
+        {
+            _ratingLabels[bl].text = text;
+            LayoutRatingRow();
+        }
 
         var geometry = MapSkillNormalization.FromRatings(rating?.Tech, rating?.Acc, rating?.Pass);
         _mapSkillHover.Update(_beatLeaderMap, metadata?.Authenticated == true, geometry.HasValue);
@@ -95,7 +98,7 @@ internal sealed partial class BoardTable
             Place(_mapSkillLabels[1].rectTransform, 21, 1, 21, 4);
             Place(_mapSkillLabels[2].rectTransform, 0, 24, MapSkillWidth, 4);
         }
-        var card = _ratingSurfaces[(int)RatingProvider.BeatLeader].rectTransform;
+        var card = _ratingLabels[(int)RatingProvider.BeatLeader].rectTransform;
         Place(_mapSkillPanel.rectTransform,
             Mathf.Clamp(card.anchoredPosition.x + (card.rect.width - MapSkillWidth) / 2, 0, Mathf.Max(0, _root.rect.width - MapSkillWidth)),
             -card.anchoredPosition.y + card.rect.height + 1, MapSkillWidth, MapSkillHeight);
@@ -109,9 +112,25 @@ internal sealed partial class BoardTable
 
     private static string FormatRating(double value) => value.ToString("F2", CultureInfo.InvariantCulture);
 
+    private static string FormatMapRating(RatingProvider provider, RatingMapMetadata? metadata, double? value)
+    {
+        var star = metadata?.Ranking switch
+        {
+            MapRanking.Ranked => "\u2605",
+            MapRanking.Unranked => "\u2606",
+            _ => null
+        };
+        if (star == null || !value.HasValue) return "";
+        var color = ColorUtility.ToHtmlStringRGB(BoardStyle.Points(provider));
+        var icon = "<color=#" + color + ">" + star + "</color>";
+        var category = provider == RatingProvider.AccSaberReloaded && metadata?.Ranking == MapRanking.Ranked
+            ? metadata.AccSaberCategory : null;
+        return FormatRating(value.Value) + " " + icon + (category == null ? "" : " " + category);
+    }
+
     private static string RatingHint(RatingProvider provider, RatingMapMetadata? metadata) =>
         provider + " · " + (provider == RatingProvider.AccSaberReloaded ? "Complexity" : "Stars")
-        + (metadata == null ? "" : "\nLast confirmed " + metadata.ConfirmedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+        + (metadata == null ? "" : " · " + metadata.Status + "\nLast confirmed " + metadata.ConfirmedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
 }
 
 internal sealed class MapSkillPointer : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler

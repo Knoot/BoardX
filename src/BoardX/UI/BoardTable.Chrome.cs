@@ -13,8 +13,9 @@ internal sealed partial class BoardTable
     private readonly BoardIcons _icons = new();
     private BoardStyle.Graphics _graphics = null!;
     private readonly Image[] _rowSurfaces = new Image[BoardStyle.RowCount];
-    private readonly Image[] _ratingSurfaces = new Image[3];
-    private readonly Image[] _stars = new Image[3];
+    private Image _ratingSurface = null!;
+    private TMP_Text _unrankedRating = null!;
+    private readonly TMP_Text[] _ratingSeparators = new TMP_Text[2];
     private readonly Button[] _scopeButtons = new Button[3];
     private readonly Button[] _navigationButtons = new Button[5];
     private readonly List<HMUI.HoverHint> _controlHints = new(6);
@@ -66,8 +67,11 @@ internal sealed partial class BoardTable
         _ownSurface = _graphics.Panel(_rowParents[BoardStyle.RowCount], _rounded, BoardStyle.You);
         for (var i = 0; i < _rowSurfaces.Length; i++)
             _rowSurfaces[i] = _graphics.Panel(_rowParents[i], null, RowBackground(i));
-        for (var i = 0; i < _ratingSurfaces.Length; i++)
-            _ratingSurfaces[i] = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        _ratingSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
+        _unrankedRating = CreateText(root, "Unranked");
+        _unrankedRating.alignment = TextAlignmentOptions.Center;
+        _unrankedRating.color = BoardStyle.Secondary;
+        _unrankedRating.gameObject.SetActive(false);
         CreateProfile(root);
 
         _title = CreateText(root, "BoardX");
@@ -111,12 +115,12 @@ internal sealed partial class BoardTable
             var scope = (LeaderboardScope)i;
             _scopeButtons[i] = CreateControl(scope.ToString(), null, () => ScopeAction?.Invoke(scope));
         }
-        for (var i = 0; i < _stars.Length; i++)
+        for (var i = 0; i < _ratingSeparators.Length; i++)
         {
-            var icon = _stars[i] = _graphics.Panel(root, null, BoardStyle.Accent);
-            icon.sprite = _icons.Get("star");
-            icon.preserveAspect = true;
-            icon.gameObject.SetActive(false);
+            var separator = _ratingSeparators[i] = CreateText(root, "/");
+            separator.alignment = TextAlignmentOptions.Center;
+            separator.color = BoardStyle.Secondary;
+            separator.gameObject.SetActive(false);
         }
     }
 
@@ -219,21 +223,63 @@ internal sealed partial class BoardTable
         var ratingX = pad + BoardStyle.ScopeWidth + gap;
         LayoutProfile(ratingX, infoY, width - pad - ratingX);
         var ratingY = infoY + BoardStyle.ProfileHeight + gap;
-        var cardWidth = (width - pad - ratingX - 2 * gap) / 3;
-        for (var i = 0; i < _ratingSurfaces.Length; i++)
-        {
-            var x = ratingX + i * (cardWidth + gap);
-            var iconSpace = i < _stars.Length ? BoardStyle.ControlWidth * .6f : 0f;
-            Place(_ratingSurfaces[i].rectTransform, x, ratingY, cardWidth, BoardStyle.MapRatingHeight);
-            Place(_ratingLabels[i].rectTransform, x + pad, ratingY, cardWidth - 2 * pad - iconSpace, BoardStyle.MapRatingHeight);
-            FitText(_ratingLabels[i], BoardStyle.LabelFont);
-            if (i < _stars.Length)
-                Place(_stars[i].rectTransform, x + cardWidth - pad - iconSpace, ratingY + (BoardStyle.MapRatingHeight - iconSpace) / 2,
-                    iconSpace, iconSpace);
-        }
+        var ratingWidth = Mathf.Max(0, width - pad - ratingX);
+        Place(_ratingSurface.rectTransform, ratingX, ratingY, ratingWidth, BoardStyle.MapRatingHeight);
+        LayoutRatingRow();
 
         Place(_columnsSurface.rectTransform, pad, columnY, surfaceWidth, BoardStyle.ColumnHeaderHeight);
         LayoutRows(width);
+    }
+
+    private void LayoutRatingRow()
+    {
+        var visibleCount = 0;
+        foreach (var label in _ratingLabels)
+        {
+            var visible = !string.IsNullOrEmpty(label.text);
+            label.gameObject.SetActive(visible);
+            if (visible) visibleCount++;
+        }
+
+        var surface = _ratingSurface.rectTransform;
+        var width = surface.rect.width;
+        var height = BoardStyle.MapRatingHeight;
+        var y = -surface.anchoredPosition.y;
+        var left = surface.anchoredPosition.x;
+        _unrankedRating.gameObject.SetActive(_beatLeaderMap != null && visibleCount == 0);
+        Place(_unrankedRating.rectTransform, left, y, width, height);
+        FitText(_unrankedRating, BoardStyle.LabelFont);
+
+        var labelWidths = 0f;
+        foreach (var label in _ratingLabels)
+        {
+            if (!label.gameObject.activeSelf) continue;
+            FitText(label, BoardStyle.LabelFont);
+            labelWidths += MeasureText(label, label.text).x + BoardStyle.Gap;
+        }
+        var separatorWidth = Mathf.Min(BoardStyle.ControlWidth / 2, width / 5);
+        var separatorsWidth = Mathf.Max(0, visibleCount - 1) * separatorWidth;
+        var textWidth = Mathf.Min(labelWidths, Mathf.Max(0, width - separatorsWidth));
+        var scale = labelWidths > 0 ? textWidth / labelWidths : 1;
+        var x = left + (width - textWidth - separatorsWidth) / 2;
+        var separatorIndex = 0;
+        foreach (var label in _ratingLabels)
+        {
+            if (!label.gameObject.activeSelf) continue;
+            if (separatorIndex > 0)
+            {
+                var separator = _ratingSeparators[separatorIndex - 1];
+                Place(separator.rectTransform, x, y, separatorWidth, height);
+                FitText(separator, BoardStyle.LabelFont);
+                x += separatorWidth;
+            }
+            var labelWidth = (MeasureText(label, label.text).x + BoardStyle.Gap) * scale;
+            Place(label.rectTransform, x, y, labelWidth, height);
+            x += labelWidth;
+            separatorIndex++;
+        }
+        for (var i = 0; i < _ratingSeparators.Length; i++)
+            _ratingSeparators[i].gameObject.SetActive(i + 1 < visibleCount);
     }
 
     private void LayoutRows(float width)

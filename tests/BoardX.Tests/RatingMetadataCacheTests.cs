@@ -34,8 +34,12 @@ public sealed class RatingMetadataCacheTests
         finally { File.Delete(path); }
     }
 
-    [Test]
-    public async Task AccSaberMetadataMatchesExactCharacteristicAndUsesComplexity()
+    [TestCase(true, "b0000000-0000-0000-0000-000000000001", "True")]
+    [TestCase(true, "b0000000-0000-0000-0000-000000000002", "Standard")]
+    [TestCase(true, "b0000000-0000-0000-0000-000000000003", "Tech")]
+    [TestCase(true, "b0000000-0000-0000-0000-000000000099", null)]
+    [TestCase(false, "b0000000-0000-0000-0000-000000000003", null)]
+    public async Task AccSaberMetadataMatchesExactCharacteristicAndUsesComplexity(bool ranked, string categoryId, string? category)
     {
         var body = new JObject
         {
@@ -47,7 +51,8 @@ public sealed class RatingMetadataCacheTests
             }, new JObject
             {
                 ["difficulty"] = "EXPERT_PLUS", ["characteristic"] = "Standard",
-                ["rankedAt"] = "2026-11-07T21:00:08.117347Z", ["complexity"] = 10.9,
+                ["rankedAt"] = ranked ? new JValue("2026-11-07T21:00:08.117347Z") : JValue.CreateNull(), ["complexity"] = 10.9,
+                ["categoryId"] = categoryId,
                 ["statistics"] = new JObject { ["totalScores"] = 504 }
             })
         };
@@ -56,9 +61,10 @@ public sealed class RatingMetadataCacheTests
         var provider = new RestRatingMetadataProvider(transport);
         var key = RatingMapKey.For(RatingProvider.AccSaberReloaded, Map);
         var metadata = await provider.LoadAsync(key, CancellationToken.None);
-        Assert.That(metadata!.Ranking, Is.EqualTo(MapRanking.Ranked));
+        Assert.That(metadata!.Ranking, Is.EqualTo(ranked ? MapRanking.Ranked : MapRanking.Unranked));
         Assert.That(metadata.Difficulty, Is.EqualTo(10.9));
-        Assert.That(metadata.GlobalTotal, Is.EqualTo(504));
+        Assert.That(metadata.AccSaberCategory, Is.EqualTo(category));
+        Assert.That(metadata.GlobalTotal, Is.EqualTo(ranked ? (int?)504 : null));
 
         body["songHash"] = new string('b', 40);
         Assert.That(await provider.LoadAsync(key, CancellationToken.None), Is.Null);

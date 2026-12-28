@@ -16,7 +16,7 @@ public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, strin
     internal const string BeatLeaderNativeContext = "native-hash-v1";
 
     public static RatingMapKey For(RatingProvider provider, MapContext map) => new RatingMapKey(provider, map,
-        provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? ScoreSaberProvider.RealmContext : "ranked");
+        provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? ScoreSaberProvider.RealmContext : "ranked-category-v2");
 }
 
 public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, string Status, double? Difficulty,
@@ -25,6 +25,7 @@ public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, str
     int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null, BeatLeaderMapRatings? BeatLeader = null,
     [property: JsonIgnore] bool Authenticated = false, int? BeatLeaderDifficultyId = null)
 {
+    public string? AccSaberCategory { get; init; }
     internal int? LastScoreSaberRealm { get; init; }
     internal long ScoreSaberRealmRevision { get; init; }
     internal long ScoreSaberConfirmationRevision { get; init; }

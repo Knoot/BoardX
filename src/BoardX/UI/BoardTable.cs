@@ -57,7 +57,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     {
         _root = root;
         _graphics = new BoardStyle.Graphics();
-        foreach (var icon in new[] { "settings", "first", "prev", "next", "last", "refresh", "star" }) _icons.Get(icon);
+        foreach (var icon in new[] { "settings", "first", "prev", "next", "last", "refresh" }) _icons.Get(icon);
         if (root.TryGetComponent<ContentSizeFitter>(out var fitter)) fitter.enabled = false;
         _root.anchorMin = _root.anchorMax = _root.pivot = new Vector2(.5f, .5f);
         _root.anchoredPosition = Vector2.zero;
@@ -92,6 +92,8 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var i = 0; i < _ratingLabels.Length; ++i)
         {
             var label = _ratingLabels[i] = CreateText(root, "");
+            label.alignment = TextAlignmentOptions.Center;
+            label.richText = true;
             label.raycastTarget = true;
             _ratingHints[i] = CreateHint(label);
         }
@@ -223,15 +225,11 @@ internal sealed partial class BoardTable : MonoBehaviour
                 SetBeatLeaderRating(map, metadata);
                 continue;
             }
-            var name = provider == RatingProvider.ScoreSaber ? "SS" : "AS";
-            var value = metadata?.Difficulty;
-            _ratingLabels[i].text = map == null ? "" : name + " · " + (metadata?.Status ?? "Unknown")
-                + (value.HasValue ? " " + value.Value.ToString("F2", CultureInfo.InvariantCulture)
-                    : "");
-            if (i < _stars.Length) _stars[i].gameObject.SetActive(map != null && value.HasValue);
+            _ratingLabels[i].text = map == null ? "" : FormatMapRating(provider, metadata, metadata?.Difficulty);
             SetHint(_ratingHints[i], map == null ? "" : RatingHint(provider, metadata));
             if (provider == RatingProvider.ScoreSaber) _scoreSaberAwardsPoints = metadata?.Ranking == MapRanking.Ranked;
         }
+        LayoutRatingRow();
         if (_page?.Query.Provider != RatingProvider.ScoreSaber || !_page.Map.Equals(map)) return;
         for (var i = 0; i < _page.Rows.Count; ++i)
             PaintPrimaryPoints(_cells[i, _primaryPointsColumn], _page.Rows[i].Pp);

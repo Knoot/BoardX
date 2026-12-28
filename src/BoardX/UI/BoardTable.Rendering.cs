@@ -26,15 +26,15 @@ internal sealed partial class BoardTable
         log($"BoardX rendering root={PathOf(_root)} layer={_root.gameObject.layer} bounds={_root.rect} " +
             $"scale={_root.localScale} fitter={fitter?.enabled} clipping={clip?.isActiveAndEnabled}");
         Describe("background", _backgroundSurface, log);
-        Describe("rounded", _ratingSurfaces[0], log);
+        Describe("rounded", _ratingSurface, log);
         Describe("flat row", _rowSurfaces[0], log);
         Describe("button", _settingsButton.targetGraphic, log);
         Describe("button icon", _settingsButton.transform.GetChild(0).GetComponent<Graphic>(), log);
-        Describe("rating icon", _stars[0], log);
+        Describe("rating label", _ratingLabels[0], log);
         var space = (RectTransform)_root.parent;
         DescribeRect("root", _root, space, log);
         DescribeRect("header", _headerSurface.rectTransform, space, log);
-        DescribeRect("rating cards", _ratingSurfaces[0].rectTransform, space, log);
+        DescribeRect("rating row", _ratingSurface.rectTransform, space, log);
         DescribeRect("table header", _columnsSurface.rectTransform, space, log);
         DescribeRect("first row", _rowSurfaces[0].rectTransform, space, log);
         DescribeRect("last row", _rowSurfaces[BoardStyle.RowCount - 1].rectTransform, space, log);
