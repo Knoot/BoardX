@@ -58,6 +58,7 @@ public sealed class BoardView : BSMLResourceViewController
     private bool _renderingSnapshotCaptured;
     private Coroutine? _renderingSnapshot;
     private Coroutine? _aroundYouExpiry;
+    private float _columnDebugCanvasExtension;
     internal ReplayTabController? Replay { get; set; }
     internal Func<BeatmapKey?>? ResolveReplayMapKey { get; set; }
     internal Func<string?>? LocalReplayPlayer;
@@ -162,6 +163,7 @@ public sealed class BoardView : BSMLResourceViewController
                 OpenProviderMenu?.Invoke(provider);
             };
             _table.Refresh = Refresh;
+            _table.ColumnDebugVisibilityChanged = () => UpdateBounds();
             _table.PageAction = PageAction;
             _table.AroundYou = () =>
             {
@@ -303,9 +305,17 @@ public sealed class BoardView : BSMLResourceViewController
         // VRGraphicRaycaster tests its own Canvas rect before testing child hit targets.
         // Grow only BoardView's upper edge. The game screen's rect is not a clipping mask.
         var extension = boardCanvas.InverseTransformPoint(upperRight).y - boardCanvas.rect.yMax;
-        if (extension > .01f)
+        var debugExtension = 0f;
+        if (_table.ColumnDebugVisible && right - left > 2 * BoardStyle.Padding)
         {
-            boardCanvas.offsetMax += Vector2.up * extension;
+            var debugRight = layoutParent.TransformPoint(new Vector3(right + BoardTable.ColumnDebugGap + BoardTable.ColumnDebugWidth, top, 0));
+            debugExtension = Mathf.Max(0, _columnDebugCanvasExtension + boardCanvas.InverseTransformPoint(debugRight).x - boardCanvas.rect.xMax);
+        }
+        var debugDelta = debugExtension - _columnDebugCanvasExtension;
+        if (extension > .01f || Mathf.Abs(debugDelta) > .01f)
+        {
+            _columnDebugCanvasExtension = debugExtension;
+            boardCanvas.offsetMax += new Vector2(debugDelta, Mathf.Max(0, extension));
             boardCanvas.ForceUpdateRectTransforms();
             layoutParent.ForceUpdateRectTransforms();
         }
@@ -386,6 +396,7 @@ public sealed class BoardView : BSMLResourceViewController
         _table?.SetMyReplayActive(false);
         CloseSettings?.Invoke();
         _table?.CloseOverview();
+        _table?.CloseColumnDebug();
         _table?.SetAvatarsVisible(false);
 
         _table?.HideHint();

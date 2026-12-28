@@ -92,6 +92,7 @@ internal sealed partial class BoardTable
         _providerButton.Configure(BoardStyle.Accent, false);
         _providerHint.enabled = false;
         _settingsButton = CreateControl("Settings", "settings", () => OpenSettings?.Invoke());
+        _columnDebugButton = CreateControl("Debug", null, ToggleColumnDebug);
         _pageNumber = CreateText(root, "");
         _pageNumber.alignment = TextAlignmentOptions.Center;
         var descriptions = new[] { "First page", "Previous page", "Next page", "Last page", "Refresh" };
@@ -207,13 +208,15 @@ internal sealed partial class BoardTable
         var surfaceWidth = width - 2 * pad;
         var controlWidth = BoardStyle.ControlWidth;
         Place(_headerSurface.rectTransform, pad, pad, surfaceWidth, BoardStyle.HeaderHeight);
-        Place(_title.rectTransform, pad * 2, pad, surfaceWidth - 3 * controlWidth, BoardStyle.HeaderHeight);
+        Place(_title.rectTransform, pad * 2, pad, Mathf.Max(0, surfaceWidth - 3 * controlWidth - 3 * gap), BoardStyle.HeaderHeight);
         FitText(_title, BoardStyle.BodyFont);
         Place((RectTransform)_providerButton.transform, width - pad - controlWidth * 2 - gap, pad, controlWidth, BoardStyle.HeaderHeight);
         Place(_source.rectTransform, 0, 0, controlWidth, BoardStyle.HeaderHeight);
         Place(_providerButton.Icon.rectTransform, controlWidth - 1.15f, .2f, .95f, .95f);
         FitText(_source, BoardStyle.LabelFont);
         Place((RectTransform)_settingsButton.transform, width - pad - controlWidth, pad, controlWidth, BoardStyle.HeaderHeight);
+        Place((RectTransform)_columnDebugButton.transform, width - pad - 3 * controlWidth - 2 * gap, pad,
+            controlWidth, BoardStyle.HeaderHeight);
 
         var infoY = pad + BoardStyle.HeaderHeight + gap;
         for (var i = 0; i < _scopeButtons.Length; i++)
@@ -326,6 +329,7 @@ internal sealed partial class BoardTable
     private void OnDestroy()
     {
         SetMyReplayActive(false);
+        if (_columnDebugPanel != null) Destroy(_columnDebugPanel.gameObject);
         _profilePrestigeIcon?.Clear();
         _overview?.Dispose();
         _flags?.Dispose();

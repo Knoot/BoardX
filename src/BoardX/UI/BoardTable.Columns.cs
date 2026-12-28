@@ -16,7 +16,8 @@ internal sealed partial class BoardTable
     private enum Column { Rank, Player, Score, Accuracy, Points, Time, Mistakes, Pauses, Count }
 
     private sealed class ColumnSpec(string header, string minimum, string preferred, TextAlignmentOptions alignment,
-        Func<BoardTable, bool> visible, Func<RowData, CellValue>? format = null, bool hasHint = false)
+        Func<BoardTable, bool> visible, Func<RowData, CellValue>? format = null, bool hasHint = false,
+        float fontSize = BoardStyle.BodyFont, float? width = null)
     {
         internal string Header { get; } = header;
         internal string Minimum { get; } = minimum;
@@ -25,6 +26,8 @@ internal sealed partial class BoardTable
         internal Func<BoardTable, bool> Visible { get; } = visible;
         internal Func<RowData, CellValue> Format { get; } = format ?? (_ => new CellValue(""));
         internal bool HasHint { get; } = hasHint;
+        internal float FontSize { get; } = fontSize;
+        internal float? Width { get; } = width;
     }
 
     private readonly struct RowData(int? rank, string name, long score, double accuracy, string? time,
@@ -51,19 +54,19 @@ internal sealed partial class BoardTable
     private const TextAlignmentOptions Right = TextAlignmentOptions.MidlineRight;
     private static readonly ColumnSpec[] Columns =
     {
-        new("#", "8888", "888888", Right, _ => true, row => Number(row.Rank)),
-        new("Player", "WWWWWW", "WWWWWWWWWW", TextAlignmentOptions.MidlineLeft, _ => true, row => new(row.Name)),
+        new("#", "8888", "888888", Right, _ => true, row => Number(row.Rank), fontSize: 2.4f, width: 4.1f),
+        new("Player", "WWWWWW", "WWWWWWWWWW", TextAlignmentOptions.MidlineLeft, _ => true, row => new(row.Name), fontSize: 3f, width: 27.7f),
         new("Score", "8,888,888", "8,888,888,888", Right, table => table._scoreVisible,
             row => new(row.Score.ToString("N0", CultureInfo.InvariantCulture),
                 hint: row.Score.ToString("N0", CultureInfo.InvariantCulture)), true),
         new("Accuracy", "100.00%", "100.00%", Right, _ => true,
-            row => new((row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%")),
-        new("PP / AP", "8888.88*", "88888.88*", Right, table => table._pointsColumns != PointsColumns.None, hasHint: true),
-        new("Time", "8 months", "58 minutes", Right, table => table.HasDetail(ScoreDetailsColumns.Time), Time, true),
-        new("Mistakes", "888+", "8888+", Right, table => table.HasDetail(ScoreDetailsColumns.Mistakes), Mistakes, true),
+            row => new((row.Accuracy * 100).ToString("F2", CultureInfo.InvariantCulture) + "%"), fontSize: 3f, width: 11.5f),
+        new("PP / AP", "8888.88*", "88888.88*", Right, table => table._pointsColumns != PointsColumns.None, hasHint: true, fontSize: 3f, width: 25.4f),
+        new("Time", "8 months", "58 minutes", Right, table => table.HasDetail(ScoreDetailsColumns.Time), Time, true, fontSize: 2.4f, width: 8.7f),
+        new("Mistakes", "888+", "8888+", Right, table => table.HasDetail(ScoreDetailsColumns.Mistakes), Mistakes, true, fontSize: 2.8f, width: 3.9f),
         new("Pauses", "88", "888", Right, table => table.HasDetail(ScoreDetailsColumns.Pauses), row => new(Number(row.Details.Pauses).Text,
             row.Details.Pauses.HasValue ? null : BoardStyle.Secondary,
-            row.Details.Pauses?.ToString(CultureInfo.InvariantCulture) ?? "Pauses unavailable."), true)
+            row.Details.Pauses?.ToString(CultureInfo.InvariantCulture) ?? "Pauses unavailable."), true, width: 2.5f)
     };
 
     private const int PointsColumn = (int)Column.Points;
@@ -164,9 +167,12 @@ internal sealed partial class BoardTable
         var cell = _cells[0, PointsColumn];
         var header = _headers[PointsColumn];
         var headerWidth = MeasureText(header, header.text).x;
+        var font = cell.fontSize;
+        cell.fontSize = BoardStyle.BodyFont;
         var separator = Mathf.Max(0, count - 1) * MeasureText(cell, PointsSeparator).x;
         _minimumWidths[PointsColumn] = Mathf.Max(headerWidth, count * MeasureText(cell, definition.Minimum).x + separator) + 2 * BoardStyle.Gap;
         _columnWidths[PointsColumn] = Mathf.Max(headerWidth, count * MeasureText(cell, definition.Preferred).x + separator) + 2 * BoardStyle.Gap;
+        cell.fontSize = font;
     }
 
     private const int BadgeLimit = 3;

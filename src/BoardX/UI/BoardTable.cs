@@ -138,11 +138,14 @@ internal sealed partial class BoardTable : MonoBehaviour
         const float height = BoardStyle.ContentHeight;
         const float rowHeight = BoardStyle.RowHeight;
         const float personalHeight = BoardStyle.YouHeight;
-        const float bodyFont = BoardStyle.BodyFont;
         _bounds = area;
         // The first view activation can precede attachment to the game screen.
         _root.gameObject.SetActive(area.width > 2 * padding);
-        if (!_root.gameObject.activeSelf) return;
+        if (!_root.gameObject.activeSelf)
+        {
+            LayoutColumnDebug();
+            return;
+        }
         var width = Mathf.Min(area.width, BoardStyle.DefaultWidth);
         _root.localScale = Vector3.one;
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
@@ -153,41 +156,49 @@ internal sealed partial class BoardTable : MonoBehaviour
         var columnSpace = width - 2 * padding;
         var minimum = 0f;
         var preferred = 0f;
-        var flagSpace = HasDetail(ScoreDetailsColumns.Country) ? FlagWidth + gap : 0f;
+        var flagSpace = HasDetail(ScoreDetailsColumns.Country) && !RequestedColumnWidth(PlayerColumn).HasValue ? FlagWidth + gap : 0f;
         for (var column = 0; column < Columns.Length; ++column)
             if (IsColumnVisible(column))
             {
-                minimum += _minimumWidths[column];
-                preferred += _columnWidths[column];
+                minimum += RequestedColumnWidth(column) ?? _minimumWidths[column];
+                preferred += RequestedColumnWidth(column) ?? _columnWidths[column];
             }
         minimum += flagSpace;
         preferred += flagSpace;
         var fit = Mathf.Clamp01((columnSpace - minimum) / Mathf.Max(1, preferred - minimum));
         var tight = Mathf.Min(1, columnSpace / minimum);
         _columnsConstrained = tight < 1;
+        float ColumnWidth(int index) =>
+            (RequestedColumnWidth(index) ?? Mathf.Lerp(_minimumWidths[index], _columnWidths[index], fit)) * tight;
+
         var playerWidth = columnSpace;
         for (var column = 0; column < Columns.Length; ++column)
             if (column != PlayerColumn && IsColumnVisible(column))
-                playerWidth -= Mathf.Lerp(_minimumWidths[column], _columnWidths[column], fit) * tight;
+                playerWidth -= ColumnWidth(column);
         for (var column = 0; column < Columns.Length; ++column)
         {
             var visible = IsColumnVisible(column);
             _headers[column].gameObject.SetActive(visible);
             _ownCells[column].gameObject.SetActive(visible);
             for (var row = 0; row < BoardStyle.RowCount; ++row) _cells[row, column].gameObject.SetActive(visible);
+            _appliedColumnWidths[column] = 0;
             if (!visible) continue;
-            var cellWidth = column == PlayerColumn ? playerWidth : Mathf.Lerp(_minimumWidths[column], _columnWidths[column], fit) * tight;
+            var cellWidth = column == PlayerColumn && !RequestedColumnWidth(column).HasValue ? playerWidth : ColumnWidth(column);
+            _appliedColumnWidths[column] = cellWidth;
+            var bodyFont = ColumnFont(column);
+            var lineHeight = (column == PlayerColumn ? _playerLineHeight : _bodyLineHeight) * (bodyFont / BoardStyle.BodyFont);
             if (column == PlayerColumn) { _playerX = x; _playerWidth = cellWidth; }
             LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
-            LayoutCell(_ownCells[column], column, x, 0, cellWidth, personalHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
+            LayoutCell(_ownCells[column], column, x, 0, cellWidth, personalHeight, bodyFont, lineHeight);
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column];
-                LayoutCell(cell, column, x, 0, cellWidth, rowHeight, bodyFont, column == PlayerColumn ? _playerLineHeight : _bodyLineHeight);
+                LayoutCell(cell, column, x, 0, cellWidth, rowHeight, bodyFont, lineHeight);
             }
             x += cellWidth;
         }
         UpdatePlayerDetails();
+        LayoutColumnDebug();
         if (_page != null) UpdateStatus();
         HideHint();
     }
