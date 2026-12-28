@@ -87,7 +87,7 @@ internal sealed partial class BoardTable : MonoBehaviour
             }
         }
         _status = CreateText(root, "Select a custom map.");
-        _status.color = BoardStyle.Secondary;
+        _status.richText = true;
         _status.raycastTarget = true;
         _statusHint = CreateHint(_status);
         for (var i = 0; i < _ratingLabels.Length; ++i)
@@ -402,31 +402,74 @@ internal sealed partial class BoardTable : MonoBehaviour
         _ => "You · loading…"
     };
 
+    private enum FooterLevel { Text, Info, Warn, Error }
+
     private void UpdateStatus()
     {
-        if (_page == null) { _status.text = _state?.Message ?? ""; return; }
-        var personalStatus = PersonalStatusText();
-        var personalSuffix = personalStatus.Length == 0 ? "" : " · " + personalStatus;
-        if (_page.Rows.Count == 0)
+        if (_page == null)
         {
-            _status.text = _page.Provider + (_page.TotalPages > 0 && _page.PageNumber > _page.TotalPages
-                ? " · page unavailable · use Last" : " · no scores") + personalSuffix;
+            var (message, level) = _state?.Status switch
+            {
+                LoadStatus.Error => ("Leaderboard unavailable. Use Refresh to retry.", FooterLevel.Error),
+                LoadStatus.Unsupported => ("Leaderboard unavailable for this selection.", FooterLevel.Warn),
+                LoadStatus.Loading => ("Loading leaderboard…", FooterLevel.Info),
+                _ => ((_state?.Message ?? "").Replace("ScoreSaber realm changed", "Leaderboard realm changed"), FooterLevel.Text)
+            };
+            _status.text = FormatFooterMessage(message, level);
             return;
         }
-        var pending = 0; var errors = 0;
-        if (_secondary != null)
-            foreach (var row in _secondary.Rows)
-                for (var i = 0; i < 2; ++i)
-                {
-                    if (!ShowsPoints(i == 0 ? OtherPointsProvider : RatingProvider.AccSaberReloaded)) continue;
-                    var cell = i == 0 ? row.OtherRating : row.AccSaber;
-                    if (cell.Status == SecondaryStatus.Loading) ++pending;
-                    if (cell.Status == SecondaryStatus.Error) ++errors;
-                }
-        _status.text = (_page.Provider == "BeatLeader" ? "BL" : "SS") + " · " + _page.PageNumber + "/" + _page.TotalPages
-            + (_state?.FromCache == true ? " · cached" : "")
-            + (_columnsConstrained ? " · columns limited by width" : "")
-            + (pending > 0 ? " · loading " + pending : "") + (errors > 0 ? " · errors " + errors : "") + personalSuffix;
+
+        var messages = new List<string>(5);
+        if (_page.Rows.Count == 0)
+        {
+            var outOfRange = _page.TotalPages > 0 && _page.PageNumber > _page.TotalPages;
+            Add(outOfRange ? "Page unavailable · use Last" : "No scores", outOfRange ? FooterLevel.Warn : FooterLevel.Text);
+        }
+        else
+        {
+            if (_state?.FromCache == true) Add("Cached", FooterLevel.Info);
+            if (_columnsConstrained) Add("Columns limited by width", FooterLevel.Warn);
+
+            var pending = 0;
+            var errors = 0;
+            if (_secondary != null)
+                foreach (var row in _secondary.Rows)
+                    for (var i = 0; i < 2; ++i)
+                    {
+                        if (!ShowsPoints(i == 0 ? OtherPointsProvider : RatingProvider.AccSaberReloaded)) continue;
+                        var cell = i == 0 ? row.OtherRating : row.AccSaber;
+                        if (cell.Status == SecondaryStatus.Loading) ++pending;
+                        if (cell.Status == SecondaryStatus.Error) ++errors;
+                    }
+            if (pending > 0) Add("Loading " + pending, FooterLevel.Info);
+            if (errors > 0) Add("Errors " + errors, FooterLevel.Error);
+        }
+
+        var personalStatus = PersonalStatusText();
+        if (personalStatus.Length > 0)
+            Add(personalStatus, _personal?.Status switch
+            {
+                PersonalStatus.Error => FooterLevel.Error,
+                PersonalStatus.NoIdentity or PersonalStatus.IdentityMismatch or PersonalStatus.Unsupported => FooterLevel.Warn,
+                null or PersonalStatus.Loading => FooterLevel.Info,
+                _ => FooterLevel.Text
+            });
+
+        _status.text = string.Join(" · ", messages);
+
+        void Add(string message, FooterLevel level) => messages.Add(FormatFooterMessage(message, level));
+    }
+
+    private static string FormatFooterMessage(string message, FooterLevel level)
+    {
+        var color = level switch
+        {
+            FooterLevel.Error => BoardStyle.StatusError,
+            FooterLevel.Warn => BoardStyle.StatusWarning,
+            FooterLevel.Info => BoardStyle.Accent,
+            _ => BoardStyle.Text
+        };
+        return "<color=#" + ColorUtility.ToHtmlStringRGB(color) + ">" + message + "</color>";
     }
 
     private string HintText(int row, int column)
@@ -434,7 +477,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         if (!IsColumnVisible(column)) return "";
         if (row == -2)
         {
-            if (_page == null) return "";
+            if (_page == null) return _state?.Message ?? "";
             var pageInfo = _page.TotalPages == 0 ? "No pages" : $"Page {_page.PageNumber}/{_page.TotalPages}";
             if (_state?.FromCache == true) pageInfo += " · cached scores";
             var personalStatus = PersonalStatusText();

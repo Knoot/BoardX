@@ -17,6 +17,8 @@ internal static partial class BoardStyle
     internal static readonly Color32 Text = new(238, 242, 246, 255);
     internal static readonly Color32 Secondary = new(141, 153, 168, 255);
     internal static readonly Color32 Accent = new(69, 188, 203, 255);
+    internal static readonly Color32 StatusError = new(255, 108, 108, 255);
+    internal static readonly Color32 StatusWarning = new(255, 194, 92, 255);
     internal static readonly Color32 You = new(35, 71, 80, 255);
     internal static readonly Color32 BeatLeaderPoints = new(180, 120, 245, 255);
     internal static readonly Color32 ScoreSaberPoints = new(245, 197, 24, 255);
