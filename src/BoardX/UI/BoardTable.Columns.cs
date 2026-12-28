@@ -177,9 +177,9 @@ internal sealed partial class BoardTable
             + (ShowsPoints(RatingProvider.AccSaberReloaded) ? 1 : 0);
         var definition = Columns[PointsColumn];
         var cell = _cells[0, PointsColumn];
-        var header = _headers[PointsColumn];
-        var headerWidth = MeasureText(header, header.text).x;
         var font = cell.fontSize;
+        cell.fontSize = BoardStyle.LabelFont;
+        var headerWidth = MeasureText(cell, definition.Header).x;
         cell.fontSize = BoardStyle.BodyFont;
         var separator = Mathf.Max(0, count - 1) * MeasureText(cell, PointsSeparator).x;
         _minimumWidths[PointsColumn] = Mathf.Max(headerWidth, count * MeasureText(cell, definition.Minimum).x + separator) + 2 * BoardStyle.Gap;

@@ -17,7 +17,6 @@ namespace BoardX.UI;
 internal sealed partial class BoardTable : MonoBehaviour
 {
     private readonly TMP_Text[,] _cells = new TMP_Text[BoardStyle.RowCount, (int)Column.Count];
-    private readonly TMP_Text[] _headers = new TMP_Text[(int)Column.Count];
     private readonly TMP_Text[] _ownCells = new TMP_Text[(int)Column.Count];
     private PersonalScoreSnapshot? _personal;
     private PersonalRowState _personalRow = new(PersonalRowPlacement.Hidden);
@@ -82,8 +81,6 @@ internal sealed partial class BoardTable : MonoBehaviour
         CreateChrome(root);
         for (var column = 0; column < Columns.Length; ++column)
         {
-            _headers[column] = CreateText(root, Columns[column].Header);
-            _headers[column].color = BoardStyle.Secondary;
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
                 var cell = _cells[row, column] = CreateText(_rowParents[row], "");
@@ -132,9 +129,7 @@ internal sealed partial class BoardTable : MonoBehaviour
     private void SetBounds(Rect area)
     {
         const float padding = BoardStyle.Padding;
-        const float header = BoardStyle.ColumnHeaderHeight;
         const float gap = BoardStyle.Gap;
-        const float headerY = BoardStyle.TableHeaderTop;
         const float height = BoardStyle.ContentHeight;
         const float rowHeight = BoardStyle.RowHeight;
         const float personalHeight = BoardStyle.YouHeight;
@@ -151,7 +146,7 @@ internal sealed partial class BoardTable : MonoBehaviour
         _root.anchoredPosition = new Vector2(area.center.x, area.yMin + height / 2);
         _root.sizeDelta = new Vector2(width, height);
         _overview?.UpdateBounds();
-        LayoutChrome(width, headerY);
+        LayoutChrome(width);
         var x = padding;
         var columnSpace = width - 2 * padding;
         var minimum = 0f;
@@ -178,7 +173,6 @@ internal sealed partial class BoardTable : MonoBehaviour
         for (var column = 0; column < Columns.Length; ++column)
         {
             var visible = IsColumnVisible(column);
-            _headers[column].gameObject.SetActive(visible);
             _ownCells[column].gameObject.SetActive(visible);
             for (var row = 0; row < BoardStyle.RowCount; ++row) _cells[row, column].gameObject.SetActive(visible);
             _appliedColumnWidths[column] = 0;
@@ -188,7 +182,6 @@ internal sealed partial class BoardTable : MonoBehaviour
             var bodyFont = ColumnFont(column);
             var lineHeight = (column == PlayerColumn ? _playerLineHeight : _bodyLineHeight) * (bodyFont / BoardStyle.BodyFont);
             if (column == PlayerColumn) { _playerX = x; _playerWidth = cellWidth; }
-            LayoutCell(_headers[column], column, x, headerY, cellWidth, header, BoardStyle.LabelFont, header);
             LayoutCell(_ownCells[column], column, x, 0, cellWidth, personalHeight, bodyFont, lineHeight);
             for (var row = 0; row < BoardStyle.RowCount; ++row)
             {
@@ -209,10 +202,9 @@ internal sealed partial class BoardTable : MonoBehaviour
         {
             var definition = Columns[column];
             var sample = _cells[0, column];
+            sample.fontSize = BoardStyle.LabelFont;
+            var headerWidth = MeasureText(sample, definition.Header).x;
             sample.fontSize = BoardStyle.BodyFont;
-            var header = _headers[column];
-            header.fontSize = BoardStyle.LabelFont;
-            var headerWidth = MeasureText(header, header.text).x;
             _minimumWidths[column] = Mathf.Max(MeasureText(sample, definition.Minimum).x, headerWidth) + 2 * BoardStyle.Gap;
             _columnWidths[column] = Mathf.Max(MeasureText(sample, definition.Preferred).x, headerWidth) + 2 * BoardStyle.Gap;
         }

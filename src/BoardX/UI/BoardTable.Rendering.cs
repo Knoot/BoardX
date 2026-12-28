@@ -35,7 +35,6 @@ internal sealed partial class BoardTable
         DescribeRect("root", _root, space, log);
         DescribeRect("header", _headerSurface.rectTransform, space, log);
         DescribeRect("rating row", _ratingSurface.rectTransform, space, log);
-        DescribeRect("table header", _columnsSurface.rectTransform, space, log);
         DescribeRect("first row", _rowSurfaces[0].rectTransform, space, log);
         DescribeRect("last row", _rowSurfaces[BoardStyle.RowCount - 1].rectTransform, space, log);
         DescribeRect("You row", _ownSurface.rectTransform, space, log);
@@ -53,9 +52,8 @@ internal sealed partial class BoardTable
             $"rowHeight={playerCell.rectTransform.rect.height:F2} playerWidth={playerCell.rectTransform.rect.width:F2} " +
             $"baseLineHeight={_bodyLineHeight:F2} fallbackLineHeight={_playerLineHeight:F2} " +
             $"allColumnsPreferredWidth={allColumnsWidth:F2} allColumnsMinimum={allColumnsMinimum:F2} width={_root.rect.width:F2}");
-        for (var column = 0; column < _headers.Length; ++column)
+        for (var column = 0; column < Columns.Length; ++column)
         {
-            DescribeText($"column {column} header", _headers[column], log);
             DescribeText($"column {column} first result", _cells[0, column], log);
             DescribeText($"column {column} You", _ownCells[column], log);
         }

@@ -69,9 +69,9 @@ public sealed class StableTableLayoutTests
 
         Assert.Multiple(() =>
         {
-            Assert.That(BoardStyle.ScopeButtonHeight, Is.EqualTo(5.05f));
-            Assert.That(BoardStyle.ProfileHeight, Is.EqualTo(10.45f).Within(tolerance));
-            Assert.That(BoardStyle.MapRatingHeight, Is.EqualTo(5.05f));
+            Assert.That(BoardStyle.ScopeButtonHeight, Is.EqualTo(6.25f).Within(tolerance));
+            Assert.That(BoardStyle.ProfileHeight, Is.EqualTo(2 * BoardStyle.ScopeButtonHeight + BoardStyle.Gap).Within(tolerance));
+            Assert.That(BoardStyle.MapRatingHeight, Is.EqualTo(6.25f).Within(tolerance));
             Assert.That(BoardStyle.InformationHeight, Is.EqualTo(3 * BoardStyle.ScopeButtonHeight + 2 * BoardStyle.Gap).Within(tolerance));
             Assert.That(BoardStyle.DefaultWidth, Is.EqualTo(86f));
             Assert.That(BoardStyle.RowCount, Is.EqualTo(10));

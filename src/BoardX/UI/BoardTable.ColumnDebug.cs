@@ -46,7 +46,7 @@ internal sealed partial class BoardTable
 
     private void CreateColumnDebug()
     {
-        const float rowHeight = BoardStyle.ScopeButtonHeight;
+        const float rowHeight = BoardStyle.BaseScopeButtonHeight;
         const float padding = BoardStyle.Padding;
         var panel = _graphics.Panel((RectTransform)_root.parent, _rounded, BoardStyle.Background);
         panel.gameObject.name = "BoardX Column Debug";
@@ -100,7 +100,7 @@ internal sealed partial class BoardTable
         rect.anchorMin = rect.anchorMax = _root.anchorMin;
         rect.pivot = new Vector2(0, 1);
         rect.anchoredPosition = _root.anchoredPosition + new Vector2(_root.rect.width / 2 + ColumnDebugGap, _root.rect.height / 2);
-        rect.sizeDelta = new Vector2(ColumnDebugWidth, 2 * BoardStyle.Padding + (Columns.Length + 2) * BoardStyle.ScopeButtonHeight);
+        rect.sizeDelta = new Vector2(ColumnDebugWidth, 2 * BoardStyle.Padding + (Columns.Length + 2) * BoardStyle.BaseScopeButtonHeight);
         for (var i = 0; i < Columns.Length; i++)
         {
             var (font, width) = _debugReadouts[i];

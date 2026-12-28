@@ -21,7 +21,6 @@ internal sealed partial class BoardTable
     private readonly List<HMUI.HoverHint> _controlHints = new(6);
     private Image _headerSurface = null!;
     private Image _backgroundSurface = null!;
-    private Image _columnsSurface = null!;
     private Image _ownSurface = null!;
     private Image _footerSurface = null!;
     private Button _settingsButton = null!;
@@ -52,7 +51,6 @@ internal sealed partial class BoardTable
         }
         _backgroundSurface = _graphics.Panel(root, _rounded, BoardStyle.Background);
         _headerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
-        _columnsSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         _footerSurface = _graphics.Panel(root, _rounded, BoardStyle.Surface);
         for (var i = 0; i < _rowParents.Length; i++)
         {
@@ -201,7 +199,7 @@ internal sealed partial class BoardTable
 
     private static Color32 RowBackground(int index) => index % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface;
 
-    private void LayoutChrome(float width, float columnY)
+    private void LayoutChrome(float width)
     {
         var pad = BoardStyle.Padding;
         var gap = BoardStyle.Gap;
@@ -230,7 +228,6 @@ internal sealed partial class BoardTable
         Place(_ratingSurface.rectTransform, ratingX, ratingY, ratingWidth, BoardStyle.MapRatingHeight);
         LayoutRatingRow();
 
-        Place(_columnsSurface.rectTransform, pad, columnY, surfaceWidth, BoardStyle.ColumnHeaderHeight);
         LayoutRows(width);
     }
 
@@ -251,13 +248,13 @@ internal sealed partial class BoardTable
         var left = surface.anchoredPosition.x;
         _unrankedRating.gameObject.SetActive(_beatLeaderMap != null && visibleCount == 0);
         Place(_unrankedRating.rectTransform, left, y, width, height);
-        FitText(_unrankedRating, BoardStyle.LabelFont);
+        FitText(_unrankedRating, BoardStyle.BodyFont);
 
         var labelWidths = 0f;
         foreach (var label in _ratingLabels)
         {
             if (!label.gameObject.activeSelf) continue;
-            FitText(label, BoardStyle.LabelFont);
+            FitText(label, BoardStyle.BodyFont);
             labelWidths += MeasureText(label, label.text).x + BoardStyle.Gap;
         }
         var separatorWidth = Mathf.Min(BoardStyle.ControlWidth / 2, width / 5);
@@ -273,7 +270,7 @@ internal sealed partial class BoardTable
             {
                 var separator = _ratingSeparators[separatorIndex - 1];
                 Place(separator.rectTransform, x, y, separatorWidth, height);
-                FitText(separator, BoardStyle.LabelFont);
+                FitText(separator, BoardStyle.BodyFont);
                 x += separatorWidth;
             }
             var labelWidth = (MeasureText(label, label.text).x + BoardStyle.Gap) * scale;
