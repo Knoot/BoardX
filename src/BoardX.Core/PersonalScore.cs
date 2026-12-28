@@ -33,9 +33,11 @@ public sealed class ScopeRank
     public int Position { get; }
     public ScopeRankSource Source { get; }
     public DateTimeOffset RetrievedAt { get; }
+    internal int? OrdinaryPosition { get; }
+    internal string? ScoreId { get; }
 
-    internal ScopeRank(int position, ScopeRankSource source, DateTimeOffset retrievedAt)
-    { Position = position; Source = source; RetrievedAt = retrievedAt; }
+    internal ScopeRank(int position, ScopeRankSource source, DateTimeOffset retrievedAt, int? ordinaryPosition = null, string? scoreId = null)
+    { Position = position; Source = source; RetrievedAt = retrievedAt; OrdinaryPosition = ordinaryPosition; ScoreId = scoreId; }
 }
 
 public sealed class PersonalScoreSnapshot
@@ -266,7 +268,8 @@ public sealed class PersonalScoreLoader
 
     private static ScopeRank? EmbeddedRank(LeaderboardPage page, EmbeddedPersonalScore? candidate) =>
         page.Query.Selection == LeaderboardScope.Global && candidate != null
-            ? new ScopeRank(candidate.Row.Rank, ScopeRankSource.EmbeddedScore, candidate.RetrievedAt) : null;
+            ? new ScopeRank(candidate.Row.Rank, ScopeRankSource.EmbeddedScore, candidate.RetrievedAt,
+                candidate.Row.Rank, candidate.Row.ScoreId) : null;
 
     private PersonalScoreSnapshot? FindScore(LeaderboardPage page, PlayerIdentity local)
     {
@@ -281,7 +284,8 @@ public sealed class PersonalScoreLoader
                 var position = friends.KnownOffset + index + 1;
                 var visible = position > friends.Offset && position <= friends.Offset + page.Rows.Count;
                 var rank = LeaderboardBlockCache.IsFresh(page.RetrievedAt, _now())
-                    ? new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock, page.RetrievedAt)
+                    ? new ScopeRank(position, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock, page.RetrievedAt,
+                        position, row.ScoreId)
                     : null;
                 ScoreSaberFriendsLoader.RecordYou(_journal, row);
                 return CreateFromRow(page, local, row, visible, page.RetrievedAt,
@@ -291,7 +295,7 @@ public sealed class PersonalScoreLoader
             {
                 ScoreSaberFriendsLoader.RecordYou(_journal, cached.Row);
                 return CreateFromRow(page, local, cached.Row, false, cached.At,
-                    new ScopeRank(cached.Position, ScopeRankSource.CachedBlock, cached.At));
+                    new ScopeRank(cached.Position, ScopeRankSource.CachedBlock, cached.At, cached.Position, cached.Row.ScoreId));
             }
             if (friends.Complete)
             {
@@ -303,13 +307,16 @@ public sealed class PersonalScoreLoader
             }
         }
         var query = new SecondaryQuery(page.Query.Provider, page.Map, local.ProfileId);
-        foreach (var row in page.Rows)
+        for (var index = 0; index < page.Rows.Count; index++)
+        {
+            var row = page.Rows[index];
             if (LeaderboardBlockCache.IsFresh(page.RetrievedAt, _now()) && _identity.Match(local, row.Player).Status == IdentityMatch.ExactMatch)
             {
                 _journal?.Record(_journal.OperationMode, "cache", "personal:primaryPage", query.Provider, value: _cache.Count);
                 _blocks?.ConfirmRow(row, "youMatch");
-                return FromRow(page, local, row, ScopeRankSource.VisualPage, page.RetrievedAt);
+                return FromRow(page, local, row, page, index);
             }
+        }
 
         if (_blocks?.FindPlayerInSelection(page.Query, local.ProfileId) is { } compatible
             && _identity.Match(local, compatible.Row.Player).Status == IdentityMatch.ExactMatch
@@ -317,8 +324,7 @@ public sealed class PersonalScoreLoader
         {
             _journal?.Record(_journal.OperationMode, "cache", "personal:sharedBlock", query.Provider);
             _blocks?.ConfirmRow(compatible.Row, "youMatch");
-            return FromRow(page, local, compatible.Row, ScopeRankSource.CachedBlock, compatible.Page.RetrievedAt,
-                compatible.Page.ScoreSaberContext);
+            return FromRow(page, local, compatible.Row, compatible.Page, compatible.Index);
         }
 
         if (_blocks?.FindPlayerWithOrigin(query, page.Query.Selection == LeaderboardScope.Global, "youCandidate") is { } indexed
@@ -333,12 +339,13 @@ public sealed class PersonalScoreLoader
         return null;
     }
 
-    private PersonalScoreSnapshot FromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row,
-        ScopeRankSource source, DateTimeOffset retrievedAt, ScoreSaberRealmContext? sourceRealm = null)
+    private PersonalScoreSnapshot FromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row, LeaderboardPage origin, int index)
     {
-        var rank = row.Rank > 0 ? new ScopeRank(row.Rank, source, retrievedAt) : null;
-        return CreateFromRow(page, local, row, source == ScopeRankSource.VisualPage, retrievedAt,
-            RememberRank(page, local, rank, null), sourceRealm);
+        var visible = ReferenceEquals(page, origin);
+        var position = (long)(origin.PageNumber - 1) * origin.Query.PageSize + index + 1;
+        var rank = row.Rank > 0 ? new ScopeRank(row.Rank, visible ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock,
+            origin.RetrievedAt, position <= origin.Total ? (int)position : null, row.ScoreId) : null;
+        return CreateFromRow(page, local, row, visible, origin.RetrievedAt, RememberRank(page, local, rank, null), origin.ScoreSaberContext);
     }
 
     private ScopeRank? RememberRank(LeaderboardPage page, PlayerIdentity local, ScopeRank? rowRank, ScopeRank? apiRank)
@@ -364,7 +371,7 @@ public sealed class PersonalScoreLoader
 
     private static ScopeRank? GlobalApiRank(LeaderboardPage page, SecondaryScore score) =>
         page.Query.Selection == LeaderboardScope.Global && score.Rank is > 0
-            ? new ScopeRank(score.Rank.Value, ScopeRankSource.PersonalApi, score.RetrievedAt) : null;
+            ? new ScopeRank(score.Rank.Value, ScopeRankSource.PersonalApi, score.RetrievedAt, score.Rank.Value, score.ScoreId) : null;
 
     private static PersonalScoreSnapshot CreateFromRow(LeaderboardPage page, PlayerIdentity local, ScoreRow row,
         bool fromPage, DateTimeOffset retrievedAt, ScopeRank? scopeRank, ScoreSaberRealmContext? sourceRealm = null)

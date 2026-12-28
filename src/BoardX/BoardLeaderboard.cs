@@ -200,6 +200,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         };
         view.OpenProviderMenu = OpenProviderMenu;
         view.ScopeAction = SelectScope;
+        view.AroundYou = GoAroundYou;
         view.PageAction = action =>
         {
             switch (action)
@@ -810,7 +811,15 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
     private void GoToFirstPage() => SelectPage(Navigation.First);
     private void GoToLastPage() => SelectPage(Navigation.Last);
 
-    private void SelectPage(int? target)
+    private void GoAroundYou()
+    {
+        if (_view is not { Visible: true } view || view.CanLoad?.Invoke() != true || _columnSettings.IsShown
+            || _query is not { } selection) return;
+        if (_session.AroundYouTarget(selection, recordUnavailable: true) is { } target)
+            SelectPage(target.Page, selection);
+    }
+
+    private void SelectPage(int? target, LeaderboardQuery? resolvedSelection = null)
     {
         if (_disposed || !target.HasValue) return;
         _providerMenuReturn = null;
@@ -820,7 +829,13 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _pageNumber = target.Value;
         if (_query is { } selection)
             _independentPage = selection.WithPage(_pageNumber);
-        UpdateContext();
+        if (resolvedSelection == null) UpdateContext();
+        else
+        {
+            _query = resolvedSelection.WithPage(_pageNumber);
+            _view?.SetQuery(_query, resolvedSelection.Provider);
+            UpdatePanel();
+        }
     }
 
     private void OnLocalIdentityChanged()

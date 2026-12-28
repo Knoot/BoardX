@@ -115,7 +115,7 @@ public sealed class LeaderboardBlockCache
         return row != null && selected != null ? (row, selected.Page) : null;
     }
 
-    internal (ScoreRow Row, LeaderboardPage Page)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
+    internal (ScoreRow Row, LeaderboardPage Page, int Index)? FindPlayerInSelection(LeaderboardQuery selection, string playerId)
     {
         (ScoreRow Row, LeaderboardPage Page)? match = null;
         Block? selected = null;
@@ -126,8 +126,26 @@ public sealed class LeaderboardBlockCache
             if (match == null || block.Page.RetrievedAt > match.Value.Page.RetrievedAt)
                 { match = (candidate, block.Page); selected = block; }
         }
-        if (selected != null && match is { } found) Use(selected, found.Row, "youCandidate");
-        return match;
+        if (selected == null || match is not { } found) return null;
+        for (var index = 0; index < found.Page.Rows.Count; index++)
+        {
+            if (!ReferenceEquals(found.Page.Rows[index], found.Row)) continue;
+            Use(selected, found.Row, "youCandidate");
+            return (found.Row, found.Page, index);
+        }
+        return null;
+    }
+
+    internal bool ConflictsWithPosition(LeaderboardPage page, int position, SecondaryScore score, DateTimeOffset now)
+    {
+        var query = page.Query;
+        var destination = query.WithPage((position - 1) / query.PageSize + 1);
+        if (!_blocks.TryGetValue(ForVisual(destination), out var block) || !IsFresh(block.Page.RetrievedAt, now)
+            || !block.Page.ScoreSaberContext.IsCompatibleWith(page.ScoreSaberContext))
+            return false;
+        var index = (position - 1) % BlockSize;
+        return index >= block.Page.Rows.Count || block.Page.Rows[index].Player.ProfileId != score.Player.ProfileId
+            || block.Page.Rows[index].ScoreId != score.ScoreId;
     }
 
     internal ScoreRow? FindPublicScoreSaberReference(LeaderboardQuery selection, string owner, int realm)

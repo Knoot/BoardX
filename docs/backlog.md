@@ -4,7 +4,8 @@
 - [x] SS-AUTH-QA 1.44.1. Подтвердить фоновый обмен, открытие таблиц, Soft Restart и один guarded GET в голосовом режиме.
 - [x] SS-AUTH-QA 1.40.8. В согласованном сеансе подтверждены порядок BL → пауза → SS, открытие таблиц, Soft Restart и один guarded GET с точным совпадением viewer и счёта.
 - [ ] 0.27.1 — использовать подтверждённые `playerScore` SS и `selection` BL для оптимизации You Row с публичным fallback.
-- [ ] 0.28.0 — Around You для поддержанных scope BL/SS. Проверить точную страницу и ограниченный поиск для неизвестной позиции.
+- [x] Around You для BL и SS. Переход на обычную страницу из десяти строк по подтверждённой позиции, с записью неизвестных позиций в [диагностику](diagnostics.md#around-you).
+- [ ] Around You QA. Проверить кнопку и переход в Global, Country и Following/Friends на 1.40.8 и 1.44.1.
 
 - [x] BL Authentication. Подключить Steam provider, проверку identity, отдельный transport и приватный RAM-кеш. Добавить Unranked Stars и модели для Skill Triangle. [Архитектура](bl-authentication.md)
 - [ ] BL-AUTH-QA. Проверить работу без оригинальных BL/SS, восстановление реально истёкшей серверной сессии и полный сетевой жизненный цикл обычного Gameplay.

@@ -141,9 +141,116 @@ public sealed class PersonalScoreTests
             Assert.That(session.Personal?.FromPage, Is.EqualTo(page == 2));
             Assert.That(session.Personal?.ScopeRank?.Source,
                 Is.EqualTo(page == 2 ? ScopeRankSource.VisualPage : ScopeRankSource.CachedBlock));
+            Assert.That(session.AroundYouTarget(Scoped(rating, scope, page))?.Page,
+                Is.EqualTo(page == 2 ? (int?)null : 2));
         }
         Assert.That(calls, Is.EqualTo(1));
         Assert.That(personal.Calls, Is.Zero);
+    });
+
+    [Test]
+    public void AroundYouUsesTheCachedRowOffsetWhenBeatLeaderRankDiffers() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var personal = new Provider();
+        var primary = new ScopedPrimary(query =>
+        {
+            var first = (query.PageNumber - 1) * 100 + 1;
+            var rows = Enumerable.Range(first, Math.Min(100, 121 - first))
+                .Select(position => position == 111 ? RankedRow(110) : RankedRow(position, $"other{position}"));
+            return ScopedPage(query, now, rows.ToArray());
+        });
+        var session = new LeaderboardSession(primary, () => now,
+            personal: new PersonalScoreLoader(new Local(), personal, () => now, blocks: blocks), blocks: blocks);
+        var firstPage = Scoped(RatingProvider.BeatLeader, LeaderboardScope.Following);
+        await session.ShowAsync(firstPage.WithPage(12));
+        await session.ShowAsync(firstPage);
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(110));
+        var target = session.AroundYouTarget(firstPage);
+        Assert.That(target?.Page, Is.EqualTo(12));
+        await session.ShowAsync(firstPage.WithPage(target!.Value.Page));
+        Assert.That(session.AroundYouTarget(firstPage.WithPage(12)), Is.Null);
+        Assert.That(session.Personal?.FromPage, Is.True);
+        Assert.That(primary.Calls, Is.EqualTo(2));
+        Assert.That(personal.Calls, Is.Zero);
+    });
+
+    [TestCase(RatingProvider.BeatLeader)]
+    [TestCase(RatingProvider.ScoreSaber)]
+    public void AroundYouChecksTheCurrentOwnerSelectionAndExpiryWithoutLoading(RatingProvider rating) =>
+        CoreTests.OwnerThread.Run(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var local = new Local();
+            var personal = new Provider { Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q, at: now)) };
+            var primary = new ScopedPrimary(q => ScopedPage(q, now, RankedRow(1, "other")));
+            var loader = new PersonalScoreLoader(local, personal, () => now) { CurrentOwner = () => local.Identity?.ProfileId };
+            var session = new LeaderboardSession(primary, () => now, personal: loader);
+            var query = new LeaderboardQuery(rating, Map());
+            await session.ShowAsync(query);
+            Assert.That(session.AroundYouTarget(query)?.Page, Is.EqualTo(5));
+            Assert.That(session.AroundYouTarget(query.WithPage(2)), Is.Null);
+            Assert.That(session.AroundYouTarget(Scoped(rating, LeaderboardScope.Country)), Is.Null);
+            var owner = local.Identity;
+            local.Identity = new PlayerIdentity("Platform", "different", "steam");
+            Assert.That(session.AroundYouTarget(query), Is.Null);
+            local.Identity = owner;
+            now = now.AddMinutes(2);
+            Assert.That(session.AroundYouTarget(query), Is.Null);
+            Assert.That(primary.Calls, Is.EqualTo(1));
+            Assert.That(personal.Calls, Is.EqualTo(1));
+        });
+
+    [Test]
+    public void AroundYouRejectsAGlobalRankThatConflictsWithTheOrdinaryBlock() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var now = DateTimeOffset.UtcNow;
+        var blocks = new LeaderboardBlockCache(now: () => now);
+        var personal = new Provider { Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q, at: now)) };
+        var primary = new ScopedPrimary(q => ScopedPage(q, now, Enumerable.Range(1, 100)
+            .Select(rank => RankedRow(rank, $"other{rank}")).ToArray()));
+        var session = new LeaderboardSession(primary, () => now,
+            personal: new PersonalScoreLoader(new Local(), personal, () => now, blocks: blocks), blocks: blocks);
+        var query = new LeaderboardQuery(RatingProvider.BeatLeader, Map());
+        await session.ShowAsync(query);
+        Assert.That(session.Personal?.ScopeRank?.Position, Is.EqualTo(43));
+        Assert.That(session.AroundYouTarget(query), Is.Null);
+        Assert.That(primary.Calls, Is.EqualTo(1));
+        Assert.That(personal.Calls, Is.EqualTo(1));
+    });
+
+    [Test]
+    public void AroundYouPersistsUnknownScopedPositionWithoutSearching() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var dir = Directory.CreateTempSubdirectory();
+        try
+        {
+            var journal = new DiagnosticJournal(dir.FullName, "test", "1.44.1") { Mode = BoardRunMode.Normal };
+            var now = DateTimeOffset.UtcNow;
+            var personal = new Provider { Load = (q, _) => Task.FromResult<SecondaryScore?>(Score(q, at: now)) };
+            var primary = new ScopedPrimary(q => ScopedPage(q, now, RankedRow(1, "other")));
+            var session = new LeaderboardSession(primary, () => now,
+                personal: new PersonalScoreLoader(new Local(), personal, () => now), journal: journal);
+            var query = Scoped(RatingProvider.ScoreSaber, LeaderboardScope.Country);
+            await session.ShowAsync(query);
+            Assert.That(session.Personal?.Score?.Rank, Is.EqualTo(43));
+            Assert.That(session.AroundYouTarget(query, recordUnavailable: true), Is.Null);
+            Assert.That(primary.Calls, Is.EqualTo(1));
+            Assert.That(personal.Calls, Is.EqualTo(1));
+            await journal.EndSessionAsync();
+            var persisted = dir.GetFiles("boardx-*.jsonl").SelectMany(file => File.ReadLines(file.FullName))
+                .Select(JObject.Parse).Single(row => row.Value<string>("kind") == "aroundYou");
+            Assert.That(persisted.Value<string>("detail"), Is.EqualTo("positionUnknown"));
+            Assert.That(persisted["data"]!.Value<string>("scope"), Is.EqualTo("country"));
+            Assert.That(persisted["data"]!.Value<string>("personalStatus"), Is.EqualTo("Available"));
+            Assert.That(persisted.ToString(), Does.Not.Contain(Id).And.Not.Contain(query.Map.Hash));
+        }
+        finally
+        {
+            foreach (var file in dir.GetFiles()) file.Delete();
+            dir.Delete();
+        }
     });
 
     [TestCase(LeaderboardScope.Global, LeaderboardScope.Country)]

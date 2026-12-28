@@ -49,10 +49,12 @@ public sealed class BoardView : BSMLResourceViewController
     internal Action? Refresh;
     internal Action<RatingProvider>? OpenProviderMenu;
     internal Action<int>? PageAction;
+    internal Action? AroundYou;
     internal Action<LeaderboardScope>? ScopeAction;
     private bool _parsed;
     private bool _renderingSnapshotCaptured;
     private Coroutine? _renderingSnapshot;
+    private Coroutine? _aroundYouExpiry;
     internal ReplayTabController? Replay { get; set; }
     internal Func<BeatmapKey?>? ResolveReplayMapKey { get; set; }
     internal Func<string?>? LocalReplayPlayer;
@@ -95,6 +97,7 @@ public sealed class BoardView : BSMLResourceViewController
         {
             _table?.CloseOverview();
             _table?.ClearRowAvatars();
+            UpdateAroundYou();
 
         }
         if (mapChanged)
@@ -157,6 +160,11 @@ public sealed class BoardView : BSMLResourceViewController
             };
             _table.Refresh = Refresh;
             _table.PageAction = PageAction;
+            _table.AroundYou = () =>
+            {
+                AroundYou?.Invoke();
+                UpdateAroundYou();
+            };
             _table.ScopeAction = ScopeAction;
             _table.SetPointsColumns(_pointsColumns);
             _table.SetScoreVisible(_scoreVisible);
@@ -362,6 +370,7 @@ public sealed class BoardView : BSMLResourceViewController
     {
         var wasVisible = _visible;
         _visible = false;
+        UpdateAroundYou();
         if (_renderingSnapshot != null)
         {
             StopCoroutine(_renderingSnapshot);
@@ -405,6 +414,7 @@ public sealed class BoardView : BSMLResourceViewController
         if (_session.Enrichment != null) _table?.RenderSecondary(_session.Enrichment);
         if (_session.Personal is { } personal) _table?.RenderPersonal(personal);
         else _table?.ClearPersonal();
+        UpdateAroundYou();
         _table?.SetAvatarsVisible(true);
         _table?.SetMyReplayActive(true);
         QueueRenderingSnapshot();
@@ -418,9 +428,35 @@ public sealed class BoardView : BSMLResourceViewController
         QueueRenderingSnapshot();
     }
     private void RenderEnrichment(EnrichmentSnapshot snapshot) { if (_visible) _table?.RenderSecondary(snapshot); }
-    private void RenderPersonal(PersonalScoreSnapshot snapshot) { if (_visible) _table?.RenderPersonal(snapshot); }
-    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable) =>
+    private void RenderPersonal(PersonalScoreSnapshot snapshot)
+    {
+        if (!_visible) return;
+        _table?.RenderPersonal(snapshot);
+        UpdateAroundYou();
+    }
+    internal void UpdateControls(RatingProvider provider, LeaderboardScope scope, int page, PageNavigation navigation, bool providerMenuAvailable)
+    {
         _table?.UpdateControls(provider, scope, page, navigation, providerMenuAvailable);
+        UpdateAroundYou();
+    }
+    private void UpdateAroundYou(bool recordUnavailable = false)
+    {
+        if (_aroundYouExpiry != null) StopCoroutine(_aroundYouExpiry);
+        _aroundYouExpiry = null;
+        if (_table == null) return;
+        var target = _visible && isActiveAndEnabled && CanLoad?.Invoke() != false
+            ? _session?.AroundYouTarget(_query, recordUnavailable)
+            : null;
+        _table.SetAroundYou(target.HasValue);
+        if (target is { } confirmed)
+            _aroundYouExpiry = StartCoroutine(ExpireAroundYou(confirmed.ValidFor));
+    }
+    private IEnumerator ExpireAroundYou(TimeSpan validFor)
+    {
+        yield return new WaitForSecondsRealtime((float)validFor.TotalSeconds);
+        _aroundYouExpiry = null;
+        UpdateAroundYou(recordUnavailable: true);
+    }
     private void RenderRatings()
     {
         if (!_visible || _session == null || _table == null) return;
@@ -436,7 +472,7 @@ public sealed class BoardView : BSMLResourceViewController
         _session = null; _query = null; _logger = null; _nativeTable = null; VisibilityChanged = null; CanLoad = null; LoadStarted = null;
         CanMaskNativeHeader = null;
         OpenSettings = null; ResizeSettings = null; CloseSettings = null; SettingsShown = null;
-        Refresh = null; PageAction = null; ScopeAction = null; OpenProviderMenu = null;
+        Refresh = null; PageAction = null; AroundYou = null; ScopeAction = null; OpenProviderMenu = null;
     }
     protected override void OnDestroy() { Detach(); base.OnDestroy(); }
 }

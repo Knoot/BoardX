@@ -222,10 +222,12 @@ public sealed class ScoreSaberFriendsTests
         Assert.That(session.State.Page!.DisplayRank(0), Is.EqualTo(1));
         Assert.That(session.Personal!.Status, Is.EqualTo(status));
         Assert.That(session.Personal.ScopeRank?.Position, Is.EqualTo(position));
+        Assert.That(session.AroundYouTarget(query)?.Page, Is.EqualTo(position.HasValue ? (int?)2 : null));
         await session.ShowAsync(query);
         await session.ShowAsync(query.WithPage(2));
         Assert.That(calls, Is.EqualTo(new[] { 1, 2 }));
         Assert.That(session.Personal!.ScopeRank?.Position, Is.EqualTo(position));
+        Assert.That(session.AroundYouTarget(query.WithPage(2)), Is.Null);
         await session.ShowAsync(query, refresh: true);
         Assert.That(calls, Is.EqualTo(new[] { 1, 2, 1, 2 }));
     }

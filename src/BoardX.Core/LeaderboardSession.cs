@@ -23,6 +23,7 @@ public sealed class LeaderboardSession
     private DiagnosticJournal.Activity? _personalActivity;
     private DateTimeOffset _personalStarted;
     private string? _publishedPersonalOwner;
+    private (int Generation, string Reason)? _lastAroundYouMiss;
     private CancellationTokenSource? _personalRenewal;
     private Task _personalRenewalTask = Task.CompletedTask;
     private PersonalScoreSnapshot? _enrichedPersonal;
@@ -117,6 +118,63 @@ public sealed class LeaderboardSession
         && CanUsePage(snapshot.Page) && ReferenceEquals(Personal?.Score, snapshot.Score)
         && _personal?.CanReuse(snapshot.Page, snapshot) == true;
 
+    internal (int Page, TimeSpan ValidFor)? AroundYouTarget(LeaderboardQuery? query, bool recordUnavailable = false)
+    {
+        if (query is not { PageSize: 10 } || Personal is not { Status: not PersonalStatus.Loading } personal
+            || !query.Equals(personal.Page.Query) || !CanUsePage(personal.Page)
+            || State.Status is not (LoadStatus.Ready or LoadStatus.Empty) || State.MapMetadataPending)
+            return null;
+
+        var page = personal.Page;
+        var now = _now();
+        var rank = personal.ScopeRank;
+        var score = personal.Score;
+        if (personal.Status != PersonalStatus.Available || score == null) return Unavailable("personalUnavailable");
+        if (personal.FromPage) return null;
+        if (rank?.OrdinaryPosition is not int position) return Unavailable("positionUnknown");
+        if (string.IsNullOrEmpty(score.ScoreId) || rank.ScoreId != score.ScoreId) return Unavailable("scoreMismatch");
+        if (!IsFresh(page) || !LeaderboardBlockCache.IsFresh(score.RetrievedAt, now)
+            || !LeaderboardBlockCache.IsFresh(rank.RetrievedAt, now)) return Unavailable("positionExpired");
+        if (!CanUsePersonal(personal)) return Unavailable("personalContextChanged");
+        if (position < 1 || position > page.Total) return Unavailable("positionOutOfRange");
+
+        var target = (position - 1) / query.PageSize + 1;
+        if (target == page.PageNumber)
+        {
+            var index = (position - 1) % query.PageSize;
+            return index < page.Rows.Count && page.Rows[index].Player.ProfileId == score.Player.ProfileId
+                && page.Rows[index].ScoreId == score.ScoreId ? null : Unavailable("positionConflictsWithPage");
+        }
+        if (!query.IsScoreSaberFriends && _blocks?.ConflictsWithPosition(page, position, score, now) == true)
+            return Unavailable("positionConflictsWithPage");
+
+        var oldest = rank.RetrievedAt < score.RetrievedAt ? rank.RetrievedAt : score.RetrievedAt;
+        if (page.RetrievedAt < oldest) oldest = page.RetrievedAt;
+        var validUntil = oldest + LeaderboardBlockCache.Lifetime;
+        if (page.FriendsContextConfirmedAt is { } confirmed && confirmed + RatingMetadataPolicy.Count < validUntil)
+            validUntil = confirmed + RatingMetadataPolicy.Count;
+        return (target, validUntil - now);
+
+        (int, TimeSpan)? Unavailable(string reason)
+        {
+            if (recordUnavailable && _journal is { Mode: not BoardRunMode.Off } journal
+                && _lastAroundYouMiss != (_generation, reason))
+            {
+                _lastAroundYouMiss = (_generation, reason);
+                journal.Record(journal.Mode, "aroundYou", reason, query.Provider, cycle: _generation, data: new
+                {
+                    scope = query.Scope, page = query.PageNumber, total = page.Total, rows = page.Rows.Count,
+                    difficulty = query.Map.Difficulty, characteristic = query.Map.Mode,
+                    realm = page.ScoreSaberRealm, hideNa = query.HideNa, friendsComplete = page.Friends?.Complete,
+                    personalStatus = personal.Status.ToString(), source = rank?.Source.ToString(),
+                    resultRank = score?.Rank, reportedRank = rank?.Position, ordinaryPosition = rank?.OrdinaryPosition
+                });
+                journal.Flush();
+            }
+            return null;
+        }
+    }
+
     internal Task CheckDisplayedPersonal()
     {
         if (!_visible || _current == null || State.Page is not { } page || !_current.Equals(page.Query)) return _load;
@@ -143,7 +201,10 @@ public sealed class LeaderboardSession
         {
             var updated = current;
             if (current.ScopeRank is { } rank && !_personal.IsFresh(rank))
+            {
+                AroundYouTarget(page.Query, recordUnavailable: true);
                 updated = updated.ForPage(page, current.FromPage, null);
+            }
             if (updated.Secondary is { } secondary && _enricher != null)
             {
                 var compatible = _enricher.CurrentRow(page.Map, secondary);
@@ -632,6 +693,7 @@ public sealed class LeaderboardSession
         if (result.Status == PersonalStatus.Available && !_personal!.CanReuse(page, result)) result = _personal.Unavailable(page);
         _publishedPersonalOwner = _personal!.Owner;
         Personal = result;
+        AroundYouTarget(page.Query, recordUnavailable: true);
         if (page.Query.IsScoreSaberFriends)
             _journal?.Record(_loadMode, "friendsRank", result.ScopeRank != null ? "confirmed" : "unknown",
                 RatingProvider.ScoreSaber, cycle: generation, data: new

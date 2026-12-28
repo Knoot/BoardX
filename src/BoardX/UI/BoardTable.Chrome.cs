@@ -24,6 +24,7 @@ internal sealed partial class BoardTable
     private Image _ownSurface = null!;
     private Image _footerSurface = null!;
     private Button _settingsButton = null!;
+    private Button _aroundYouButton = null!;
     private TMP_Text _title = null!;
     private TMP_Text _source = null!;
     private ProviderMenuButton _providerButton = null!;
@@ -36,6 +37,7 @@ internal sealed partial class BoardTable
     internal Action? OpenSettings;
     internal Action? Refresh;
     internal Action<int>? PageAction;
+    internal Action? AroundYou;
     internal Action<LeaderboardScope>? ScopeAction;
 
     private void CreateChrome(RectTransform root)
@@ -99,6 +101,11 @@ internal sealed partial class BoardTable
                 else PageAction?.Invoke(action);
             });
         }
+        _aroundYouButton = CreateControl("Around You", "around-you", () => AroundYou?.Invoke());
+        var aroundIcon = (RectTransform)_aroundYouButton.transform.GetChild(0);
+        aroundIcon.anchorMin = Vector2.one * .1f;
+        aroundIcon.anchorMax = Vector2.one * .9f;
+        SetAroundYou(false);
         for (var i = 0; i < _scopeButtons.Length; i++)
         {
             var scope = (LeaderboardScope)i;
@@ -182,6 +189,11 @@ internal sealed partial class BoardTable
         button.transform.GetChild(0).GetComponent<Image>().color = enabled ? BoardStyle.Text : BoardStyle.Secondary;
     }
 
+    internal void SetAroundYou(bool enabled)
+    {
+        SetControl(_aroundYouButton, enabled);
+    }
+
     private static Color32 RowBackground(int index) => index % 2 == 0 ? BoardStyle.Alternate : BoardStyle.Surface;
 
     private void LayoutChrome(float width, float columnY)
@@ -253,6 +265,9 @@ internal sealed partial class BoardTable
         var step = controlWidth + gap;
         var numberWidth = 2 * controlWidth;
         var start = width - pad - step * 5 - numberWidth;
+        const float aroundSize = BoardStyle.NavigationHeight;
+        Place((RectTransform)_aroundYouButton.transform, start - gap - aroundSize, navigationY,
+            aroundSize, aroundSize);
         Place((RectTransform)_navigationButtons[0].transform, start, navigationY, controlWidth, BoardStyle.NavigationHeight);
         Place((RectTransform)_navigationButtons[1].transform, start + step, navigationY, controlWidth, BoardStyle.NavigationHeight);
         Place(_pageNumber.rectTransform, start + step * 2, navigationY, numberWidth, BoardStyle.NavigationHeight);
