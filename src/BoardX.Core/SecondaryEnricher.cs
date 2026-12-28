@@ -73,7 +73,8 @@ public sealed class SecondaryEnricher
     internal async Task EnrichAsync(LeaderboardPage page, Action<EnrichmentSnapshot> changed, bool refresh,
         CancellationToken cancellationToken, PointsColumns columns, IReadOnlyList<SecondaryRow>? retainedRows,
         IReadOnlyDictionary<RatingProvider, Task<RatingMapMetadata?>>? ratings = null, RatingMapMetadata? rankedMap = null,
-        int? relativeRank = null, bool visualPageChanged = false)
+        int? relativeRank = null, bool visualPageChanged = false,
+        Func<RatingMapMetadata, Task<PointsCurve?>?>? curveFor = null, bool estimatePoints = true)
     {
         if (page.Rows.Count > 10) throw new ArgumentException("Secondary enrichment is limited to 10 visible rows.", nameof(page));
         var other = page.Query.Provider == RatingProvider.BeatLeader ? RatingProvider.ScoreSaber : RatingProvider.BeatLeader;
@@ -185,14 +186,55 @@ public sealed class SecondaryEnricher
                 RatingProvider.ScoreSaber => PointsColumns.ScoreSaber,
                 _ => PointsColumns.AccSaber
             };
-            await EnrichAsync(page, snapshot =>
+            SecondaryCell Cell(SecondaryRow row) => first ? row.OtherRating : row.AccSaber;
+            void SetCell(int i, SecondaryCell cell) => rows[i] = first
+                ? new SecondaryRow(cell, rows[i].AccSaber) : new SecondaryRow(rows[i].OtherRating, cell);
+
+            void Estimate(PointsCurve? curve)
             {
+                if (cancellationToken.IsCancellationRequested || metadata.Key != RatingMapKey.For(provider, page.Map)) return;
+                var updated = false;
                 for (var i = 0; i < rows.Length; ++i)
-                    rows[i] = first ? new SecondaryRow(snapshot.Rows[i].OtherRating, rows[i].AccSaber)
-                        : new SecondaryRow(rows[i].OtherRating, snapshot.Rows[i].AccSaber);
-                changed(MatchedSnapshot());
+                {
+                    var cell = Cell(rows[i]);
+                    if (cell.Status != SecondaryStatus.Loading || cell.EstimatedPoints.HasValue
+                        || LocalPoints.Estimate(metadata, page.Rows[i], curve) is not double estimate) continue;
+                    SetCell(i, new SecondaryCell(provider, cell.Status, cell.Reason) { EstimatedPoints = estimate });
+                    updated = true;
+                }
+                if (updated) changed(MatchedSnapshot());
+            }
+
+            var curveLoad = estimatePoints && provider == RatingProvider.ScoreSaber ? curveFor?.Invoke(metadata) : null;
+            if (estimatePoints && provider != RatingProvider.ScoreSaber) Estimate(null);
+            else if (curveLoad?.IsCompletedSuccessfully == true)
+            {
+                if (await curveLoad is { } ready) Estimate(ready);
+                curveLoad = null;
+            }
+
+            var lookup = EnrichAsync(page, snapshot =>
+            {
+                var updated = false;
+                for (var i = 0; i < rows.Length; ++i)
+                {
+                    var cell = Cell(snapshot.Rows[i]);
+                    var previous = Cell(rows[i]);
+                    if (cell.Status == SecondaryStatus.Loading || ReferenceEquals(cell, previous)) continue;
+                    if (cell.Status == SecondaryStatus.Error && previous.EstimatedPoints is double estimate)
+                        cell = new SecondaryCell(provider, cell.Status, cell.Reason)
+                            { EstimatedPoints = estimate, ScoreSaberContext = cell.ScoreSaberContext };
+                    SetCell(i, cell);
+                    updated = true;
+                }
+                if (updated) changed(MatchedSnapshot());
             }, refresh, cancellationToken, selection, rows, rankedMap: metadata, relativeRank: relativeRank,
                 visualPageChanged: visualPageChanged);
+            // A late PPv3 curve can fill remaining gaps but must never delay or replace real scores.
+            if (curveLoad != null && !lookup.IsCompleted && await Task.WhenAny(lookup, curveLoad) == curveLoad
+                && curveLoad.IsCompletedSuccessfully && await curveLoad is { } curve)
+                Estimate(curve);
+            await lookup;
         }
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -410,7 +452,8 @@ public sealed class SecondaryEnricher
 
     private static SecondaryCell RetainCompleted(SecondaryCell initial, SecondaryCell? previous) =>
         initial.Status == SecondaryStatus.Loading && previous != null &&
-        previous.Status != SecondaryStatus.Loading && previous.Status != SecondaryStatus.Hidden ? previous : initial;
+        previous.Status != SecondaryStatus.Loading && previous.Status != SecondaryStatus.Hidden
+        && !previous.EstimatedPoints.HasValue ? previous : initial;
 
     private async Task<Outcome> LookupAsync(SecondaryQuery query, CancellationToken token)
     {
@@ -465,7 +508,7 @@ public sealed class SecondaryEnricher
     public static EnrichmentSnapshot FailPending(EnrichmentSnapshot snapshot, string reason)
     {
         SecondaryCell Fail(SecondaryCell cell) => cell.Status == SecondaryStatus.Loading
-            ? new SecondaryCell(cell.Provider, SecondaryStatus.Error, reason) : cell;
+            ? new SecondaryCell(cell.Provider, SecondaryStatus.Error, reason) { EstimatedPoints = cell.EstimatedPoints } : cell;
         var rows = new List<SecondaryRow>(snapshot.Rows.Count);
         foreach (var row in snapshot.Rows) rows.Add(new SecondaryRow(Fail(row.OtherRating), Fail(row.AccSaber)));
         return new EnrichmentSnapshot(snapshot.Page, rows);

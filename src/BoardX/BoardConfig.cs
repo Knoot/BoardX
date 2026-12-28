@@ -21,6 +21,7 @@ public class BoardConfig
     // Persist the user's choice separately from Auto; do not rewrite it when mods change.
     public virtual string PrimaryLeaderboard { get; set; } = "Auto";
 
+    public virtual bool EstimatePoints { get; set; } = true;
     public virtual bool ShowBeatLeaderPp { get; set; }
     public virtual bool ShowScoreSaberPp { get; set; }
     public virtual bool ShowAccSaberAp { get; set; }

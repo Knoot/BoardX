@@ -17,6 +17,7 @@
       <button id="primary-bl" text="BL" on-click="primary-bl" min-width="13" />
       <button id="primary-ss" text="SS" on-click="primary-ss" min-width="13" />
     </horizontal>
+    <toggle-setting text="Local PP/AP estimates" value="estimate-points" min-height="6.5" pref-height="6.5" apply-on-change="true" />
   </scrollable-settings-container>
   <scrollable-settings-container id="table-pane" spacing="1"
       child-control-width="true" child-expand-width="true" child-expand-height="false" child-control-height="true"

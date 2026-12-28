@@ -87,6 +87,8 @@ public sealed class SecondaryCell
     public RatingProvider Provider { get; }
     public SecondaryStatus Status { get; }
     public SecondaryScore? Score { get; }
+    // Display only. Never use a projection as identity, play evidence or a cached score.
+    internal double? EstimatedPoints { get; init; }
     public IdentityMatchResult? IdentityMatch { get; }
     public PlayMatchStatus PlayMatch => MatchResult.Status;
     public PlayMatchResult MatchResult { get; }
@@ -97,7 +99,8 @@ public sealed class SecondaryCell
     { Provider = provider; Status = status; Reason = reason; Score = score; IdentityMatch = identityMatch; FromCache = fromCache; MatchResult = matchResult; }
 
     internal SecondaryCell WithPlayMatch(PlayMatchResult match) => match.Equals(MatchResult) ? this
-        : new SecondaryCell(Provider, Status, Reason, Score, IdentityMatch, FromCache, match) { ScoreSaberContext = ScoreSaberContext };
+        : new SecondaryCell(Provider, Status, Reason, Score, IdentityMatch, FromCache, match)
+            { ScoreSaberContext = ScoreSaberContext, EstimatedPoints = EstimatedPoints };
 }
 
 public sealed class SecondaryRow

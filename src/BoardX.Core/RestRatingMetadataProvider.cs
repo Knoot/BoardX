@@ -15,6 +15,22 @@ public sealed class RestRatingMetadataProvider
     private readonly LeaderboardHttpTransport _transport;
     public RestRatingMetadataProvider(LeaderboardHttpTransport transport) => _transport = transport;
 
+    internal async Task<PointsCurve?> LoadScoreSaberCurveAsync(RatingMapMetadata metadata, CancellationToken token)
+    {
+        if (!LocalPoints.SupportsCurve(metadata) || !long.TryParse(metadata.LeaderboardId, NumberStyles.None,
+            CultureInfo.InvariantCulture, out var id) || id <= 0) return null;
+        var url = FormattableString.Invariant($"https://scoresaber.com/api/v2/realms/{ScoreSaberProvider.RealmId}/pp-curve?leaderboardId={id}");
+        try
+        {
+            var body = await _transport.GetAsync(RatingProvider.ScoreSaber, url, token, metadata: true).ConfigureAwait(false);
+            return await Task.Run(() => _transport.Parse(RatingProvider.ScoreSaber, "ppCurve",
+                () => PointsCurve.ParseScoreSaber(body, metadata.ScoreSaberMaxScore!.Value), response: body), token).ConfigureAwait(false);
+        }
+        catch (Exception error) when (error is ProviderException or System.Net.Http.HttpRequestException
+            or Newtonsoft.Json.JsonException or OperationCanceledException or FormatException or OverflowException)
+        { return null; }
+    }
+
     public async Task<RatingMapMetadata?> LoadAsync(RatingMapKey key, CancellationToken token)
     {
         var map = key.Map;
@@ -52,7 +68,11 @@ public sealed class RestRatingMetadataProvider
             return new RatingMapMetadata(key, metadata.Ranking == RankingStatus.Ranked ? MapRanking.Ranked : MapRanking.Unranked,
                 metadata.DisplayStatus, metadata.Stars, metadata.RawStatus == "QUALIFIED", default,
                 metadata.LeaderboardId?.ToString(CultureInfo.InvariantCulture), ScoreSaberRealmId: metadata.RealmId,
-                ScoreSaberMaxScore: metadata.MaxScore);
+                ScoreSaberMaxScore: metadata.MaxScore)
+            {
+                ScoreSaberPositiveModifiers = scoreSaber["realm"]?["positiveModifiers"] is { Type: JTokenType.Boolean } positive
+                    ? positive.Value<bool>() : null
+            };
         }
         var root = ScoreJson.Read(json);
         if (!StringComparer.OrdinalIgnoreCase.Equals(root.Value<string>("songHash"), map.Hash)) return null;
@@ -155,7 +175,8 @@ public sealed class RestRatingMetadataProvider
         return new(status, ReadSkills(difficulty, ""), modifiers == null ? null : ReadSkills(modifiers, "ss"),
             modifiers == null ? null : ReadSkills(modifiers, "fs"), modifiers == null ? null : ReadSkills(modifiers, "sf"), multipliers,
             unavailable == null ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable),
-            additionalProfiles is { Count: > 0 } ? new ReadOnlyDictionary<string, BeatLeaderSkillRatings>(additionalProfiles) : null);
+            additionalProfiles is { Count: > 0 } ? new ReadOnlyDictionary<string, BeatLeaderSkillRatings>(additionalProfiles) : null,
+            ReadCount(difficulty["notes"]), ScoreJson.FiniteNumber(difficulty["noteSpan"]));
     }
 
     private static BeatLeaderSkillRatings ReadSkills(JObject source, string prefix)
@@ -175,7 +196,9 @@ public sealed class RestRatingMetadataProvider
         var tech = Read("TechRating");
         var acc = Read("AccRating");
         var pass = Read("PassRating");
-        return new(stars, tech, acc, pass, unavailable.Count == 0 ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable));
+        return new(stars, tech, acc, pass, unavailable.Count == 0 ? null : new ReadOnlyDictionary<string, BeatLeaderRatingFieldState>(unavailable),
+            ScoreJson.FiniteNumber(source[prefix == "" ? "predictedAcc" : prefix + "PredictedAcc"]),
+            ScoreJson.FiniteNumber(source[prefix == "" ? "sliderPercentage" : prefix + "SliderPercentage"]));
     }
 
     private static int? ReadCount(JToken? value) => value?.Type == JTokenType.Integer

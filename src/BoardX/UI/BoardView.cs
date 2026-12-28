@@ -111,12 +111,12 @@ public sealed class BoardView : BSMLResourceViewController
         if (_visible && load) StartLoad(false);
     }
 
-    internal void SetPointsColumns(PointsColumns columns)
+    internal void SetPointsColumns(PointsColumns columns, bool estimatePoints)
     {
         _pointsColumns = columns;
         if (_session != null)
         {
-            var load = _session.SetPointsColumnsAsync(columns);
+            var load = _session.SetPointsColumnsAsync(columns, estimatePoints);
             if (_visible && !_session.TableLoad.IsCompleted) LoadStarted?.Invoke(_session.TableLoad);
             _ = ObserveAsync(load);
         }

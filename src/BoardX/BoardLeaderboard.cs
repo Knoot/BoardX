@@ -92,7 +92,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _friendsHideNa = settings.ScoreSaberFriendsHideNa;
         _hiddenBeatLeaderPlayers = new HashSet<string>((settings.HiddenBeatLeaderPlayers ?? "")
             .Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries), StringComparer.Ordinal);
-        _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns),
+        _columnSettings = new ColumnSettings(settings, columns => _view?.SetPointsColumns(columns, settings.EstimatePoints),
             visible => _view?.SetScoreVisible(visible), details => { _view?.SetDetailsColumns(details); UpdateShadowAvatars(); },
             SelectPrimary, prestige => _view?.SetPrestige(prestige));
         _menu = menu;
@@ -158,6 +158,8 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
                 _scoreSaberAuthentication.ReadFriendsAsync(_scoreSaberAuthMenu, query, page, members, map, _transport, token),
                 query => _scoreSaberAuthentication.FriendsGeneration(_scoreSaberAuthMenu, query), journal: _journal),
             AuthenticatedRatings = ReadAuthenticatedRatingsAsync,
+            EstimatePoints = settings.EstimatePoints,
+            LoadScoreSaberCurve = metadata.LoadScoreSaberCurveAsync,
             AuthenticationNeeded = () => StartAuthentication(recover: true)
         };
     }
@@ -186,7 +188,7 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _view.CanLoad = () => AcceptSelection && _journal.Mode == BoardRunMode.Normal && _scopeResolution == null
             && !_handoffPending && _replayReturn == null;
         _view.CanMaskNativeHeader = () => AcceptSelection;
-        _view.SetPointsColumns(_columnSettings.Selection);
+        _view.SetPointsColumns(_columnSettings.Selection, _columnSettings.EstimatePoints);
         _view.SetScoreVisible(_columnSettings.Score);
         _view.SetDetailsColumns(_columnSettings.Details);
         var view = _view;

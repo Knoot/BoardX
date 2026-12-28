@@ -27,6 +27,8 @@ public sealed class ColumnSettingsLayoutTests
         Assert.That(panes[1].Elements("text").Select(text => (string?)text.Attribute("text")),
             Is.EqualTo(new[] { "Rating columns", "Score columns", "Player details" }));
 
+        Assert.That(panes[0].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
+            Is.EqualTo(new[] { "estimate-points" }));
         var switches = modal.Descendants("toggle-setting").ToArray();
         Assert.That(panes[1].Elements("toggle-setting").Select(toggle => (string?)toggle.Attribute("value")),
             Is.EqualTo(new[] { "bl-pp", "ss-pp", "as-ap", "score", "time", "mistakes", "pauses", "score-modifiers", "avatars", "country", "clans" }));

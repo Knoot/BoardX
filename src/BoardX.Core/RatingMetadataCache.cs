@@ -13,7 +13,7 @@ public enum MapRanking { Unknown, Ranked, Unranked, Unavailable }
 
 public sealed record RatingMapKey(RatingProvider Provider, MapContext Map, string Context)
 {
-    internal const string BeatLeaderNativeContext = "native-hash-v1";
+    internal const string BeatLeaderNativeContext = "native-hash-v2";
 
     public static RatingMapKey For(RatingProvider provider, MapContext map) => new RatingMapKey(provider, map,
         provider == RatingProvider.BeatLeader ? BeatLeaderNativeContext : provider == RatingProvider.ScoreSaber ? ScoreSaberProvider.RealmContext : "ranked-category-v2");
@@ -25,6 +25,7 @@ public sealed record RatingMapMetadata(RatingMapKey Key, MapRanking Ranking, str
     int? ScoreSaberRealmId = null, long? ScoreSaberMaxScore = null, BeatLeaderMapRatings? BeatLeader = null,
     [property: JsonIgnore] bool Authenticated = false, int? BeatLeaderDifficultyId = null)
 {
+    public bool? ScoreSaberPositiveModifiers { get; init; }
     public string? AccSaberCategory { get; init; }
     internal int? LastScoreSaberRealm { get; init; }
     internal long ScoreSaberRealmRevision { get; init; }
@@ -39,12 +40,14 @@ internal readonly record struct ScoreSaberRealmContext(int? Realm, long Revision
 
 public enum BeatLeaderRatingFieldState { Missing, Null, Invalid }
 public sealed record BeatLeaderSkillRatings(double? Stars, double? Tech, double? Acc, double? Pass,
-    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableFields = null);
+    IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableFields = null,
+    double? PredictedAcc = null, double? SliderPercentage = null);
 public sealed record BeatLeaderMapRatings(int Status, BeatLeaderSkillRatings Normal,
     BeatLeaderSkillRatings? SlowerSong, BeatLeaderSkillRatings? FasterSong, BeatLeaderSkillRatings? SuperFastSong,
     IReadOnlyDictionary<string, double>? ModifierValues,
     IReadOnlyDictionary<string, BeatLeaderRatingFieldState>? UnavailableModifierValues = null,
-    IReadOnlyDictionary<string, BeatLeaderSkillRatings>? AdditionalProfiles = null);
+    IReadOnlyDictionary<string, BeatLeaderSkillRatings>? AdditionalProfiles = null,
+    int? Notes = null, double? NoteSpan = null);
 
 internal static class RatingMetadataPolicy
 {
@@ -238,6 +241,8 @@ public sealed class RatingMetadataCache
                 .Where(entry => entry.Key.Provider != RatingProvider.ScoreSaber || entry.Key.Context == ScoreSaberProvider.RealmContext
                     && (entry.ScoreSaberRealmId == ScoreSaberProvider.RealmId || entry.Ranking == MapRanking.Unavailable
                         || entry.ScoreSaberRealmId == 1 && entry.Ranking == MapRanking.Unranked && entry.Status == "unranked"))
+                .Where(entry => entry.Key.Provider != RatingProvider.ScoreSaber || entry.Ranking != MapRanking.Ranked
+                    || entry.ScoreSaberPositiveModifiers.HasValue)
                 .Take(RatingMetadataPolicy.Capacity).ToArray();
         }
         catch (Exception error) when (error is IOException || error is UnauthorizedAccessException || error is JsonException || error is ArgumentException)

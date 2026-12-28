@@ -49,6 +49,8 @@ internal sealed record ScoreOverview(RatingProvider Provider, string PlayerId, s
 
         (RatingProvider, string?) SecondaryPoints(RatingProvider provider, SecondaryCell? cell)
         {
+            if (cell?.Provider == provider && cell.EstimatedPoints is { } estimate && (!fullCombo || Details.FullCombo == true))
+                return (provider, FormatPoints(provider, estimate));
             if (cell is not { Status: SecondaryStatus.Available, Score: { Points: { } actual } score }
                 || cell.Provider != provider) return (provider, null);
             if (!fullCombo) return (provider, FormatPoints(provider, actual, ScoreDisplay.PointsMatchMarker(cell)));

@@ -69,6 +69,7 @@ public static class ScoreDisplay
             var actual = Points(cell.Provider, points);
             return (actual.Text + PointsMatchMarker(cell), actual.ColorProvider);
         }
+        if (cell.EstimatedPoints is { } estimate) return Points(cell.Provider, estimate);
         return (cell.Status switch
         {
             SecondaryStatus.Loading => "\u2026",

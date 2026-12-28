@@ -37,9 +37,12 @@ public sealed class LeaderboardSession
     private CancellationTokenSource? _beatLeaderRatingCancellation;
     private int _authenticationChange;
     internal Func<RatingMapKey, bool, CancellationToken, Task<RatingMapMetadata?>>? AuthenticatedRatings { get; set; }
+    internal Func<RatingMapMetadata, CancellationToken, Task<PointsCurve?>>? LoadScoreSaberCurve { get; init; }
+    private (RatingMapMetadata? Map, Task<PointsCurve?>? Load) _curve;
     internal Action? AuthenticationNeeded { get; set; }
     private MapContext? _ratingMap;
     private PointsColumns _pointsColumns;
+    internal bool EstimatePoints { get; set; } = true;
     private readonly Func<DateTimeOffset> _now;
     private readonly Dictionary<LeaderboardQuery, LeaderboardPage> _cache = new Dictionary<LeaderboardQuery, LeaderboardPage>();
     private readonly HashSet<Task> _pending = new HashSet<Task>();
@@ -67,9 +70,12 @@ public sealed class LeaderboardSession
     { _provider = provider; _now = now ?? (() => DateTimeOffset.UtcNow); _enricher = enricher; _personal = personal;
       _pointsColumns = pointsColumns; _metadata = metadata; _journal = journal; _blocks = blocks; _missing = missing; }
 
-    public Task SetPointsColumnsAsync(PointsColumns columns)
+    public Task SetPointsColumnsAsync(PointsColumns columns) => SetPointsColumnsAsync(columns, EstimatePoints);
+
+    internal Task SetPointsColumnsAsync(PointsColumns columns, bool estimatePoints)
     {
-        if (_pointsColumns == columns) return CheckDisplayedPersonal();
+        if (_pointsColumns == columns && EstimatePoints == estimatePoints) return CheckDisplayedPersonal();
+        EstimatePoints = estimatePoints;
         _pointsColumns = columns;
         var query = _current;
         if (!_visible || query == null) return Task.CompletedTask;
@@ -382,8 +388,24 @@ public sealed class LeaderboardSession
                 RatingsChanged?.Invoke();
             }
         }
-        return await _metadata!.ResolveAsync(key, refresh, Display, token,
+        var resolved = await _metadata!.ResolveAsync(key, refresh, Display, token,
             requireRecentScoreSaberContext: friends && key.Provider == RatingProvider.ScoreSaber);
+        if (!token.IsCancellationRequested && resolved != null) _ = CurveFor(resolved);
+        return resolved;
+    }
+
+    // Start with the map, independently of score requests. Page changes and You share the same load.
+    private Task<PointsCurve?>? CurveFor(RatingMapMetadata map)
+    {
+        if (!EstimatePoints || LoadScoreSaberCurve == null || _ratingCancellation == null || _current?.Provider != RatingProvider.BeatLeader
+            || !_current.Map.Equals(map.Key.Map) || (_pointsColumns & PointsColumns.ScoreSaber) == 0
+            || !LocalPoints.SupportsCurve(map)) return null;
+        if (ReferenceEquals(_curve.Map, map)) return _curve.Load;
+        var load = LoadScoreSaberCurve(map, _ratingCancellation.Token);
+        _curve = (map, load);
+        _pending.Add(load);
+        _ = ForgetAsync(load);
+        return load;
     }
 
     private void CancelBeatLeaderRating()
@@ -411,6 +433,7 @@ public sealed class LeaderboardSession
         _ratingCancellation = null;
         _metadata?.CancelPending();
         _ratingLoads.Clear();
+        _curve = default;
         _ratingMap = null;
         if (keepDisplay || _ratings.Count == 0) return;
         _ratings.Clear();
@@ -563,7 +586,7 @@ public sealed class LeaderboardSession
                     Enrichment = snapshot;
                     EnrichmentChanged?.Invoke(snapshot);
                 }, refresh, cts.Token, _pointsColumns, retainedEnrichment?.Rows, _metadata == null ? null : _ratingLoads,
-                    visualPageChanged: visualPageChanged);
+                    visualPageChanged: visualPageChanged, curveFor: CurveFor, estimatePoints: EstimatePoints);
             await Task.WhenAll(personalTask, enrichmentTask);
             if (!cts.IsCancellationRequested)
             {
@@ -725,7 +748,8 @@ public sealed class LeaderboardSession
                 _enrichedPersonal = Personal;
                 PersonalChanged?.Invoke(Personal);
             }, refresh, token, _pointsColumns, result.Secondary == null ? null : new[] { result.Secondary },
-                _metadata == null ? null : _ratingLoads, relativeRank: SecondaryEnricher.MidRank(page));
+                _metadata == null ? null : _ratingLoads, relativeRank: SecondaryEnricher.MidRank(page), curveFor: CurveFor,
+                estimatePoints: EstimatePoints);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception error)

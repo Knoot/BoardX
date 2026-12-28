@@ -142,7 +142,7 @@ internal sealed partial class BoardTable
             Append(ScoreDisplay.Points(_provider, _provider != RatingProvider.ScoreSaber || _scoreSaberAwardsPoints ? primaryPoints : null));
         AppendSecondary(secondary?.OtherRating);
         AppendSecondary(secondary?.AccSaber);
-        cell.text = text;
+        if (cell.text != text) cell.text = text;
 
         void AppendSecondary(SecondaryCell? value)
         {

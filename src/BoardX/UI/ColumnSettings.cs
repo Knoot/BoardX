@@ -232,6 +232,13 @@ internal sealed class ColumnSettings(BoardConfig config, Action<PointsColumns> p
         }
     }
 
+    [UIValue("estimate-points")]
+    public bool EstimatePoints
+    {
+        get => config.EstimatePoints;
+        set { if (config.EstimatePoints != value) { config.EstimatePoints = value; pointsChanged(Selection); } }
+    }
+
     [UIValue("avatars")]
     public bool Avatars
     {
