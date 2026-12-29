@@ -262,7 +262,7 @@ internal sealed partial class BoardTable
             _skills = null;
             _accAttempts = saved?.AccAttempts ?? false;
             if (IsAccSaber && keepTab == null) _accOrders = new ProfileListOptions[_pages.Length];
-            _plusOne.color = IsAccSaber ? BoardStyle.AccSaberPoints : BoardStyle.ScoreSaberPoints;
+            _plusOne.color = BoardStyle.Points(provider);
             for (var i = 6; i < 10; i++) _rankSurfaces[i].raycastTarget = IsAccSaber;
             _plusOne.text = "";
             Selected(_blButton, provider == RatingProvider.BeatLeader);
@@ -356,7 +356,9 @@ internal sealed partial class BoardTable
                     SetRanking(_global);
                     return;
                 }
-                var result = await _browser.Mini(profile, _modes, token);
+                var rankings = _browser.Mini(profile, _modes, token);
+                _ = LoadBeatLeaderPlusOne(profile, token);
+                var result = await rankings;
                 if (token.IsCancellationRequested) return;
                 _mini = result;
                 SetRanking(_global);
@@ -370,6 +372,19 @@ internal sealed partial class BoardTable
             }
         }
 
+        private void ShowPlusOne(double? value) =>
+            _plusOne.text = value is > 0 and double pp ? "+1 PP at " + pp.ToString("F2", Format) + " PP" : "";
+
+        private async Task LoadBeatLeaderPlusOne(PlayerProfileSnapshot profile, CancellationToken token)
+        {
+            try
+            {
+                var threshold = await _browser.BeatLeaderPlusOne(profile, _modes, token);
+                if (!token.IsCancellationRequested) ShowPlusOne(threshold);
+            }
+            catch (Exception error) { if (!token.IsCancellationRequested) Log(error); }
+        }
+
         private async Task LoadScoreSaber(CancellationToken token)
         {
             try
@@ -378,7 +393,7 @@ internal sealed partial class BoardTable
                 if (token.IsCancellationRequested) return;
                 _profile = data.Profile;
                 _trend = data.Trend;
-                _plusOne.text = data.PlusOne is > 0 and double pp ? "+1 PP at " + pp.ToString("F2", Format) + " PP" : "";
+                ShowPlusOne(data.PlusOne);
                 DrawTrend();
                 _mini = new MiniRankings(Array.Empty<MiniEntry>(), Array.Empty<MiniEntry>(), null);
                 _rankStatus[2] = "Loading…";

@@ -36,6 +36,56 @@ internal static class BeatLeaderProfileData
     internal const int HistorySize = 5;
     internal const int Days = 30;
 
+    internal const int CompactSize = 100;
+    internal sealed record CompactPage(int Total, double[] Points);
+
+    internal static CompactPage CompactPoints(string json, int page)
+    {
+        var root = ScoreJson.Read(json);
+        if (root["metadata"] is not JObject meta || meta.Value<int?>("page") != page
+            || meta.Value<int?>("itemsPerPage") != CompactSize || meta.Value<int?>("total") is not int total
+            || total < 0 || root["data"] is not JArray rows || rows.Count != Math.Min(CompactSize, total - (page - 1) * CompactSize))
+            throw new JsonException("Invalid BeatLeader compact page.");
+        var points = new double[rows.Count];
+        for (var i = 0; i < rows.Count; i++)
+            points[i] = ScoreJson.FiniteNumber(rows[i]["score"]?["pp"]) ?? throw new JsonException("Missing score PP.");
+        return new(total, points);
+    }
+
+    // Inserting a new score at index i shifts the whole tail down by one weight.
+    // Its gain is x * decay^i - (1 - decay) * (total - weighted prefix).
+    internal static double? PlusOne(IReadOnlyList<double> points, int count, double total)
+    {
+        const double decay = 0.965;
+        if (points.Count == 0 || total <= 0) return null;
+        double prefix = 0, weight = 1;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var pp = points[i];
+            if (i > 0 && pp > points[i - 1]) throw new JsonException("Unsorted BeatLeader scores.");
+            prefix += pp * weight;
+            weight *= decay;
+        }
+
+        // Totals are rounded by BL. Reject a stale or unrelated total outside the possible tail.
+        var maxTail = points[points.Count - 1] * weight * (1 - Math.Pow(decay, count - points.Count)) / (1 - decay);
+        var tolerance = Math.Max(0.001, total * 0.00001);
+        if (prefix > total + tolerance || prefix + maxTail < total - tolerance)
+            throw new JsonException("BeatLeader total does not match the compact scores.");
+        // With the full list there is no need to propagate rounding from the profile.
+        var tail = points.Count == count ? prefix : total;
+        weight = 1;
+        foreach (var pp in points)
+        {
+            var candidate = (1 + (1 - decay) * tail) / weight;
+            if (candidate >= pp) return candidate;
+            tail -= pp * weight;
+            weight *= decay;
+        }
+        // Only a complete list proves that the score would be inserted last.
+        return points.Count == count ? 1 / weight : null;
+    }
+
     internal static string MiniPath(PlayerProfileSnapshot player, RankingModes modes, bool friends) =>
         FormattableString.Invariant($"minirankings?rank={player.GlobalRank}&leaderboardContext={modes.ContextParameter}&country={Uri.EscapeDataString(player.Country ?? "")}&countryRank={player.CountryRank ?? 0}&friends={(friends ? "true" : "false")}");
 

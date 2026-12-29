@@ -36,6 +36,28 @@ internal sealed partial class PlayerProfileBrowser(LeaderboardHttpTransport tran
     internal Task<PlayerProfileSnapshot> Profile(string id, CancellationToken token) =>
         profiles.GetAsync(BL, id, PlayerProfileRequest.Open, token);
 
+    internal async Task<double?> BeatLeaderPlusOne(PlayerProfileSnapshot player, RankingModes modes, CancellationToken token)
+    {
+        if (player.Provider != BL || player.State != PlayerProfileState.Available || player.Context != modes.ContextName
+            || player.Total is not (> 0 and double total)) return null;
+        var path = Api + "player/" + Uri.EscapeDataString(player.PlayerId) + "/scores/compact";
+        var scope = FormattableString.Invariant($"plusOne:{total:R}");
+        var points = new List<double>(CompactSize);
+        int? count = null;
+        // At position 300 even a 40,000 PP score contributes less than 1 PP.
+        for (var page = 1; page <= 3; page++)
+        {
+            var url = path + FormattableString.Invariant($"?type=ranked&sortBy=pp&order=desc&count={CompactSize}&page={page}&leaderboardContext={modes.ContextParameter}");
+            var batch = await Fetch(url, "profileThreshold", json => CompactPoints(json, page), token, scope);
+            if (count.HasValue && count != batch.Total) return null;
+            count = batch.Total;
+            points.AddRange(batch.Points);
+            var result = PlusOne(points, batch.Total, total);
+            if (result != null || points.Count == batch.Total) return result;
+        }
+        return null;
+    }
+
     internal async Task<MiniRankings> Mini(PlayerProfileSnapshot player, RankingModes modes, CancellationToken token)
     {
         var publicPath = MiniPath(player, modes, false);

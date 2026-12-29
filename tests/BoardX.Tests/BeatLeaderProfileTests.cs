@@ -548,6 +548,108 @@ public sealed class BeatLeaderProfileTests
         Assert.That(count, Is.EqualTo(2));
     });
 
+    private static double Weighted(IEnumerable<double> points) =>
+        points.OrderByDescending(value => value).Select((value, i) => value * Math.Pow(.965, i)).Sum();
+
+    [TestCase(1)]
+    [TestCase(5)]
+    [TestCase(100)]
+    [TestCase(135)]
+    [TestCase(900)]
+    public void PlusOneAccountsForDisplacedScores(int count)
+    {
+        var scores = Enumerable.Range(0, count).Select(i => 430.0 * Math.Pow(.997, i)).ToArray();
+        var total = Weighted(scores);
+        var threshold = PlusOne(scores.Take(100).ToArray(), count, total);
+        if (count == 135)
+        {
+            // Even inserting at the very end gains 1 PP. The first page cannot prove that.
+            Assert.That(threshold, Is.Null);
+            threshold = PlusOne(scores, count, total);
+            Assert.That(threshold, Is.EqualTo(1 / Math.Pow(.965, count)).Within(1e-8));
+        }
+        Assert.That(threshold, Is.Positive);
+        Assert.That(Weighted(scores.Append(threshold!.Value)) - total, Is.EqualTo(1).Within(1e-8));
+    }
+
+    [Test]
+    public void PlusOneRejectsIncompleteAndMismatchedResults()
+    {
+        Assert.That(PlusOne(Array.Empty<double>(), 0, 100), Is.Null);
+        Assert.Throws<JsonException>(() => PlusOne(new[] { 50.0, 60 }, 2, 106));
+        Assert.Throws<JsonException>(() => PlusOne(new[] { 100.0 }, 1, 300));
+        Assert.Throws<JsonException>(() => PlusOne(new[] { 100.0 }, 2, 50));
+        Assert.Throws<JsonException>(() => CompactPoints(CompactJson(1, 2, new[] { 22.0 }), 1));
+        Assert.Throws<JsonException>(() => CompactPoints(CompactJson(1, 1, new[] { 22.0 }), 2));
+        Assert.Throws<JsonException>(() => CompactPoints(CompactJson(1, 1, new[] { -1.0 }), 1));
+    }
+
+    private static string CompactJson(int page, int total, IEnumerable<double> scores) =>
+        JsonConvert.SerializeObject(new
+        {
+            metadata = new { page, itemsPerPage = 100, total },
+            data = scores.Select(pp => new { score = new { pp } })
+        });
+
+    [Test]
+    public void PlusOneOnlyRequestsMoreScoresWhenNeededAndSeparatesContexts() => CoreTests.OwnerThread.Run(async () =>
+    {
+        var scores = Enumerable.Repeat(250d, 100).Append(10d).ToArray();
+        var calls = new List<string>();
+        using var client = new HttpClient(new Handler((uri, _) =>
+        {
+            calls.Add(uri.PathAndQuery);
+            var page = uri.Query.Contains("page=2") ? 2 : 1;
+            var list = uri.Query.Contains("leaderboardContext=4") ? new[] { 200.0 } : scores;
+            return Task.FromResult(CompactJson(page, list.Length, list.Skip(100 * (page - 1)).Take(100)));
+        }));
+        using var transport = new LeaderboardHttpTransport(client);
+        using var auth = new BeatLeaderAuthentication(_ => { });
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var player = new PlayerProfileSnapshot(RatingProvider.BeatLeader, "42", PlayerProfileState.Available,
+            DateTimeOffset.UtcNow, Total: Weighted(scores), Context: "General");
+        var result = await browser.BeatLeaderPlusOne(player, Modes, default);
+        Assert.That(Weighted(scores.Append(result!.Value)) - player.Total, Is.EqualTo(1).Within(1e-8));
+        Assert.That(calls, Has.Count.EqualTo(2));
+        Assert.That(calls[0], Is.EqualTo("/player/42/scores/compact?type=ranked&sortBy=pp&order=desc&count=100&page=1&leaderboardContext=General"));
+        Assert.That(await browser.BeatLeaderPlusOne(player, Modes, default), Is.EqualTo(result));
+        var classic = new RankingModes("standard", 2);
+        Assert.That(await browser.BeatLeaderPlusOne(player, classic, default), Is.Null);
+        Assert.That(await browser.BeatLeaderPlusOne(player with { Total = null }, Modes, default), Is.Null);
+        Assert.That(await browser.BeatLeaderPlusOne(player with { State = PlayerProfileState.Stale }, Modes, default), Is.Null);
+        Assert.That(calls, Has.Count.EqualTo(2));
+        var other = player with { Total = 200, Context = classic.ContextName };
+        Assert.That(await browser.BeatLeaderPlusOne(other, classic, default), Is.EqualTo(1 / .965).Within(1e-9));
+        Assert.That(calls, Has.Count.EqualTo(3));
+        Assert.That(calls.Last(), Does.EndWith("leaderboardContext=4"));
+    });
+
+    [Test, Explicit("Read-only public BeatLeader profile and compact scores.")]
+    public async Task LiveBeatLeaderPlusOne()
+    {
+        using var client = new HttpClient();
+        using var transport = new LeaderboardHttpTransport(client);
+        using var auth = new BeatLeaderAuthentication(_ => { });
+        var profiles = new PlayerProfileService(transport);
+        var browser = new PlayerProfileBrowser(transport, auth, profiles);
+        var owner = Environment.GetEnvironmentVariable("BOARDX_TEST_PUBLIC_BL_ID");
+        if (string.IsNullOrEmpty(owner))
+        {
+            var top = await transport.GetAsync(RatingProvider.BeatLeader,
+                "https://api.beatleader.com/v2/players?page=1&count=1&sortBy=pp&order=desc", default);
+            owner = ScoreJson.Id(ScoreJson.Read(top)["data"]![0]!["id"]);
+        }
+        profiles.SetAccount(owner);
+        foreach (var mode in new[] { Modes, new RankingModes("standard", 2), new RankingModes("fs", 2), new RankingModes("dnc", 2) })
+        {
+            profiles.SetModes(mode);
+            var player = await browser.Profile(owner, default);
+            var result = await browser.BeatLeaderPlusOne(player, mode, default);
+            TestContext.WriteLine($"{mode.ContextName}: {result:F4}");
+            if (mode == Modes) Assert.That(result, Is.Positive);
+        }
+    }
+
     [Test, Explicit("Public BL endpoints only. Does not sign in or download replays.")]
     public async Task LiveBeatLeaderProfile()
     {
