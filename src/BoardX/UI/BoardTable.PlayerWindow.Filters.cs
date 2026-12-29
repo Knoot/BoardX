@@ -17,7 +17,8 @@ internal sealed partial class BoardTable
         private ProfileListOptions _filters, _historyOrder;
         private ProfileListOptions ActiveOrder => InHistory ? _historyOrder : _filters;
         private Button _sort = null!, _direction = null!, _song = null!, _min = null!, _max = null!, _reset = null!;
-        private Button _onlyReplays = null!;
+        private Image _sortArrow = null!;
+        private Button _onlyReplays = null!, _accScoresButton = null!, _accAttemptsButton = null!;
         private TMP_Text _historyLabel = null!;
         private RectTransform? _sortMenu;
         private RectTransform _sortPanel = null!;
@@ -29,7 +30,7 @@ internal sealed partial class BoardTable
         {
             const float y = 47.55f, h = 4.35f;
             _sort = Control("Date", 1, y, 17, h, OpenSortMenu);
-            var arrow = _table._graphics.Panel((RectTransform)_sort.transform, null, BoardStyle.Accent);
+            var arrow = _sortArrow = _table._graphics.Panel((RectTransform)_sort.transform, null, BoardStyle.Accent);
             arrow.sprite = _table._icons.Get("next");
             arrow.preserveAspect = true;
             Box(arrow.rectTransform, 14, 1.15f, 2, 2, 17);
@@ -43,17 +44,27 @@ internal sealed partial class BoardTable
             _onlyReplays = Control("Replays only", 54.5f, y, 25.1f, h, () =>
                 ApplyOptions(ActiveOrder with { ReplaysOnly = !ActiveOrder.ReplaysOnly }));
             _reset = Control("Reset filters and sort", 80.1f, y, 4.9f, h, () => ApplyOptions(default), "close");
+            _accScoresButton = Control("Scores", 27, y, 26, h, () => SwitchHistory(false));
+            _accAttemptsButton = Control("Attempts", 53.5f, y, 26.1f, h, () => SwitchHistory(true));
             _historyLabel = Label("Attempt history", 27, y, 52.6f, h, 2.3f, TextAlignmentOptions.Center, BoardStyle.Secondary);
             _historyLabel.gameObject.SetActive(false);
         }
 
         private static TMP_Text Caption(Button button) => button.transform.GetChild(0).GetComponent<TMP_Text>();
 
+        private bool AccPlays => IsAccSaber && (InHistory ? _accAttempts : _tab == ProfileList.Attempts);
+        private string SortName(ProfileSort sort) => !IsAccSaber ? sort.ToString() : sort switch
+        {
+            ProfileSort.PP => "AP", ProfileSort.Stars => "Complexity", _ => sort.ToString()
+        };
+
         private void UpdateFilters()
         {
             var options = ActiveOrder;
             var sort = options.SortFor(_tab);
-            Caption(_sort).text = sort.ToString();
+            Caption(_sort).text = SortName(sort);
+            _sort.interactable = !AccPlays;
+            _sortArrow.gameObject.SetActive(!AccPlays);
             _direction.interactable = !IsScoreSaber || sort == ProfileSort.Date;
             Caption(_direction).text = !_direction.interactable ? "Desc" : IsScoreSaber || sort == ProfileSort.Relevance
                 ? (options.Ascending ? "Oldest" : "Newest")
@@ -61,10 +72,18 @@ internal sealed partial class BoardTable
             Selected(_direction, options.Ascending && _direction.interactable);
             if (!_direction.interactable) Caption(_direction).color = BoardStyle.Secondary;
             SetControl(_reset, options != default);
-            _historyLabel.gameObject.SetActive(InHistory);
-            _song.gameObject.SetActive(!InHistory);
-            _min.gameObject.SetActive(!InHistory && !IsScoreSaber);
-            _max.gameObject.SetActive(!InHistory && !IsScoreSaber);
+            var switching = IsAccSaber && InHistory;
+            _accScoresButton.gameObject.SetActive(switching);
+            _accAttemptsButton.gameObject.SetActive(switching);
+            Selected(_accScoresButton, !_accAttempts);
+            Selected(_accAttemptsButton, _accAttempts);
+            _historyLabel.gameObject.SetActive(InHistory && !IsAccSaber || AccPlays && !InHistory);
+            _historyLabel.text = AccPlays ? "All categories" : "Attempt history";
+            _song.gameObject.SetActive(!InHistory && !AccPlays);
+            var bounds = !InHistory && (!IsAccSaber && !IsScoreSaber || _tab == ProfileList.Missing);
+            Box((RectTransform)_song.transform, 27, 47.55f, IsAccSaber && !bounds ? 52.6f : 27, 4.35f);
+            _min.gameObject.SetActive(bounds);
+            _max.gameObject.SetActive(bounds);
             _onlyReplays.gameObject.SetActive(IsScoreSaber);
             Selected(_onlyReplays, options.ReplaysOnly);
             Box(_historyLabel.rectTransform, 27, 47.55f, IsScoreSaber ? 27 : 52.6f, 4.35f);
@@ -103,13 +122,19 @@ internal sealed partial class BoardTable
                 }
             }
             var count = (int)ActiveOrder.LastSortFor(IsScoreSaber || InHistory ? ProfileList.Current : _tab) + 1;
-            Box(_sortPanel, .65f, 51.95f, 17.7f, count * 4.9f + .35f);
+            if (IsAccSaber) count = InHistory ? 3 : 4;
+            var visible = 0;
             for (var i = 0; i < _choices.Length; i++)
             {
                 var item = _choices[i];
-                item.gameObject.SetActive(i < count);
+                var available = i < count && (_tab != ProfileList.Missing || (ProfileSort)i is ProfileSort.Date or ProfileSort.Stars);
+                item.gameObject.SetActive(available);
+                if (!available) continue;
+                Caption(item).text = SortName((ProfileSort)i);
+                Box((RectTransform)item.transform, 1, 52.25f + visible++ * 4.9f, 17, 4.65f);
                 Selected(item, ActiveOrder.SortFor(_tab) == (ProfileSort)i);
             }
+            Box(_sortPanel, .65f, 51.95f, 17.7f, visible * 4.9f + .35f);
             _sortMenu.SetAsLastSibling();
             _sortMenu.gameObject.SetActive(true);
         }
@@ -168,7 +193,8 @@ internal sealed partial class BoardTable
             else
             {
                 _filters = next;
-                Array.Clear(_pages, 0, _pages.Length);
+                if (IsAccSaber) _pages[(int)_tab] = 0;
+                else Array.Clear(_pages, 0, _pages.Length);
             }
             BeginList(filterChanged: true);
         }

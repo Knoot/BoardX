@@ -7,7 +7,7 @@ using Newtonsoft.Json.Linq;
 
 namespace BoardX.Core;
 
-internal enum ProfileList { All, Ranked, Attempts, Current }
+internal enum ProfileList { All, Ranked, Attempts, Current, Missing }
 internal sealed record MiniEntry(string Id, string Name, int Rank, double Pp);
 internal sealed record MiniRankings(MiniEntry[] Global, MiniEntry[] Country, MiniEntry[]? Friends)
 {
@@ -21,10 +21,14 @@ internal sealed record ProfileChart(string Id, MapContext Map, string Title, str
 internal sealed record ProfilePlay(ProfileChart Chart, DateTimeOffset? Date, double? Accuracy,
     double? Points, string? Outcome, double? Seconds, ScoreOverview? Replay, double? FcAccuracy, double? FcPp)
 {
+    internal AccReplay? AccReplay { get; init; }
     internal MissingAttemptReplay? MissingReplay { get; init; }
 }
 internal sealed record MissingAttemptReplay(string Owner, int BaseScore, string? ScoreId, string? Modifiers, Uri? Link);
-internal sealed record ProfilePage(int Total, ProfilePlay[] Plays);
+internal sealed record ProfilePage(int Total, ProfilePlay[] Plays)
+{
+    internal AccMapRow[]? AccMaps { get; init; }
+}
 
 internal static class BeatLeaderProfileData
 {
@@ -157,7 +161,7 @@ internal static class BeatLeaderProfileData
             ? string.Empty : null;
     }
 
-    private static bool TrustedReplay(Uri? uri) => uri is { IsDefaultPort: true,
+    internal static bool TrustedReplay(Uri? uri) => uri is { IsDefaultPort: true,
         Host: "api.beatleader.com" or "cdn.replays.beatleader.com" or "replays.beatleader.com" };
 
     internal static SecondaryScore PersonalReplayScore(SecondaryQuery query, string leaderboardId, string json)

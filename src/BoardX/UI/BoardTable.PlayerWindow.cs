@@ -68,11 +68,12 @@ internal sealed partial class BoardTable
         private static readonly CultureInfo Format = CultureInfo.InvariantCulture;
         private static readonly Color32 Purple = BoardStyle.BeatLeaderPoints;
         private readonly BoardTable _table;
-        private readonly Button _blButton, _ssButton;
+        private readonly Button _blButton, _ssButton, _asButton;
+        private readonly TMP_Text _pointsTitle, _rightTitle, _rightCaption;
         private readonly TMP_Text _plusOne;
         private RatingProvider _provider;
         private bool IsScoreSaber => _provider == RatingProvider.ScoreSaber;
-        private readonly string?[] _ssRankStatus = new string?[3];
+        private readonly string?[] _rankStatus = new string?[3];
         private readonly PlayerProfileBrowser _browser;
         private readonly RectTransform _root;
         private readonly TMP_Text _context, _status, _pageText, _country;
@@ -146,16 +147,19 @@ internal sealed partial class BoardTable
 
             Label("BoardX", 2, .65f, 11, 4.8f, 3.1f).fontStyle = FontStyles.Bold;
             _context = Label("", 14, .65f, 17, 4.8f, 2.2f, color: BoardStyle.Secondary);
-            _blButton = Control("BL", 32, .65f, 10.7f, 4.8f, () => SwitchProvider(RatingProvider.BeatLeader));
-            _ssButton = Control("SS", 43.3f, .65f, 10.7f, 4.8f, () => SwitchProvider(RatingProvider.ScoreSaber));
+            _blButton = Control("BL", 32, .65f, 7, 4.8f, () => SwitchProvider(RatingProvider.BeatLeader));
+            _ssButton = Control("SS", 39.5f, .65f, 7, 4.8f, () => SwitchProvider(RatingProvider.ScoreSaber));
+            _asButton = Control("AS", 47, .65f, 7, 4.8f, () => SwitchProvider(RatingProvider.AccSaberReloaded));
             _plusOne = Label("", 55, .65f, 24.5f, 4.8f, 2.2f, TextAlignmentOptions.Center, BoardStyle.ScoreSaberPoints);
             Control("Close profile", 80.5f, .8f, 4.5f, 4.5f, table.ClosePlayerWindow, "close");
+            _pointsTitle = null!;
             for (var i = 0; i < 2; i++)
             {
                 var x = 1 + i * 42.4f;
                 var tint = i == 0 ? Purple : BoardStyle.Accent;
                 var panel = Panel(x, 6.1f, 41.6f, 15.7f, BoardStyle.Surface);
-                Label(i == 0 ? "Total PP" : "Global rank", x+1.3f, 6.15f, 23, 2.9f, color: BoardStyle.Secondary);
+                var title = Label(i == 0 ? "Total PP" : "Global rank", x+1.3f, 6.15f, 23, 2.9f, color: BoardStyle.Secondary);
+                if (i == 0) _pointsTitle = title;
                 Label("30 days", x+29, 6.15f, 11.3f, 2.9f, 2, TextAlignmentOptions.MidlineRight, BoardStyle.Secondary);
                 _numbers[i] = Label("", x+1.3f, 9.05f, 18, 3.95f, 3.65f);
                 _numbers[i].fontStyle = FontStyles.Bold;
@@ -195,13 +199,14 @@ internal sealed partial class BoardTable
             _rankButtons[0] = Control("Country", 1.3f, 22.45f, 12, 3.6f, () => SetRanking(false));
             _rankButtons[1] = Control("Global", 13.6f, 22.45f, 11, 3.6f, () => SetRanking(true));
             _country = Label("", 25, 22.35f, 16.5f, 3.8f, 2, TextAlignmentOptions.MidlineRight, BoardStyle.Secondary);
-            Label("Friends", 44.4f, 22.35f, 15, 3.8f, 2.4f);
-            Label("Global rank · PP", 59, 22.35f, 25, 3.8f, 2, TextAlignmentOptions.MidlineRight, BoardStyle.Secondary);
+            _rightTitle = Label("Friends", 44.4f, 22.35f, 15, 3.8f, 2.4f);
+            _rightCaption = Label("Global rank · PP", 59, 22.35f, 25, 3.8f, 2, TextAlignmentOptions.MidlineRight, BoardStyle.Secondary);
+            BindCategories();
             var names = new[] { "All Scores", "Ranked", "Attempts", "Current" };
             for (var i = 0; i < _tabs.Length; i++)
             {
                 var index = i;
-                _tabs[i] = Control(names[i], 1 + i * 21.15f, 42.85f, 20.55f, 4.2f, () => SelectTab((ProfileList)index));
+                _tabs[i] = Control(names[i], 1 + i * 21.15f, 42.85f, 20.55f, 4.2f, () => SelectTab(TabAt(index)));
             }
             CreateFilters();
             CreateRows();
@@ -221,9 +226,9 @@ internal sealed partial class BoardTable
 
         internal ProfileReplayState? Capture(ScoreOverview score)
         {
-            if (!Visible || _origin == null || score.Provider != _provider || _id != score.PlayerId || _history == null
+            if (!Visible || _origin == null || (!IsAccSaber && score.Provider != _provider) || _id != score.PlayerId || _history == null
                 || !_history.Map.Equals(score.Map)) return null;
-            return new(_origin, _id, _global, _tab, _pages, _history, _historyPage, _filters, _historyOrder, _provider);
+            return new(_origin, _id, _global, _tab, _pages, _history, _historyPage, _filters, _historyOrder, _provider, _category, _accAttempts);
         }
 
         internal void Open(ProfileReplayState? saved)
@@ -234,6 +239,7 @@ internal sealed partial class BoardTable
             _id = _table._profileProgressOwner ?? _table.LocalReplayPlayer?.Invoke() ?? "";
             _root.SetAsLastSibling();
             _root.gameObject.SetActive(true);
+            _category = saved?.Category ?? AccCategory.Overall;
             ShowProvider(saved?.Provider ?? RatingProvider.BeatLeader, saved);
         }
 
@@ -244,41 +250,53 @@ internal sealed partial class BoardTable
             ShowProvider(provider, null);
         }
 
-        private void ShowProvider(RatingProvider provider, ProfileReplayState? saved)
+        private void ShowProvider(RatingProvider provider, ProfileReplayState? saved, ProfileList? keepTab = null)
         {
             _life = new CancellationTokenSource();
             _provider = provider;
-            _context.text = IsScoreSaber ? _modes.RealmName : _modes.ContextName;
+            _context.text = IsAccSaber ? _category.ToString() : IsScoreSaber ? _modes.RealmName : _modes.ContextName;
+            _pointsTitle.text = IsAccSaber ? "Total AP" : "Total PP";
+            _rightTitle.text = IsAccSaber ? "Category" : "Friends";
+            _rightCaption.text = IsAccSaber ? "Select category" : "Global rank · PP";
+            _accSummary = null;
+            _skills = null;
+            _accAttempts = saved?.AccAttempts ?? false;
+            if (IsAccSaber && keepTab == null) _accOrders = new ProfileListOptions[_pages.Length];
+            _plusOne.color = IsAccSaber ? BoardStyle.AccSaberPoints : BoardStyle.ScoreSaberPoints;
+            for (var i = 6; i < 10; i++) _rankSurfaces[i].raycastTarget = IsAccSaber;
             _plusOne.text = "";
-            Selected(_blButton, !IsScoreSaber);
+            Selected(_blButton, provider == RatingProvider.BeatLeader);
+            Selected(_asButton, IsAccSaber);
+            Caption(_asButton).color = BoardStyle.AccSaberPoints;
             Selected(_ssButton, IsScoreSaber);
             Caption(_blButton).color = Purple;
             Caption(_ssButton).color = BoardStyle.ScoreSaberPoints;
-            var color = IsScoreSaber ? BoardStyle.ScoreSaberPoints : Purple;
+            var color = BoardStyle.Points(provider);
             _graphs[0].color = color;
             for (var i = 0; i < 10; i++) _ranks[i,2].color = color;
             foreach (var row in _rows) row.Points.color = row.Difficulty.color = color;
-            Caption(_tabs[0]).text = IsScoreSaber ? "Scores" : "All Scores";
+            Caption(_tabs[0]).text = IsScoreSaber || IsAccSaber ? "Scores" : "All Scores";
+            Caption(_tabs[1]).text = IsAccSaber ? "Missing" : "Ranked";
             _tabs[1].gameObject.SetActive(!IsScoreSaber);
             var step = IsScoreSaber ? 28.2f : 21.15f;
             for (var i = 0; i < _tabs.Length; i++)
             {
-                var index = IsScoreSaber && i > 0 ? i - 1 : i;
+                var index = IsAccSaber && i == 1 ? 3 : (IsScoreSaber || IsAccSaber) && i > 0 ? i - 1 : i;
                 Box((RectTransform)_tabs[i].transform, 1 + index * step, 42.85f, step - .6f, 4.2f);
             }
-            Array.Clear(_ssRankStatus, 0, _ssRankStatus.Length);
-            _profile = IsScoreSaber ? null : _table.VerifiedBeatLeaderProfile;
+            Array.Clear(_rankStatus, 0, _rankStatus.Length);
+            _profile = provider == RatingProvider.BeatLeader ? _table.VerifiedBeatLeaderProfile : null;
             _trend = null;
             _mini = null;
             _rankingStatus = "Loading…";
-            SetRanking(saved?.Global ?? false);
+            SetRanking(saved?.Global ?? (keepTab != null && _global));
             foreach (var graph in _graphs) graph.AssignDays(Array.Empty<double?>());
             ReadDay(null);
             foreach (var start in _start) start.text = "";
             _current = _origin?.Map;
             _tabs[3].interactable = _current != null;
             _tabs[3].transform.GetChild(0).GetComponent<TMP_Text>().color = _current == null ? BoardStyle.Secondary : BoardStyle.Text;
-            _filters = saved?.Filters ?? default;
+            _filters = saved?.Filters ?? (keepTab != null ? _filters : default);
             Array.Clear(_pages, 0, _pages.Length);
             if (_id.Length == 0)
             {
@@ -290,8 +308,9 @@ internal sealed partial class BoardTable
                 return;
             }
             saved?.CopyPagesTo(_pages);
-            SelectTab(saved?.Tab ?? ProfileList.All, saved);
-            if (IsScoreSaber) _ = LoadScoreSaber(_life.Token);
+            SelectTab(saved?.Tab ?? keepTab ?? ProfileList.All, saved);
+            if (IsAccSaber) _ = LoadAccSaber(_life.Token);
+            else if (IsScoreSaber) _ = LoadScoreSaber(_life.Token);
             else
             {
                 _ = LoadTrend(_life.Token);
@@ -304,6 +323,8 @@ internal sealed partial class BoardTable
             StopProvider();
             _root.gameObject.SetActive(false);
             _origin = null;
+            _accSummary = null;
+            _skills = null;
         }
 
         private void StopProvider()
@@ -360,9 +381,9 @@ internal sealed partial class BoardTable
                 _plusOne.text = data.PlusOne is > 0 and double pp ? "+1 PP at " + pp.ToString("F2", Format) + " PP" : "";
                 DrawTrend();
                 _mini = new MiniRankings(Array.Empty<MiniEntry>(), Array.Empty<MiniEntry>(), null);
-                _ssRankStatus[2] = "Loading…";
+                _rankStatus[2] = "Loading…";
                 SetRanking(_global);
-                await LoadScoreSaberRanks(2, data.Profile, token);
+                await LoadProfileRanks(2, data.Profile, token);
             }
             catch (Exception error)
             {
@@ -375,15 +396,16 @@ internal sealed partial class BoardTable
         }
 
         // Load the other public ranking only when the player selects it.
-        private async Task LoadScoreSaberRanks(int group, PlayerProfileSnapshot profile, CancellationToken token)
+        private async Task LoadProfileRanks(int group, PlayerProfileSnapshot profile, CancellationToken token)
         {
-            _ssRankStatus[group] = "Loading…";
+            _rankStatus[group] = "Loading…";
             try
             {
                 var rows = group == 2 ? await _browser.ScoreSaberFriends(profile, _modes, token)
+                    : IsAccSaber ? await _browser.AccRanks(profile, _category, group == 1, token)
                     : await _browser.ScoreSaberRanks(profile, _modes, group == 1, token);
                 if (token.IsCancellationRequested || _mini == null) return;
-                _ssRankStatus[group] = "";
+                _rankStatus[group] = "";
                 if (group == 2) _mini = _mini with { Friends = rows };
                 else if (group == 1) _mini = _mini with { Global = rows! };
                 else _mini = _mini with { Country = rows! };
@@ -391,28 +413,29 @@ internal sealed partial class BoardTable
             catch (Exception error)
             {
                 if (token.IsCancellationRequested) return;
-                _ssRankStatus[group] = group == 2 ? "Friends unavailable" : "Rankings unavailable";
+                _rankStatus[group] = group == 2 ? "Friends unavailable" : "Rankings unavailable";
                 Log(error);
             }
             SetRanking(_global);
         }
 
-        private void Log(Exception error) => _table.OverviewDebug?.Invoke((IsScoreSaber ? "SS" : "BL") + " profile: " + error.GetType().Name);
+        private void Log(Exception error) => _table.OverviewDebug?.Invoke((IsAccSaber ? "AS" : IsScoreSaber ? "SS" : "BL") + " profile: " + error.GetType().Name);
 
         private void SetRanking(bool global)
         {
             _global = global;
             var group = global ? 1 : 0;
-            if (IsScoreSaber && _profile != null && _life != null && _ssRankStatus[group] == null)
-                _ = LoadScoreSaberRanks(group, _profile, _life.Token);
-            var reference = IsScoreSaber ? _profile?.Total : _mini?.ReferencePoints(_id, _profile?.Total);
+            if ((IsScoreSaber || IsAccSaber) && _profile != null && _life != null && _rankStatus[group] == null)
+                _ = LoadProfileRanks(group, _profile, _life.Token);
+            var reference = IsScoreSaber || IsAccSaber ? _profile?.Total : _mini?.ReferencePoints(_id, _profile?.Total);
             Selected(_rankButtons[0], !global);
             Selected(_rankButtons[1], global);
-            _country.text = (global ? "World" : _profile?.Country ?? "—") + " · PP";
+            _country.text = (global ? "World" : _profile?.Country ?? "—") + (IsAccSaber ? " · AP" : " · PP");
             for (var side = 0; side < 2; side++)
             {
+                if (IsAccSaber && side == 1) { ShowCategories(); continue; }
                 var list = side == 1 ? _mini?.Friends : global ? _mini?.Global : _mini?.Country;
-                var status = _ssRankStatus[side == 1 ? 2 : group];
+                var status = _rankStatus[side == 1 ? 2 : group];
                 _messages[side].text = _mini == null ? _rankingStatus : !string.IsNullOrEmpty(status) ? status
                     : list == null ? "Friends unavailable"
                     : list.Length == 0 ? "No entries" : "";
@@ -424,6 +447,7 @@ internal sealed partial class BoardTable
                     _rankSurfaces[row].color = own ? BoardStyle.You : i % 2 == 0 ? BoardStyle.Surface : BoardStyle.Alternate;
                     _ranks[row,0].text = item == null ? "" : "#" + item.Rank;
                     _ranks[row,0].color = own ? BoardStyle.Accent : BoardStyle.Secondary;
+                    _ranks[row,1].color = BoardStyle.Text;
                     _ranks[row,1].text = item?.Name ?? "";
                     _ranks[row,2].text = item?.Pp.ToString("N2", Format) ?? "";
                     var difference = item?.Pp - reference;

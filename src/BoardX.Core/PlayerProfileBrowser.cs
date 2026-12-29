@@ -9,7 +9,7 @@ using static BoardX.Core.BeatLeaderProfileData;
 namespace BoardX.Core;
 
 // The menu thread owns this short-lived cache. Only decoded profile data is retained.
-internal sealed class PlayerProfileBrowser(LeaderboardHttpTransport transport, BeatLeaderAuthentication auth,
+internal sealed partial class PlayerProfileBrowser(LeaderboardHttpTransport transport, BeatLeaderAuthentication auth,
     PlayerProfileService profiles, Func<RatingMapKey, bool, CancellationToken, Task<RatingMapMetadata?>>? readRatings = null)
 {
     private const RatingProvider SS = RatingProvider.ScoreSaber;

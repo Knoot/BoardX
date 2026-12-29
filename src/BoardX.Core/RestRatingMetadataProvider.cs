@@ -99,14 +99,7 @@ public sealed class RestRatingMetadataProvider
             ReadCount(match["statistics"]?["totalScores"]),
             match.Value<string>("blLeaderboardId") ?? match.Value<string>("ssLeaderboardId"))
         {
-            AccSaberCategory = (match["categoryId"]?.Type == JTokenType.String
-                ? match.Value<string>("categoryId")?.ToLowerInvariant() : null) switch
-            {
-                "b0000000-0000-0000-0000-000000000001" => "True",
-                "b0000000-0000-0000-0000-000000000002" => "Standard",
-                "b0000000-0000-0000-0000-000000000003" => "Tech",
-                _ => null
-            }
+            AccSaberCategory = AccSaberProfileData.CategoryName(ScoreJson.ReadString(match["categoryId"])?.ToLowerInvariant())
         };
     }
 
