@@ -27,6 +27,48 @@ public sealed class ScoreSaberAuthenticationTests
     [TestCase("foreignMember")]
     [TestCase("ownerChanged")]
     [TestCase("unauthorized")]
+    [TestCase("friendsChanged")]
+    public void ProfileFriendsAreScopedToTheGameSession(string scenario) => CoreTests.OwnerThread.Run(async () =>
+    {
+        var server = new Server();
+        using var auth = server.Create();
+        using var client = new HttpClient(server.Handler());
+        using var transport = new LeaderboardHttpTransport(client) { ScoreSaberCooldown = auth.Cooldown };
+        var changed = false;
+        var menu = server.Open(auth, friends: owner => changed ? Snapshot(owner, AnotherFriend) : Snapshot(owner, AnotherFriend, Friend));
+        var player = new PlayerProfileSnapshot(RatingProvider.ScoreSaber, Owner, PlayerProfileState.Available,
+            server.Now, GlobalRank: 10);
+        Task<MiniEntry[]?> Load() => auth.ReadProfileFriendsAsync(menu, player, Map.Modes, transport, Token);
+        Assert.That(await Load(), Is.Null);
+        await auth.StartAsync(menu);
+        if (scenario == "friendsChanged")
+        {
+            changed = true;
+            Assert.That(await Load(), Is.Null);
+            Assert.That(server.Requests, Has.Count.EqualTo(1));
+            return;
+        }
+        server.ViewerBody = JObject.FromObject(new
+        {
+            metadata = new { page = 1, itemsPerPage = 100, totalItems = 1 },
+            data = new[] { new { id = scenario == "foreignMember" ? OtherOwner : Friend, name = "Test",
+                stats = new { realmId = 2, rank = 11, totalPP = 200 } } }
+        });
+        if (scenario == "ownerChanged") server.Intercept = (_, _) => { server.Identity = OtherOwner; return null; };
+        if (scenario == "unauthorized") server.ViewerStatus = 401;
+        if (scenario == "success") Assert.That((await Load())!.Single().Id, Is.EqualTo(Friend));
+        else if (scenario == "foreignMember")
+            await Assert.ThatAsync(async () => await Load(), Throws.TypeOf<ProviderException>());
+        else Assert.That(await Load(), Is.Null);
+        var request = server.Requests.Last();
+        Assert.That(request.Uri.AbsoluteUri, Is.EqualTo("https://scoresaber.com/api/v2/players?realmId=2&pivot=friends&sort=rank&sortDirection=asc&page=1&limit=100"));
+        Assert.That((request.Session, request.Key), Is.EqualTo((SessionId, Key)));
+    });
+
+    [TestCase("success")]
+    [TestCase("foreignMember")]
+    [TestCase("ownerChanged")]
+    [TestCase("unauthorized")]
     public void FriendsUsesPpv3AndOnlyThePostedMembership(string scenario) => CoreTests.OwnerThread.Run(async () =>
     {
         var server = new Server();

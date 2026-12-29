@@ -114,7 +114,8 @@ internal sealed partial class BoardTable
             }
             if (_rows[i].Play == null) return;
             _history = _rows[i].Play!.Chart;
-            _historyOrder = default;
+            _historyOrder = IsScoreSaber && _filters.ReplaysOnly
+                ? new ProfileListOptions(ProfileSort.Date, ReplaysOnly: true) : default;
             _historyPage = 0;
             BeginList();
         }
@@ -124,7 +125,7 @@ internal sealed partial class BoardTable
             var current = _requestedPage ?? PageIndex;
             var index = button switch { 0 => 0, 1 => current - 1, 2 => current + 1, _ => _lastPage };
             if (index < 0 || index > _lastPage || index == current) return;
-            if (InHistory)
+            if (InHistory && !IsScoreSaber)
             {
                 _historyPage = index;
                 BeginList();
@@ -145,6 +146,10 @@ internal sealed partial class BoardTable
             _ = ChangePage(index, _navigationRequest.Token);
         }
 
+        private Task<ProfilePage> ReadPage(int index, CancellationToken token) => IsScoreSaber
+            ? _browser.ScoreSaberScores(_id, _modes, _tab, index + 1, ActiveOrder, _history, token)
+            : _browser.Scores(_id, _modes, _tab, index + 1, token, _filters);
+
         // Preserve the last usable rows and page until the replacement has been decoded.
         private async Task ChangePage(int index, CancellationToken token)
         {
@@ -153,7 +158,7 @@ internal sealed partial class BoardTable
             {
                 await Task.Delay(120, token);
                 token.ThrowIfCancellationRequested();
-                data = await _browser.Scores(_id, _modes, _tab, index + 1, token, _filters);
+                data = await ReadPage(index, token);
             }
             catch (Exception error)
             {
@@ -166,8 +171,13 @@ internal sealed partial class BoardTable
             }
             if (token.IsCancellationRequested) return;
             StopList();
-            _pages[(int)_tab] = index;
             ResetRows("");
+            if (_history != null)
+            {
+                _historyPage = index;
+                HistoryHeader(_history);
+            }
+            else _pages[(int)_tab] = index;
             _list = new CancellationTokenSource();
             ShowPage(data, _list.Token);
         }
@@ -244,11 +254,25 @@ internal sealed partial class BoardTable
             try
             {
                 ProfilePage data;
-                if (!InHistory)
+                if (filterChanged && (!InHistory || IsScoreSaber)) await Task.Delay(150, token);
+                token.ThrowIfCancellationRequested();
+                if (!InHistory || IsScoreSaber)
                 {
-                    if (filterChanged) await Task.Delay(150, token);
-                    token.ThrowIfCancellationRequested();
-                    data = await _browser.Scores(_id, _modes, _tab, PageIndex + 1, token, _filters);
+                    if (InHistory)
+                    {
+                        var chart = _history ?? await _browser.ResolveScoreSaber(_current!, token);
+                        if (token.IsCancellationRequested) return;
+                        _history = chart;
+                        HistoryHeader(chart);
+                    }
+                    data = await ReadPage(PageIndex, token);
+                    if (token.IsCancellationRequested) return;
+                    if (InHistory && _historyPage > ProfileReplayState.ClampHistoryPage(_historyPage, data.Total))
+                    {
+                        _historyPage = ProfileReplayState.ClampHistoryPage(_historyPage, data.Total);
+                        BeginList();
+                        return;
+                    }
                 }
                 else
                 {
@@ -283,13 +307,14 @@ internal sealed partial class BoardTable
             {
                 if (token.IsCancellationRequested) return;
                 Log(error);
-                if (!InHistory && PageIndex > 0)
+                if ((!InHistory || IsScoreSaber) && PageIndex > 0)
                 {
-                    _pages[(int)_tab] = 0;
+                    if (InHistory) _historyPage = 0;
+                    else _pages[(int)_tab] = 0;
                     BeginList();
                     return;
                 }
-                _status.text = error is ProviderException { StatusCode: 404 } ? "No BeatLeader data for this map"
+                _status.text = error is ProviderException { StatusCode: 404 } ? "No " + _provider + " data for this map"
                     : "Could not load data · select the tab to retry";
             }
         }
@@ -302,7 +327,7 @@ internal sealed partial class BoardTable
             row.Author.text = chart.Map.Difficulty.Replace("Plus", "+") + " · " + chart.Map.Mode;
             row.Surface.targetGraphic.raycastTarget = _tab != ProfileList.Current;
             if (chart.Stars > 0)
-                row.Stars.text = FormatMapRating(RatingProvider.BeatLeader, chart.Ranking, chart.Stars);
+                row.Stars.text = FormatMapRating(_provider, chart.Ranking, chart.Stars);
             if (_tab != ProfileList.Current)
             {
                 row.Arrow.sprite = _table._icons.Get("prev");
@@ -316,7 +341,7 @@ internal sealed partial class BoardTable
         {
             var size = InHistory ? HistorySize : PageSize;
             var start = PageIndex * size;
-            var offset = InHistory ? start : 0;
+            var offset = InHistory && !IsScoreSaber ? start : 0;
             var visible = Math.Min(size, data.Plays.Length - offset);
             _lastPage = Math.Max(0, (data.Total - 1) / size);
             ShowNavigation(PageIndex);
@@ -349,7 +374,7 @@ internal sealed partial class BoardTable
                     row.Author.text = item.Outcome == null ? item.Chart.Artist : item.Outcome + "  " + Duration(item);
                     row.Difficulty.text = item.Chart.Map.Difficulty.Replace("Plus", "+");
                     var stars = item.Chart.Stars;
-                    if (_table._beatLeaderMetadata is { } metadata && metadata.Key.Map.Equals(item.Chart.Map)
+                    if (!IsScoreSaber && _table._beatLeaderMetadata is { } metadata && metadata.Key.Map.Equals(item.Chart.Map)
                         && metadata.LeaderboardId == item.Chart.Id)
                         stars = BeatLeaderEffectiveRatings.Calculate(metadata, _table._mapModifiers)?.Stars ?? stars;
                     ShowStars(i, item.Chart, stars);
@@ -369,7 +394,7 @@ internal sealed partial class BoardTable
                     break;
                 }
             }
-            else if (visible > 0) _ = LoadMissingStars(visible, token);
+            else if (!IsScoreSaber && visible > 0) _ = LoadMissingStars(visible, token);
         }
 
         private async Task LoadMissingReplay(ProfilePage history, CancellationToken token)
@@ -393,7 +418,7 @@ internal sealed partial class BoardTable
         private void ShowStars(int index, ProfileChart chart, double? stars)
         {
             var row = _rows[index];
-            row.Stars.text = stars > 0 ? FormatMapRating(RatingProvider.BeatLeader, chart.Ranking, stars) : "";
+            row.Stars.text = stars > 0 ? FormatMapRating(_provider, chart.Ranking, stars) : "";
             Box(row.Difficulty.rectTransform, 36.2f, 52.45f + 5.1f * index, 11, row.Stars.text.Length > 0 ? 2.55f : 5.1f);
         }
 
@@ -574,7 +599,7 @@ internal sealed partial class BoardTable
             }
             if (!key.HasValue) { _status.text = "Map or difficulty not installed"; return; }
             replay.Changed -= ReplayChanged;
-            replay.Open(HistoryOwner, score with { Name = _profile?.Name }, key, Current);
+            replay.Open(HistoryOwner, score with { Name = _profile?.Name ?? score.Name }, key, Current);
             replay.Changed += ReplayChanged;
             _pendingReplay = true;
             ReplayChanged();

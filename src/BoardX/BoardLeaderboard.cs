@@ -119,7 +119,11 @@ internal sealed partial class BoardLeaderboard : CustomLeaderboard, IInitializab
         _localPlayer = new LocalPlayerSource(platformUser);
         _profiles = new PlayerProfileService(_transport, _journal);
         _profiles.SetModes(_modes);
-        _profileBrowser = new BeatLeaderProfileBrowser(_transport, authentication, _profiles, ReadAuthenticatedRatingsAsync);
+        _profileBrowser = new PlayerProfileBrowser(_transport, authentication, _profiles, ReadAuthenticatedRatingsAsync)
+        {
+            ReadFriends = (player, modes, token) => _scoreSaberAuthentication.ReadProfileFriendsAsync(
+                _scoreSaberAuthMenu, player, modes, _transport, token)
+        };
         _scoreAnalytics = new ScoreAnalyticsService(_transport, _journal);
         var steamFriends = new SteamFriendsSource(reason =>
             _journal.Record(_journal.OperationMode, "scopeUnavailable", reason, RatingProvider.ScoreSaber));

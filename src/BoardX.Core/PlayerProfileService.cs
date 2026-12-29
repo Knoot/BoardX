@@ -303,9 +303,10 @@ public sealed class PlayerProfileService(LeaderboardHttpTransport transport, Dia
     }
 
     internal static PlayerProfileSnapshot Parse(RatingProvider provider, string id, string json, DateTimeOffset now, RankingModes? modes = null)
+        => Parse(provider, id, ScoreJson.Read(json), now, modes ?? RankingModes.Default);
+
+    internal static PlayerProfileSnapshot Parse(RatingProvider provider, string id, JObject root, DateTimeOffset now, RankingModes modes)
     {
-        modes ??= RankingModes.Default;
-        var root = ScoreJson.Read(json);
         if (ScoreJson.Id(root["id"]) != id)
             return new(provider, id, PlayerProfileState.IdentityMismatch, now);
 

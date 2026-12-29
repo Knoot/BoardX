@@ -74,7 +74,7 @@ public sealed class BoardView : BSMLResourceViewController
     internal Func<string?>? LocalReplayPlayer;
     internal Func<string, IPreviewMediaData?>? LocalCover;
     internal Func<string?>? ResolveCoverLevel;
-    internal BeatLeaderProfileBrowser? ProfileBrowser;
+    internal PlayerProfileBrowser? ProfileBrowser;
     internal Func<string, BeatmapLevel?>? ProfileLevel;
     internal void UpdateMyReplay() => _table?.UpdateMyReplay();
     internal void InvalidateMyReplay() => _table?.InvalidateMyReplay();

@@ -178,6 +178,33 @@ internal sealed class ScoreSaberSessionTransport : IDisposable
         }, token).ConfigureAwait(false);
     }
 
+    internal async Task<MiniEntry[]> ReadProfileFriendsAsync(ScoreSaberGameSession session, PlayerProfileSnapshot player,
+        RankingModes modes, ISet<string> members, DiagnosticJournal? journal, Action sent, CancellationToken token)
+    {
+        const int limit = 100;
+        var entries = new JArray();
+        var remaining = new HashSet<string>(members);
+        for (var page = 1; (page - 1) * limit < members.Count; page++)
+        {
+            var path = FormattableString.Invariant($"/api/v2/players?{modes.RealmParameter}&pivot=friends&sort=rank&sortDirection=asc&page={page}&limit={limit}");
+            using var request = ScoresRequest(path, session);
+            var root = await SendAsync(request, "profileFriends", 200, journal, token, sent).ConfigureAwait(false);
+            if (root["metadata"] is not JObject meta || meta.Value<int?>("page") != page
+                || meta.Value<int?>("itemsPerPage") != limit || meta.Value<int?>("totalItems") is not int total
+                || total > members.Count || root["data"] is not JArray data || data.Count > limit)
+                throw InvalidResponse();
+            foreach (var entry in data)
+            {
+                if (!remaining.Remove(ScoreJson.Id(entry["id"]))) throw InvalidResponse();
+                entries.Add(entry);
+            }
+            if (page * limit >= total || entries.Count >= 5 && player.GlobalRank > 0
+                && entries.Count(row => row["stats"]?.Value<int?>("rank") > player.GlobalRank) >= 2) break;
+        }
+        return ScoreSaberProfileData.Rankings(new JObject { ["data"] = entries }, modes,
+            player.PlayerId, player.GlobalRank ?? 0, members: members);
+    }
+
     internal async Task<ScoreSaberFriends.NetworkPage> ReadFriendsAsync(ScoreSaberGameSession session,
         ScoreSaberMapMetadata map, int page, ISet<string> members, DiagnosticJournal? journal, Action sent, CancellationToken token)
     {

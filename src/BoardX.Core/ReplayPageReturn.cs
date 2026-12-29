@@ -29,12 +29,14 @@ internal sealed class ReplayPageReturn(LeaderboardQuery selection, ProfileReplay
 
 // Only navigation state survives gameplay. Scores and profile data are loaded for the verified owner again.
 internal sealed class ProfileReplayState(LeaderboardQuery board, string owner, bool global, ProfileList tab,
-    int[] pages, ProfileChart history, int historyPage, ProfileListOptions filters = default, ProfileListOptions historyOrder = default)
+    int[] pages, ProfileChart history, int historyPage, ProfileListOptions filters = default, ProfileListOptions historyOrder = default,
+    RatingProvider provider = RatingProvider.BeatLeader)
 {
     private readonly int[] _pages = (int[])pages.Clone();
     internal LeaderboardQuery Board { get; } = board;
     internal string Owner { get; } = owner;
     internal bool Global { get; } = global;
+    internal RatingProvider Provider { get; } = provider;
     internal ProfileList Tab { get; } = tab;
     internal ProfileChart History { get; } = history;
     internal int HistoryPage { get; } = historyPage;

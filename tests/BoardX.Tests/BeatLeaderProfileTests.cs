@@ -246,7 +246,7 @@ public sealed class BeatLeaderProfileTests
         }));
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
-        var browser = new BeatLeaderProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
         var direct = History("[" + Attempt + "]", "42", ChartA, default);
         Assert.That(await browser.FindAttemptReplay(direct, default), Is.Null);
         Assert.That(calls, Is.Empty);
@@ -440,7 +440,7 @@ public sealed class BeatLeaderProfileTests
         }));
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
-        var browser = new BeatLeaderProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
         var filter = new ProfileListOptions(ProfileSort.PP, true, "Song", 2, 7.5m);
         var first = await browser.Scores("42", Modes, ProfileList.Ranked, 1, default, filter);
         await browser.Scores("42", Modes, ProfileList.Ranked, 2, default, filter);
@@ -474,7 +474,7 @@ public sealed class BeatLeaderProfileTests
         }));
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
-        var browser = new BeatLeaderProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
         Assert.That(calls, Is.Empty);
         var page = await browser.Scores("42", Modes, ProfileList.All, 1, default);
         Assert.That(await browser.Scores("42", Modes, ProfileList.All, 1, default), Is.SameAs(page));
@@ -508,7 +508,7 @@ public sealed class BeatLeaderProfileTests
         }));
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
-        var browser = new BeatLeaderProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
         var history = History("[" + LegacyAttempt + "]", "42", ChartA, default);
         using var stop = new CancellationTokenSource();
         var first = browser.FindAttemptReplay(history, stop.Token);
@@ -536,7 +536,7 @@ public sealed class BeatLeaderProfileTests
         }));
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
-        var browser = new BeatLeaderProfileBrowser(transport, auth, new PlayerProfileService(transport));
+        var browser = new PlayerProfileBrowser(transport, auth, new PlayerProfileService(transport));
         using var stop = new CancellationTokenSource();
         var first = browser.Scores("42", Modes, ProfileList.All, 1, stop.Token);
         await started.Task;
@@ -555,7 +555,7 @@ public sealed class BeatLeaderProfileTests
         using var transport = new LeaderboardHttpTransport(client);
         using var auth = new BeatLeaderAuthentication(_ => { });
         var profiles = new PlayerProfileService(transport);
-        var browser = new BeatLeaderProfileBrowser(transport, auth, profiles);
+        var browser = new PlayerProfileBrowser(transport, auth, profiles);
         var top = await transport.GetAsync(RatingProvider.BeatLeader,
             "https://api.beatleader.com/v2/players?page=1&count=1&sortBy=pp&order=desc", default);
         var id = ScoreJson.Id(ScoreJson.Read(top)["data"]![0]!["id"]);

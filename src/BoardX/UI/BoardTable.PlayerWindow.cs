@@ -12,7 +12,7 @@ namespace BoardX.UI;
 
 internal sealed partial class BoardTable
 {
-    internal BeatLeaderProfileBrowser? ProfileBrowser;
+    internal PlayerProfileBrowser? ProfileBrowser;
     internal Func<string, BeatmapLevel?>? ProfileLevel;
     internal Func<bool>? ProfileBoardVisible;
     private PlayerWindow? _playerWindow;
@@ -68,7 +68,12 @@ internal sealed partial class BoardTable
         private static readonly CultureInfo Format = CultureInfo.InvariantCulture;
         private static readonly Color32 Purple = BoardStyle.BeatLeaderPoints;
         private readonly BoardTable _table;
-        private readonly BeatLeaderProfileBrowser _browser;
+        private readonly Button _blButton, _ssButton;
+        private readonly TMP_Text _plusOne;
+        private RatingProvider _provider;
+        private bool IsScoreSaber => _provider == RatingProvider.ScoreSaber;
+        private readonly string?[] _ssRankStatus = new string?[3];
+        private readonly PlayerProfileBrowser _browser;
         private readonly RectTransform _root;
         private readonly TMP_Text _context, _status, _pageText, _country;
         private readonly TMP_Text[,] _ranks = new TMP_Text[10, 4];
@@ -128,7 +133,7 @@ internal sealed partial class BoardTable
             button.transform.GetChild(0).GetComponent<TMP_Text>().color = selected ? BoardStyle.Accent : BoardStyle.Text;
         }
 
-        internal PlayerWindow(BoardTable table, BeatLeaderProfileBrowser browser)
+        internal PlayerWindow(BoardTable table, PlayerProfileBrowser browser)
         {
             _table = table;
             _browser = browser;
@@ -141,8 +146,9 @@ internal sealed partial class BoardTable
 
             Label("BoardX", 2, .65f, 11, 4.8f, 3.1f).fontStyle = FontStyles.Bold;
             _context = Label("", 14, .65f, 17, 4.8f, 2.2f, color: BoardStyle.Secondary);
-            Panel(32, .65f, 22, 4.8f, new Color32(59, 46, 80, 255));
-            Label("BL", 32, .65f, 22, 4.8f, 2.8f, TextAlignmentOptions.Center, Purple).fontStyle = FontStyles.Bold;
+            _blButton = Control("BL", 32, .65f, 10.7f, 4.8f, () => SwitchProvider(RatingProvider.BeatLeader));
+            _ssButton = Control("SS", 43.3f, .65f, 10.7f, 4.8f, () => SwitchProvider(RatingProvider.ScoreSaber));
+            _plusOne = Label("", 55, .65f, 24.5f, 4.8f, 2.2f, TextAlignmentOptions.Center, BoardStyle.ScoreSaberPoints);
             Control("Close profile", 80.5f, .8f, 4.5f, 4.5f, table.ClosePlayerWindow, "close");
             for (var i = 0; i < 2; i++)
             {
@@ -215,9 +221,9 @@ internal sealed partial class BoardTable
 
         internal ProfileReplayState? Capture(ScoreOverview score)
         {
-            if (!Visible || _origin == null || _id != score.PlayerId || _history == null
+            if (!Visible || _origin == null || score.Provider != _provider || _id != score.PlayerId || _history == null
                 || !_history.Map.Equals(score.Map)) return null;
-            return new(_origin, _id, _global, _tab, _pages, _history, _historyPage, _filters, _historyOrder);
+            return new(_origin, _id, _global, _tab, _pages, _history, _historyPage, _filters, _historyOrder, _provider);
         }
 
         internal void Open(ProfileReplayState? saved)
@@ -226,11 +232,42 @@ internal sealed partial class BoardTable
             _origin = _table.MyReplayQuery?.Invoke();
             _modes = _table._modes;
             _id = _table._profileProgressOwner ?? _table.LocalReplayPlayer?.Invoke() ?? "";
-            _context.text = _modes.ContextName;
             _root.SetAsLastSibling();
             _root.gameObject.SetActive(true);
+            ShowProvider(saved?.Provider ?? RatingProvider.BeatLeader, saved);
+        }
+
+        private void SwitchProvider(RatingProvider provider)
+        {
+            if (_provider == provider || _downloadingMap || _pendingReplay || _table.Replay?.Busy == true) return;
+            StopProvider();
+            ShowProvider(provider, null);
+        }
+
+        private void ShowProvider(RatingProvider provider, ProfileReplayState? saved)
+        {
             _life = new CancellationTokenSource();
-            _profile = _table.VerifiedBeatLeaderProfile;
+            _provider = provider;
+            _context.text = IsScoreSaber ? _modes.RealmName : _modes.ContextName;
+            _plusOne.text = "";
+            Selected(_blButton, !IsScoreSaber);
+            Selected(_ssButton, IsScoreSaber);
+            Caption(_blButton).color = Purple;
+            Caption(_ssButton).color = BoardStyle.ScoreSaberPoints;
+            var color = IsScoreSaber ? BoardStyle.ScoreSaberPoints : Purple;
+            _graphs[0].color = color;
+            for (var i = 0; i < 10; i++) _ranks[i,2].color = color;
+            foreach (var row in _rows) row.Points.color = row.Difficulty.color = color;
+            Caption(_tabs[0]).text = IsScoreSaber ? "Scores" : "All Scores";
+            _tabs[1].gameObject.SetActive(!IsScoreSaber);
+            var step = IsScoreSaber ? 28.2f : 21.15f;
+            for (var i = 0; i < _tabs.Length; i++)
+            {
+                var index = IsScoreSaber && i > 0 ? i - 1 : i;
+                Box((RectTransform)_tabs[i].transform, 1 + index * step, 42.85f, step - .6f, 4.2f);
+            }
+            Array.Clear(_ssRankStatus, 0, _ssRankStatus.Length);
+            _profile = IsScoreSaber ? null : _table.VerifiedBeatLeaderProfile;
             _trend = null;
             _mini = null;
             _rankingStatus = "Loading…";
@@ -254,11 +291,22 @@ internal sealed partial class BoardTable
             }
             saved?.CopyPagesTo(_pages);
             SelectTab(saved?.Tab ?? ProfileList.All, saved);
-            _ = LoadTrend(_life.Token);
-            _ = LoadRankings(_life.Token);
+            if (IsScoreSaber) _ = LoadScoreSaber(_life.Token);
+            else
+            {
+                _ = LoadTrend(_life.Token);
+                _ = LoadRankings(_life.Token);
+            }
         }
 
         internal void Close()
+        {
+            StopProvider();
+            _root.gameObject.SetActive(false);
+            _origin = null;
+        }
+
+        private void StopProvider()
         {
             var previous = _life;
             _life = null;
@@ -267,8 +315,6 @@ internal sealed partial class BoardTable
             StopList();
             CloseFilterControls();
             _table.HideHint();
-            _root.gameObject.SetActive(false);
-            _origin = null;
             _profile = null;
             _mini = null;
             _history = null;
@@ -303,19 +349,72 @@ internal sealed partial class BoardTable
             }
         }
 
-        private void Log(Exception error) => _table.OverviewDebug?.Invoke("BL profile: " + error.GetType().Name);
+        private async Task LoadScoreSaber(CancellationToken token)
+        {
+            try
+            {
+                var data = await _browser.ScoreSaberProfile(_id, _modes, token);
+                if (token.IsCancellationRequested) return;
+                _profile = data.Profile;
+                _trend = data.Trend;
+                _plusOne.text = data.PlusOne is > 0 and double pp ? "+1 PP at " + pp.ToString("F2", Format) + " PP" : "";
+                DrawTrend();
+                _mini = new MiniRankings(Array.Empty<MiniEntry>(), Array.Empty<MiniEntry>(), null);
+                _ssRankStatus[2] = "Loading…";
+                SetRanking(_global);
+                await LoadScoreSaberRanks(2, data.Profile, token);
+            }
+            catch (Exception error)
+            {
+                if (token.IsCancellationRequested) return;
+                _rankingStatus = "Profile unavailable";
+                _dates[0].text = _dates[1].text = "No history";
+                SetRanking(_global);
+                Log(error);
+            }
+        }
+
+        // Load the other public ranking only when the player selects it.
+        private async Task LoadScoreSaberRanks(int group, PlayerProfileSnapshot profile, CancellationToken token)
+        {
+            _ssRankStatus[group] = "Loading…";
+            try
+            {
+                var rows = group == 2 ? await _browser.ScoreSaberFriends(profile, _modes, token)
+                    : await _browser.ScoreSaberRanks(profile, _modes, group == 1, token);
+                if (token.IsCancellationRequested || _mini == null) return;
+                _ssRankStatus[group] = "";
+                if (group == 2) _mini = _mini with { Friends = rows };
+                else if (group == 1) _mini = _mini with { Global = rows! };
+                else _mini = _mini with { Country = rows! };
+            }
+            catch (Exception error)
+            {
+                if (token.IsCancellationRequested) return;
+                _ssRankStatus[group] = group == 2 ? "Friends unavailable" : "Rankings unavailable";
+                Log(error);
+            }
+            SetRanking(_global);
+        }
+
+        private void Log(Exception error) => _table.OverviewDebug?.Invoke((IsScoreSaber ? "SS" : "BL") + " profile: " + error.GetType().Name);
 
         private void SetRanking(bool global)
         {
             _global = global;
-            var reference = _mini?.ReferencePoints(_id, _profile?.Total);
+            var group = global ? 1 : 0;
+            if (IsScoreSaber && _profile != null && _life != null && _ssRankStatus[group] == null)
+                _ = LoadScoreSaberRanks(group, _profile, _life.Token);
+            var reference = IsScoreSaber ? _profile?.Total : _mini?.ReferencePoints(_id, _profile?.Total);
             Selected(_rankButtons[0], !global);
             Selected(_rankButtons[1], global);
             _country.text = (global ? "World" : _profile?.Country ?? "—") + " · PP";
             for (var side = 0; side < 2; side++)
             {
                 var list = side == 1 ? _mini?.Friends : global ? _mini?.Global : _mini?.Country;
-                _messages[side].text = _mini == null ? _rankingStatus : list == null ? "Friends unavailable"
+                var status = _ssRankStatus[side == 1 ? 2 : group];
+                _messages[side].text = _mini == null ? _rankingStatus : !string.IsNullOrEmpty(status) ? status
+                    : list == null ? "Friends unavailable"
                     : list.Length == 0 ? "No entries" : "";
                 for (var i = 0; i < 5; i++)
                 {

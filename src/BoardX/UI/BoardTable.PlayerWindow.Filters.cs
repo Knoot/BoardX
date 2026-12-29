@@ -17,6 +17,7 @@ internal sealed partial class BoardTable
         private ProfileListOptions _filters, _historyOrder;
         private ProfileListOptions ActiveOrder => InHistory ? _historyOrder : _filters;
         private Button _sort = null!, _direction = null!, _song = null!, _min = null!, _max = null!, _reset = null!;
+        private Button _onlyReplays = null!;
         private TMP_Text _historyLabel = null!;
         private RectTransform? _sortMenu;
         private RectTransform _sortPanel = null!;
@@ -39,6 +40,8 @@ internal sealed partial class BoardTable
             _song = Control("Search song", 27, y, 27, h, () => EditFilter(FilterField.Song));
             _min = Control("Min ★", 54.5f, y, 12.3f, h, () => EditFilter(FilterField.Minimum));
             _max = Control("Max ★", 67.3f, y, 12.3f, h, () => EditFilter(FilterField.Maximum));
+            _onlyReplays = Control("Replays only", 54.5f, y, 25.1f, h, () =>
+                ApplyOptions(ActiveOrder with { ReplaysOnly = !ActiveOrder.ReplaysOnly }));
             _reset = Control("Reset filters and sort", 80.1f, y, 4.9f, h, () => ApplyOptions(default), "close");
             _historyLabel = Label("Attempt history", 27, y, 52.6f, h, 2.3f, TextAlignmentOptions.Center, BoardStyle.Secondary);
             _historyLabel.gameObject.SetActive(false);
@@ -51,15 +54,20 @@ internal sealed partial class BoardTable
             var options = ActiveOrder;
             var sort = options.SortFor(_tab);
             Caption(_sort).text = sort.ToString();
-            Caption(_direction).text = sort == ProfileSort.Relevance
+            _direction.interactable = !IsScoreSaber || sort == ProfileSort.Date;
+            Caption(_direction).text = !_direction.interactable ? "Desc" : IsScoreSaber || sort == ProfileSort.Relevance
                 ? (options.Ascending ? "Oldest" : "Newest")
                 : (options.Ascending ? "Asc" : "Desc");
-            Selected(_direction, options.Ascending);
+            Selected(_direction, options.Ascending && _direction.interactable);
+            if (!_direction.interactable) Caption(_direction).color = BoardStyle.Secondary;
             SetControl(_reset, options != default);
             _historyLabel.gameObject.SetActive(InHistory);
             _song.gameObject.SetActive(!InHistory);
-            _min.gameObject.SetActive(!InHistory);
-            _max.gameObject.SetActive(!InHistory);
+            _min.gameObject.SetActive(!InHistory && !IsScoreSaber);
+            _max.gameObject.SetActive(!InHistory && !IsScoreSaber);
+            _onlyReplays.gameObject.SetActive(IsScoreSaber);
+            Selected(_onlyReplays, options.ReplaysOnly);
+            Box(_historyLabel.rectTransform, 27, 47.55f, IsScoreSaber ? 27 : 52.6f, 4.35f);
             Caption(_song).text = _filters.Search ?? "Search song";
             Selected(_song, _filters.Search != null);
             Caption(_min).text = "Min " + ProfileListOptions.Stars(_filters.MinStars) + "★";
@@ -94,7 +102,7 @@ internal sealed partial class BoardTable
                     Box((RectTransform)button.transform, 1, 52.25f + i * 4.9f, 17, 4.65f);
                 }
             }
-            var count = (int)ActiveOrder.LastSortFor(InHistory ? ProfileList.Current : _tab) + 1;
+            var count = (int)ActiveOrder.LastSortFor(IsScoreSaber || InHistory ? ProfileList.Current : _tab) + 1;
             Box(_sortPanel, .65f, 51.95f, 17.7f, count * 4.9f + .35f);
             for (var i = 0; i < _choices.Length; i++)
             {

@@ -9,9 +9,12 @@ using static BoardX.Core.BeatLeaderProfileData;
 namespace BoardX.Core;
 
 // The menu thread owns this short-lived cache. Only decoded profile data is retained.
-internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transport, BeatLeaderAuthentication auth,
+internal sealed class PlayerProfileBrowser(LeaderboardHttpTransport transport, BeatLeaderAuthentication auth,
     PlayerProfileService profiles, Func<RatingMapKey, bool, CancellationToken, Task<RatingMapMetadata?>>? readRatings = null)
 {
+    private const RatingProvider SS = RatingProvider.ScoreSaber;
+    private const string ScoreSaberApi = "https://scoresaber.com/api/v2/";
+    internal Func<PlayerProfileSnapshot, RankingModes, CancellationToken, Task<MiniEntry[]?>>? ReadFriends { get; init; }
     private const RatingProvider BL = RatingProvider.BeatLeader;
     private const string Api = "https://api.beatleader.com/";
     private readonly Dictionary<string, (DateTimeOffset Time, object Data)> _cache = new();
@@ -50,7 +53,7 @@ internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transpor
     {
         var now = DateTimeOffset.UtcNow;
         var path = FormattableString.Invariant($"player/{Uri.EscapeDataString(id)}/history/compact?count={Days}&leaderboardContext={modes.ContextParameter}");
-        return Fetch(path, "profileTrend", json => Trend(json, now), token, now.UtcDateTime.Date.Ticks.ToString());
+        return Fetch(Api + path, "profileTrend", json => Trend(json, now), token, now.UtcDateTime.Date.Ticks.ToString());
     }
 
     internal Task<ProfilePage> Scores(string id, RankingModes modes, ProfileList tab, int page, CancellationToken token,
@@ -61,7 +64,7 @@ internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transpor
         var path = FormattableString.Invariant($"player/{Uri.EscapeDataString(id)}/{type}?page={page}&count={PageSize}") + options.Parameters(tab);
         if (tab != ProfileList.Attempts) path += "&leaderboardContext=" + modes.ContextParameter;
         if (tab == ProfileList.Ranked) path += "&type=ranked";
-        return Fetch(path, "profileScores", json => Page(json, id, modes, tab, page), token, modes.BeatLeader);
+        return Fetch(Api + path, "profileScores", json => Page(json, id, modes, tab, page), token, modes.BeatLeader);
     }
 
     internal async Task<double?> UnrankedStars(ProfileChart chart, CancellationToken token)
@@ -79,7 +82,7 @@ internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transpor
     {
         if (map.Mode is "." or ".." || map.Mode.IndexOfAny(new[] {'/', '\\', '%'}) >= 0)
             throw new ArgumentException("Invalid characteristic.");
-        return Fetch("leaderboard/" + map.Hash + "/" + map.Difficulty + "/" + Uri.EscapeDataString(map.Mode),
+        return Fetch(Api + "leaderboard/" + map.Hash + "/" + map.Difficulty + "/" + Uri.EscapeDataString(map.Mode),
             "profileChart", json =>
             {
                 var chart = Chart(ScoreJson.Read(json), map.Modes);
@@ -92,7 +95,7 @@ internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transpor
     {
         var path = "map/scorestats?playerId=" + Uri.EscapeDataString(id) + "&leaderboardId=" + Uri.EscapeDataString(chart.Id);
         var map = chart.Map;
-        return Fetch(path, "profileAttempts", json => History(json, id, chart, token), token,
+        return Fetch(Api + path, "profileAttempts", json => History(json, id, chart, token), token,
             map.Hash + "/" + map.Mode + "/" + map.Difficulty + "/" + map.Modes.BeatLeader);
     }
 
@@ -116,11 +119,53 @@ internal sealed class BeatLeaderProfileBrowser(LeaderboardHttpTransport transpor
         return MatchPersonalReplay(history, score);
     }
 
-    private Task<T> Fetch<T>(string path, string kind, Func<string, T> parse, CancellationToken token, string scope)
-        where T : class => Cached(scope + ":" + path, async () =>
+    internal Task<ScoreSaberSummary> ScoreSaberProfile(string id, RankingModes modes, CancellationToken token)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var path = "players/" + Uri.EscapeDataString(id) + "/profile?" + modes.RealmParameter;
+        return Fetch(ScoreSaberApi + path, "profileTrend", json => ScoreSaberProfileData.Summary(json, id, modes, now),
+            token, now.UtcDateTime.Date.Ticks.ToString(), SS);
+    }
+
+    internal Task<MiniEntry[]> ScoreSaberRanks(PlayerProfileSnapshot profile, RankingModes modes, bool global,
+        CancellationToken token)
+    {
+        var country = global ? null : profile.Country;
+        var rank = global ? profile.GlobalRank : profile.CountryRank;
+        if (rank is not > 0 || !global && country == null) return Task.FromResult(Array.Empty<MiniEntry>());
+        var path = ScoreSaberProfileData.RankingsPath(modes, rank.Value, country);
+        return Fetch(ScoreSaberApi + path, "profileRankings", json => ScoreSaberProfileData.Rankings(ScoreJson.Read(json),
+            modes, profile.PlayerId, profile.GlobalRank ?? 0, country), token, profile.PlayerId, SS);
+    }
+
+    internal async Task<MiniEntry[]?> ScoreSaberFriends(PlayerProfileSnapshot profile, RankingModes modes, CancellationToken token)
+    {
+        if (ReadFriends == null) return null;
+        // Authenticated rows live only in the open window.
+        var request = ReadFriends(profile, modes, token);
+        _pending.Add(request);
+        try { return await request; }
+        finally { _pending.Remove(request); }
+    }
+
+    internal Task<ProfilePage> ScoreSaberScores(string owner, RankingModes modes, ProfileList tab, int page,
+        ProfileListOptions options, ProfileChart? history, CancellationToken token)
+    {
+        var path = ScoreSaberProfileData.ScoresPath(owner, modes, tab, page, options, history);
+        return Fetch(ScoreSaberApi + path, "profileScores", json => ScoreSaberProfileData.Page(json, owner, modes, tab, page, history),
+            token, modes.BeatLeader + ":" + history?.Map.Hash + ":" + history?.Map.Difficulty, SS);
+    }
+
+    internal Task<ProfileChart> ResolveScoreSaber(MapContext map, CancellationToken token) =>
+        Fetch(ScoreSaberProvider.MetadataUrl(map), "profileChart",
+            json => ScoreSaberProfileData.Chart(ScoreJson.Read(json), map.Modes, map), token, map.Modes.BeatLeader, SS);
+
+    private Task<T> Fetch<T>(string url, string kind, Func<string, T> parse, CancellationToken token, string scope,
+        RatingProvider provider = BL)
+        where T : class => Cached(scope + ":" + url, async () =>
         {
-            var json = await transport.GetAsync(BL, Api + path, token, kind: kind);
-            return await Task.Run(() => transport.Parse(BL, kind, () => parse(json), response: json), token);
+            var json = await transport.GetAsync(provider, url, token, kind: kind);
+            return await Task.Run(() => transport.Parse(provider, kind, () => parse(json), response: json), token);
         }, token);
 
     private async Task<T> Cached<T>(string key, Func<Task<T>> load, CancellationToken token) where T : class

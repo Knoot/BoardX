@@ -188,6 +188,37 @@ internal sealed class ScoreSaberAuthentication : IDisposable
         }
     }
 
+    internal async Task<MiniEntry[]?> ReadProfileFriendsAsync(Menu? menu, PlayerProfileSnapshot player,
+        RankingModes modes, LeaderboardHttpTransport transport, CancellationToken token)
+    {
+        if (menu == null || player.Provider != RatingProvider.ScoreSaber || CurrentOwner(menu) != player.PlayerId
+            || _session is not { } session || _friendsFilter is not { } filter) return null;
+        var generation = _generation;
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(token, menu.Lifetime.Token, _identityLifetime.Token);
+        bool Current() => !stop.IsCancellationRequested && CurrentOwner(menu) == player.PlayerId
+            && generation == _generation && _friendsFilter == filter;
+        var members = new HashSet<string>(filter.Split(','));
+        if (members.Count == 1) return Array.Empty<MiniEntry>();
+        try
+        {
+            var rows = await transport.WithScoreSaberScoresGateAsync(async () =>
+            {
+                if (!Current() || menu.Friends(player.PlayerId)?.Filter != filter) return null;
+                return await _transport.Value.ReadProfileFriendsAsync(session, player, modes, members, menu.Journal, () =>
+                {
+                    transport.CountNormalSend(menu.Journal?.OperationMode ?? BoardRunMode.Off);
+                    _reads++;
+                }, stop.Token);
+            }, stop.Token);
+            return Current() ? rows : null;
+        }
+        catch (ProviderException error) when (error.StatusCode is 401 or 403)
+        {
+            if (Current()) Invalidate(menu, "sessionUnauthorized");
+            return null;
+        }
+    }
+
     internal int? FriendsGeneration(Menu? menu, LeaderboardQuery query) =>
         menu != null && query.IsScoreSaberFriends && query.PlayerId != null && query.FriendsFilter != null
         && CurrentOwner(menu) == query.PlayerId && _session != null && _friendsFilter == query.FriendsFilter

@@ -7,7 +7,7 @@ namespace BoardX.Core;
 internal enum ProfileSort { Date, PP, Accuracy, Stars, Rank, Relevance }
 
 internal readonly record struct ProfileListOptions(ProfileSort Sort, bool Ascending = false, string? Search = null,
-    decimal? MinStars = null, decimal? MaxStars = null)
+    decimal? MinStars = null, decimal? MaxStars = null, bool ReplaysOnly = false)
 {
     // scoresstats accepts stars/rank in the schema but does not reliably order the attempts by them.
     internal ProfileSort LastSortFor(ProfileList tab) =>

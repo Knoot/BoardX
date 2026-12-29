@@ -8,7 +8,7 @@ namespace BoardX;
 internal sealed partial class BoardLeaderboard
 {
     private readonly PlayerProfileService _profiles;
-    private readonly BeatLeaderProfileBrowser _profileBrowser;
+    private readonly PlayerProfileBrowser _profileBrowser;
     private readonly PrestigeService _prestige;
     private CancellationTokenSource? _profileWork;
     private PlayerProfileRequest? _profilePending = PlayerProfileRequest.Open;
